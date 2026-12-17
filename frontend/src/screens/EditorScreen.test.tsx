@@ -1413,6 +1413,76 @@ describe('EditorScreen: ?lang= で未訳の脚本を保存する (#1247)', () =>
     expect(putContentsMock.mock.calls[1][2].sha).toBeTruthy()
   })
 
+  async function editAndTrySave() {
+    emitted = '# v1'
+    fireEvent.click(await screen.findByTestId('edit-doc'))
+    return (await screen.findByRole('button', {
+      name: /Gitにコミット・プッシュ|置き場所|保存先|読み込み中/,
+    })) as HTMLButtonElement
+  }
+
+  it('listProjects が失敗したら、?lang= 指定の保存は拒否される（ja には絶対に書かない）', async () => {
+    window.history.pushState({}, '', '?lang=en')
+    listProjectsMock.mockImplementation(async () => {
+      throw new Error('boom')
+    })
+    listScriptsMock.mockImplementation(async () => [
+      info('content/scripts/ja/script.md', 'script.md', 'ja'),
+    ])
+    renderEditor()
+    const save = await editAndTrySave()
+    await new Promise((r) => setTimeout(r, 200))
+    expect(save.disabled).toBe(true)
+    expect(save.title).toContain('置き場所を確認できない')
+    fireEvent.click(save)
+    expect(putContentsMock).not.toHaveBeenCalled()
+  })
+
+  it('宣言の取得が済むまでは保存できない（未解決の間は無効）', async () => {
+    window.history.pushState({}, '', '?lang=en')
+    let resolveProjects: (v: unknown[]) => void = () => {}
+    // 1 回目（先行取得用）は即時、2 回目（保存先の判定に使う宣言）だけ保留にする
+    listProjectsMock.mockImplementationOnce(async () => [DECL])
+    listProjectsMock.mockImplementationOnce(
+      () =>
+        new Promise<unknown[]>((r) => {
+          resolveProjects = r
+        })
+    )
+    listScriptsMock.mockImplementation(async () => [
+      info('content/scripts/ja/script.md', 'script.md', 'ja'),
+    ])
+    renderEditor()
+    const save = await editAndTrySave()
+    await new Promise((r) => setTimeout(r, 200))
+    expect(save.disabled).toBe(true)
+    expect(putContentsMock).not.toHaveBeenCalled()
+    await act(async () => {
+      resolveProjects([DECL])
+    })
+    await waitFor(() => expect(save.disabled).toBe(false))
+    fireEvent.click(save)
+    await waitFor(() => expect(putContentsMock).toHaveBeenCalledTimes(1))
+    expect(putContentsMock.mock.calls[0][1]).toBe('content/scripts/en/script.md')
+  })
+
+  it('実言語が選択言語と違うのに選択言語の置き場所が宣言に無いときは保存を拒否する', async () => {
+    window.history.pushState({}, '', '?lang=en')
+    // en は宣言済みだが置き場所が空 → 保存先を決められない
+    listProjectsMock.mockImplementation(async () => [
+      { ...DECL, scriptsDirs: { ja: 'content/scripts/ja', en: '' } },
+    ])
+    listScriptsMock.mockImplementation(async () => [
+      info('content/scripts/ja/script.md', 'script.md', 'ja'),
+    ])
+    renderEditor()
+    const save = await editAndTrySave()
+    await new Promise((r) => setTimeout(r, 200))
+    expect(save.disabled).toBe(true)
+    expect(save.title).toContain('保存先を決められない')
+    expect(putContentsMock).not.toHaveBeenCalled()
+  })
+
   it('選択言語の脚本（訳あり）は警告なし・そのパスへ通常更新', async () => {
     window.history.pushState({}, '', '?lang=en')
     listScriptsMock.mockImplementation(async () => [

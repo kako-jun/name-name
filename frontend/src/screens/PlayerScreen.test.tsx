@@ -3716,6 +3716,13 @@ describe('PlayerScreen', () => {
         // 同じ relPath の ja ファイルは en に隠れる（マージされない）
         info('content/scripts/en/main/01.md', 'main/01.md', 'en'),
       ])
+      // 実ファイルを模す: 読まれたパス（getContents の content にパスを入れている）ごとにシーン集合が違う。
+      // ja の 01.md は only-ja を持つが、en の 01.md は持たない。
+      const scenesByPath: Record<string, string[]> = {
+        'content/scripts/en/script.md': ['hub'],
+        'content/scripts/en/main/01.md': ['m01'],
+        'content/scripts/ja/main/01.md': ['m01', 'only-ja'],
+      }
       parseMarkdownMock.mockImplementation(async (md: string) => ({
         engine: 'name-name',
         chapters: [
@@ -3724,19 +3731,27 @@ describe('PlayerScreen', () => {
             title: 'c',
             hidden: false,
             default_bgm: null,
-            // ja の 01.md には only-ja があるが、en の 01.md には無い（読まれるのは en 側だけ）
-            scenes: [
-              {
-                id: md.endsWith('script.md') ? 'hub' : 'm01',
-                title: 't',
-                view: 'TopDown',
-                events: [],
-              },
-            ],
+            scenes: (scenesByPath[md] ?? []).map((id) => ({
+              id,
+              title: 't',
+              view: 'TopDown',
+              events: [],
+            })),
           },
         ],
       }))
       await mount()
+      // en の 01.md は読まれ、そのシーン集合に only-ja は無い（因果: 読まれたファイルの中身）
+      expect(getContentsMock).toHaveBeenCalledWith(
+        'theo-hayami',
+        'content/scripts/en/main/01.md',
+        'main'
+      )
+      const indexed = (lastNovelPlayerProps().jumpSceneIndex as Array<{ id: string }>).map(
+        (sc) => sc.id
+      )
+      expect(indexed).toContain('m01')
+      expect(indexed).not.toContain('only-ja')
       expect(lastNovelPlayerProps().initialSceneId).toBeNull()
       expect(lastNovelPlayerProps().confinedSceneIds).toBeNull()
       expect(screen.queryByRole('alert')).toBeNull()

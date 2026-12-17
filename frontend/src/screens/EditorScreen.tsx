@@ -143,6 +143,8 @@ function EditorScreen({
   const [availableScripts, setAvailableScripts] = useState<ScriptInfo[]>([])
   // プロジェクトの脚本置き場所の宣言（listProjects。#1247）。取れなければ null＝言語の読み替えなし
   const [projectDecl, setProjectDecl] = useState<ScriptsDeclaration | null>(null)
+  // 宣言の取得が済んだか（成功・失敗とも）。済むまで保存先を決められないので保存を止める
+  const [declSettled, setDeclSettled] = useState(false)
   // listScripts の結果（成功・失敗とも）が出たか。最初に開く文書は一覧から決めるので、それまで初期ロードを待つ。
   // 一覧取得が済んだプロジェクト名。現在の projectName と一致して初めて「済み」とみなす
   // （プロジェクトが変わったら自動的に未済に戻る。古い一覧結果は反映しない）。
@@ -471,17 +473,35 @@ function EditorScreen({
   // #1247: `?lang=en` の選択言語と、いま開いている脚本の実言語（ScriptInfo.lang）が違うとき
   // （訳が無く fallbackLang の脚本が表示されている）、保存先は fallback 側のファイルではなく、
   // 選択言語の置き場所の同じ relPath の新規ファイルにする（fallback 側は絶対に書かない）。
-  const translationTarget = useMemo(() => {
+  // 保存先を決められないとき（`?lang=` 指定なのに宣言が取れない／実言語が違うのに選択言語の
+  // 置き場所・relPath が無い）は blockReason を返し、保存を拒否する（fallback 側には絶対に書かない）。
+  const { translationTarget, saveBlockReason } = useMemo(() => {
     const info = availableScripts.find((s) => s.path === currentScriptPath)
-    const selectedLang = resolveProjectLang(projectDecl, parseLangQuery(window.location.search))
+    const requested = parseLangQuery(window.location.search)
+    if (requested && !projectDecl) {
+      return {
+        translationTarget: null,
+        saveBlockReason: `?lang=${requested} の脚本の置き場所を確認できないため、保存できません。再読み込みしてください`,
+      }
+    }
+    const selectedLang = resolveProjectLang(projectDecl, requested)
+    if (!info?.lang || !selectedLang || info.lang === selectedLang) {
+      return { translationTarget: null, saveBlockReason: null }
+    }
     const dir = scriptsDirFor(projectDecl, selectedLang)
-    if (!info?.lang || !info.relPath || !selectedLang || !dir || info.lang === selectedLang) {
-      return null
+    if (!dir || !info.relPath) {
+      return {
+        translationTarget: null,
+        saveBlockReason: `${selectedLang} の保存先を決められないため、${info.lang} の脚本は保存できません`,
+      }
     }
     return {
-      fromLang: info.lang,
-      toLang: selectedLang,
-      path: `${dir}/${info.relPath}`,
+      translationTarget: {
+        fromLang: info.lang,
+        toLang: selectedLang,
+        path: `${dir}/${info.relPath}`,
+      },
+      saveBlockReason: null,
     }
   }, [availableScripts, currentScriptPath, projectDecl])
   const loadedOtherDocsRef = useRef<Map<string, EventDocument>>(new Map())
@@ -766,6 +786,9 @@ function EditorScreen({
             if (!cancelled) setProjectDecl(ps.find((pr) => pr.name === projectName) ?? null)
           })
           .catch(() => {})
+          .finally(() => {
+            if (!cancelled) setDeclSettled(true)
+          })
         const scripts = await (langParam
           ? api.listScripts(projectName, DEFAULT_BRANCH, langParam)
           : api.listScripts(projectName, DEFAULT_BRANCH))
@@ -911,6 +934,14 @@ function EditorScreen({
   const handleSave = async () => {
     if (loadFailed || shaRef.current === null) {
       setSaveError('再読み込みしてから保存してください')
+      return
+    }
+    if (!declSettled) {
+      setSaveError('脚本の置き場所を確認中です。少し待ってから保存してください')
+      return
+    }
+    if (saveBlockReason) {
+      setSaveError(saveBlockReason)
       return
     }
     setIsSaving(true)
@@ -1616,9 +1647,13 @@ function EditorScreen({
         // PR #120 review Q1: shaRef 未取得（loadFailed / 未ロード）時は保存不可。
         discardDisabled={switchingDoc}
         discardDisabledTitle="読み込み中…"
-        saveDisabled={loadFailed || !hasSha}
+        saveDisabled={loadFailed || !hasSha || !declSettled || saveBlockReason !== null}
         saveDisabledTitle={
-          loadFailed ? '再読み込みしてから保存してください' : !hasSha ? '読み込み中…' : undefined
+          loadFailed
+            ? '再読み込みしてから保存してください'
+            : !hasSha || !declSettled
+              ? '読み込み中…'
+              : (saveBlockReason ?? undefined)
         }
       />
     </div>
