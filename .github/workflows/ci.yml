@@ -7,6 +7,16 @@ on:
     branches: [main]
 
 jobs:
+  script-parity:
+    name: Script parity checker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/check-script-parity.test.mjs
+
   parser:
     name: Parser & TUI (Rust)
     runs-on: ubuntu-latest
