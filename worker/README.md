@@ -18,7 +18,7 @@ Issue: kako-jun/name-name#106
 
 | Method | Path | 説明 |
 |---|---|---|
-| GET | `/api/projects` | 公開ゲーム一覧（ハードコード）|
+| GET | `/api/projects` | ゲーム一覧（ハードコード）。`unlisted: true` の作品は editor の一覧にのみ表示 |
 | GET | `/api/projects/:name/contents/*path` | Contents API ラッパー (base64 → utf-8) |
 | PUT | `/api/projects/:name/contents/*path` | Contents API で commit。**新規作成 + 更新どちらも対応**（#115 で実装済）|
 | GET | `/api/projects/:name/assets/:type` | `assets/{type}/` のディレクトリ一覧 |
@@ -28,6 +28,8 @@ Issue: kako-jun/name-name#106
 
 `PUT` / `POST` は editor 認証が必要。**現状は dev only** で `Authorization: Bearer ${DEV_AUTH_TOKEN}` 一致のみ通す。
 本実装（CF Access JWT or GitHub OAuth）は **kako-jun/name-name#110**。
+
+プロジェクトの `unlisted: true` は一覧への掲載だけを制御する。作品名を指定した `/play/<name>` の再生や直接の読み取り API は引き続き利用できる。
 
 ## セットアップ
 

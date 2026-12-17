@@ -4,6 +4,7 @@
 // (KV/D1 化を一度検討したが、dev 環境 (miniflare) で KV を毎回 seed する手間に対し
 //  実利が薄かったので #117 close。プロジェクト数 10+ や動的追加 UI が要る段階で再考)
 
+import { authenticate } from "./auth";
 import type { Env, Project } from "./types";
 
 export const PROJECTS: ReadonlyArray<Project> = [
@@ -25,6 +26,7 @@ export const PROJECTS: ReadonlyArray<Project> = [
   { name: "elevator-gurl", title: "ヱレベヰターガール", repo: "kako-jun/elevator-gurl", external_url: "https://elevator-gurl.llll-ll.com" },
   { name: "the-peeple", title: "The Peeple", repo: "kako-jun/the-peeple", external_url: "https://the-peeple.llll-ll.com" },
   { name: "theo-hayami", title: "せおはやみ", repo: "kako-jun/theo-hayami", scriptsDir: "content/scripts" },
+  { name: "dessama", title: "でっさまの夜", repo: "kako-jun/dessama", scriptsDir: "content/scripts", unlisted: true },
   { name: "treppenwitz", title: "絶対もっといいセリフあったよな", repo: "kako-jun/treppenwitz" },
 ];
 
@@ -40,9 +42,15 @@ export function splitRepo(project: Project): { owner: string; repo: string } {
   return { owner, repo };
 }
 
-export async function handleListProjects(_request: Request, _env: Env): Promise<Response> {
-  return new Response(JSON.stringify({ projects: PROJECTS }), {
+export async function handleListProjects(request: Request, env: Env): Promise<Response> {
+  const { isEditor } = await authenticate(request, env);
+  const projects = isEditor ? PROJECTS : PROJECTS.filter((project) => !project.unlisted);
+  return new Response(JSON.stringify({ projects }), {
     status: 200,
-    headers: { "content-type": "application/json; charset=utf-8" },
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "private, no-store",
+      vary: "Authorization",
+    },
   });
 }
