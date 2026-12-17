@@ -496,10 +496,10 @@ describe('EditorScreen: 最初に開く文書の決め方 (#778 調査)', () => 
 
   it('script.md が無いプロジェクトでは 404 を出さず、一覧の先頭を開く（トーストも出ない）', async () => {
     serverHasRootScript = false
-    listScriptsMock.mockImplementation(async () => [info('content/scripts/a.md')])
+    listScriptsMock.mockImplementation(async () => [info('content/scripts/ja/a.md')])
     renderEditor()
     await waitFor(() =>
-      expect(getContentsMock).toHaveBeenCalledWith('p', 'content/scripts/a.md', 'develop')
+      expect(getContentsMock).toHaveBeenCalledWith('p', 'content/scripts/ja/a.md', 'develop')
     )
     await new Promise((r) => setTimeout(r, 100))
     // 先行取得した script.md の 404 は捨てられ、トーストは出ない
@@ -509,18 +509,18 @@ describe('EditorScreen: 最初に開く文書の決め方 (#778 調査)', () => 
   it('一覧に直下 script.md が無くても basename が script.md のものを優先して開く', async () => {
     serverHasRootScript = false
     listScriptsMock.mockImplementation(async () => [
-      info('content/scripts/a.md'),
-      info('content/scripts/script.md'),
+      info('content/scripts/ja/a.md'),
+      info('content/scripts/ja/script.md'),
     ])
     renderEditor()
     await waitFor(() =>
-      expect(getContentsMock).toHaveBeenCalledWith('p', 'content/scripts/script.md', 'develop')
+      expect(getContentsMock).toHaveBeenCalledWith('p', 'content/scripts/ja/script.md', 'develop')
     )
     // 編集対象は basename 一致の script.md（タブの選択状態で見る）
     await waitFor(() =>
       expect(
         screen
-          .getByRole('tab', { name: /^content\/scripts\/script\.md/ })
+          .getByRole('tab', { name: /^content\/scripts\/ja\/script\.md/ })
           .getAttribute('aria-selected')
       ).toBe('true')
     )
@@ -590,27 +590,33 @@ describe('EditorScreen: 起動時の先行取得とプロジェクト切替 (#77
     listProjectsMock.mockImplementation(async () => [])
   })
 
-  it('scriptsDir を持つプロジェクトは、ルートの script.md ではなく scriptsDir/script.md を先行取得する', async () => {
+  it('scriptsDirs を持つプロジェクトは、ルートの script.md ではなく fallbackLang の置き場所の script.md を先行取得する', async () => {
     listProjectsMock.mockImplementation(async () => [
-      { name: 'p', title: 'p', repo: 'o/p', scriptsDir: 'content/scripts/' },
+      {
+        name: 'p',
+        title: 'p',
+        repo: 'o/p',
+        scriptsDirs: { ja: 'content/scripts/ja/', en: 'content/scripts/en' },
+        fallbackLang: 'ja',
+      },
     ])
     getContentsMock.mockImplementation(async (_p: string, path: string) => {
       if (path === 'script.md') throw new Error('404')
       return { content: '# real', sha: 'sha' }
     })
     listScriptsMock.mockImplementation(async () => [
-      info('content/scripts/a.md'),
-      info('content/scripts/script.md'),
+      info('content/scripts/ja/a.md'),
+      info('content/scripts/ja/script.md'),
     ])
     renderEditor()
     await waitFor(() =>
-      expect(getContentsMock).toHaveBeenCalledWith('p', 'content/scripts/script.md', 'develop')
+      expect(getContentsMock).toHaveBeenCalledWith('p', 'content/scripts/ja/script.md', 'develop')
     )
     await new Promise((r) => setTimeout(r, 100))
     expect(getContentsMock).not.toHaveBeenCalledWith('p', 'script.md', 'develop')
     // 先行取得を採用するので、同じファイルを二重に取らない
     expect(
-      getContentsMock.mock.calls.filter((c) => c[1] === 'content/scripts/script.md').length
+      getContentsMock.mock.calls.filter((c) => c[1] === 'content/scripts/ja/script.md').length
     ).toBe(1)
     expect(screen.queryByText(/読み込みに失敗/)).toBeNull()
   })

@@ -11,6 +11,7 @@ import { docsOf } from '../field/fieldPlayDeps'
 import type { FieldSourceDoc } from '../field/fieldNotation'
 import { ApiError, createApiClient, type ProjectInfo, type ScriptInfo } from '../api/client'
 import { clearReadProgress, hasAnyReadProgress } from '../game/readProgress'
+import { parseLangQuery, resolveProjectLang, scriptsDirFor } from '../game/langQuery'
 import { parseSceneQuery } from '../game/sceneQuery'
 import { parseThemeQuery } from '../game/themeQuery'
 import { parseDebugQuery } from '../game/debugQuery'
@@ -42,8 +43,14 @@ import {
 // #284: エントリ MD の解決規則。
 //   listScripts で全 .md を列挙し、**path の basename が `script.md` のもの**を
 //   エントリ（開始 MD）とする。これでハブが直下 `script.md` でも
-//   `content/scripts/script.md`（theo-hayami の scriptsDir 構成）でも解決できる。
+//   `content/scripts/ja/script.md`（theo-hayami の言語別置き場所）でも解決できる。
 //   basename 一致が無ければ sort 済み先頭をエントリにする。
+//
+// #1247: 脚本は言語ごとの置き場所（scriptsDirs）にある。`?lang=en` を listScripts に渡すと、
+//   その言語の脚本が優先され、訳が無いものは fallbackLang の同じ相対パスで代替される。
+//   `?lang=` 未指定は fallbackLang（ブラウザ言語は見ない）。シーン ID は言語間で同一なので、
+//   `?scene=`・confinement・ジャンプは言語によらず同じ。並び順は置き場所からの相対パス
+//   （relPath）で決めるので、言語が混ざってもエントリ・遅延ロード順は変わらない。
 const SCRIPT_BASENAME = 'script.md'
 const PUBLIC_BRANCH = 'main'
 
@@ -357,6 +364,14 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
     [loadScriptDoc]
   )
 
+  // <html lang> は読み込んだ脚本の言語に合わせて設定する (#1247)。離れるときは元の値に戻す。
+  useEffect(() => {
+    const previous = document.documentElement.lang
+    return () => {
+      document.documentElement.lang = previous
+    }
+  }, [])
+
   useEffect(() => {
     let cancelled = false
     const load = async () => {
@@ -377,6 +392,8 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
       // 異なる別系統）。読み込み完了まで NovelPlayer はマウントされないため、
       // ここで一度読めば十分（マウント後のクエリ変化への追従は対象外）。
       const sceneParam = parseSceneQuery(window.location.search)
+      // `?lang=<lang>` (#1247)。未指定なら送らず、worker が fallbackLang を既定にする。
+      const langParam = parseLangQuery(window.location.search)
       try {
         // 1. プロジェクト情報と scripts 一覧は独立しているので並列に開始する (#314)。
         //    hard reload の cold path で、project metadata 待ちが entry MD 取得開始を
@@ -386,7 +403,9 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           ReturnType<typeof api.listScripts>
         > | null> => {
           try {
-            return await api.listScripts(projectName, PUBLIC_BRANCH)
+            return await (langParam
+              ? api.listScripts(projectName, PUBLIC_BRANCH, langParam)
+              : api.listScripts(projectName, PUBLIC_BRANCH))
           } catch (err) {
             // listScripts 自体が使えない/失敗（旧 Worker・テストスタブ等）
             //   → 従来の単一 `script.md` 直接取得にフォールバックする。
@@ -411,7 +430,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
         // 3. main ブランチの .md を列挙して **エントリ MD を解決する** (#284 M1)。
         //    エントリ = path の basename が `script.md` のもの。無ければ sort 済み先頭。
         //    listScripts が 0 件 or 取得不能のときだけ「準備中(unpopulated)」/単一
-        //    フォールバックに分岐する（直下 script.md 固定だと scriptsDir 構成の
+        //    フォールバックに分岐する（直下 script.md 固定だと言語別置き場所構成の
         //    theo-hayami 等が永久に再生できない退行になるため）。
         const scripts = await scriptsPromise
         if (cancelled) return
@@ -424,8 +443,11 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           // --- listScripts 不能フォールバック: 単一 script.md だけで再生 ---
           //     404 はリポにまだ script.md が無い「未投入」状態として扱う。
           let data
+          // 脚本は言語の置き場所の下にある（宣言があればそこの script.md、無ければ直下）
+          const fallbackDir = scriptsDirFor(found, resolveProjectLang(found, langParam))
+          const singlePath = fallbackDir ? `${fallbackDir}/${SCRIPT_BASENAME}` : SCRIPT_BASENAME
           try {
-            data = await api.getContents(projectName, SCRIPT_BASENAME, PUBLIC_BRANCH)
+            data = await api.getContents(projectName, singlePath, PUBLIC_BRANCH)
           } catch (e) {
             if (e instanceof ApiError && e.status === 404) {
               if (!cancelled) {
@@ -441,7 +463,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           const entryDoc = await parseMarkdown(data.content || '')
           if (cancelled) return
           const entryScenes = flattenDocumentScenes(entryDoc)
-          loadedDocsRef.current.set(SCRIPT_BASENAME, entryDoc)
+          loadedDocsRef.current.set(singlePath, entryDoc)
           setDoc(entryDoc)
           setAllScenes(entryScenes)
           // #386: listScripts 不能時はクロスファイル解決ができないため、entry 自身の
@@ -451,7 +473,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           setStartSceneId(resolvedStartSceneId)
           setLoadDebugInfo([
             'mode: single script fallback',
-            `entry: ${SCRIPT_BASENAME}`,
+            `entry: ${singlePath}`,
             'scripts listed: unavailable',
             'loaded docs: 1',
             `scenes: ${entryScenes.length}`,
@@ -476,9 +498,20 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
         }
 
         // エントリ MD を解決: basename === 'script.md' を優先、無ければ sort 済み先頭。
-        const sortedPaths = [...playablePaths].sort()
+        // 並びは置き場所からの相対パス（relPath）で決める。言語の置き場所が違っても、
+        // 同じ脚本は同じ位置に並ぶ (#1247)。relPath の無い応答は path で並べる。
+        const sortKey = (s: ScriptInfo) => s.relPath ?? s.path
+        const sortedPaths = [...playableScripts]
+          .sort((a, b) => (sortKey(a) < sortKey(b) ? -1 : sortKey(a) > sortKey(b) ? 1 : 0))
+          .map((s) => s.path)
         const entryPath = sortedPaths.find((p) => basename(p) === SCRIPT_BASENAME) ?? sortedPaths[0]
         sortedPlayablePathsRef.current = sortedPaths
+        // <html lang> は実際に読む（開始シーンを持つ）エントリ脚本の言語に合わせる (#1247)。
+        {
+          const entryLang = scripts.find((s) => s.path === entryPath)?.lang
+          const htmlLang = entryLang ?? resolveProjectLang(found, langParam)
+          if (htmlLang) document.documentElement.lang = htmlLang
+        }
         // hidden も入れる(sha つきの取得キャッシュのため)。ノベルの再生順・遅延ロード候補には影響しない
         scriptInfoByPathRef.current = new Map(scripts.map((s) => [s.path, s]))
         allScriptsRef.current = scripts

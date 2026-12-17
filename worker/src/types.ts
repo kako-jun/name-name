@@ -23,11 +23,14 @@ export interface Project {
   repo: string; // "owner/name"
   external_url?: string; // 設定時は name-name を経由せず直接このURLに飛ぶ
   unlisted?: boolean; // true の場合、editor 以外のプロジェクト一覧から除外する
-  // シナリオ .md の置き場所（リポ直下からの相対パス。例 "content/scripts"）。
-  // 未指定なら従来どおりリポ直下を列挙する（後方互換）。
-  // 指定時は「その直下 + その直下のサブディレクトリ 1 段」を列挙する
-  // （例 content/scripts/free/ や content/scripts/main/ の .md も拾う）。
-  scriptsDir?: string;
+  // 脚本（シナリオ .md）の言語ごとの置き場所（リポ直下からの相対パス）。
+  // 例 `{ ja: "content/scripts/ja", en: "content/scripts/en" }`。全言語を対等に扱い、
+  // 日本語だけ特別な置き場所は無い（#1247）。各置き場所は「その直下 + サブディレクトリ 1 段」を列挙する。
+  // 脚本を持つ（external_url でない）プロジェクトは必須。
+  scriptsDirs?: Record<string, string>;
+  // 要求言語に訳が無い脚本（同じ相対パスのファイルが無い）を代替する言語。scriptsDirs のキーのいずれか。
+  // `?lang=` 未指定のときの既定言語でもある。脚本を持つプロジェクトは必須。
+  fallbackLang?: string;
 }
 
 export interface ContentsGetResponse {

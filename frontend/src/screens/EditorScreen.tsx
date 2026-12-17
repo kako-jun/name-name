@@ -14,6 +14,7 @@ import {
   findRpgSceneIndex,
   findAllRpgScenes,
 } from '../game/rpgProjectFromDoc'
+import { parseLangQuery, resolveProjectLang, scriptsDirFor } from '../game/langQuery'
 import { createApiClient, type ContentsResponse, type ScriptInfo } from '../api/client'
 import type { NovelRenderer } from '../game/NovelRenderer'
 import {
@@ -589,9 +590,9 @@ function EditorScreen({
   // 既定の script.md を listScripts と並列で先行して取りに行く。worker の listScripts は各 .md を
   // 順に fetch する（キャッシュ MISS 時）ので遅く、直列にすると起動が遅れる。一覧が「script.md あり」を
   // 確定したらこの結果を使い、一覧に無ければ捨てる（失敗は握りつぶす＝トーストを出さない）。
-  // 先行取得するのは「既定の script.md」。scriptsDir を持つプロジェクト（skirts-colour の
-  // content/scripts 等）は scriptsDir/script.md を取る（ルートの script.md は 404 になるため）。
-  // scriptsDir は listProjects（静的な JSON）で分かる。取れなければルート直下を試す。
+  // 先行取得するのは「既定の script.md」。脚本は言語ごとの置き場所（scriptsDirs。#1247）にあるので、
+  // `?lang=`（未指定は fallbackLang）の置き場所の script.md を取る（ルートの script.md は 404 になるため）。
+  // scriptsDirs は listProjects（静的な JSON）で分かる。取れなければルート直下を試す。
   const defaultPrefetchRef = useRef<{
     api: typeof api
     projectName: string
@@ -606,9 +607,11 @@ function EditorScreen({
       let path = DEFAULT_SCRIPT_PATH
       try {
         const projects = await api.listProjects()
-        const dir = projects
-          .find((pr) => pr.name === projectName)
-          ?.scriptsDir?.replace(/^\/+|\/+$/g, '')
+        const project = projects.find((pr) => pr.name === projectName)
+        const dir = scriptsDirFor(
+          project,
+          resolveProjectLang(project, parseLangQuery(window.location.search))
+        )
         if (dir) path = `${dir}/${DEFAULT_SCRIPT_PATH}`
       } catch {
         // 取れなければルート直下
@@ -648,7 +651,7 @@ function EditorScreen({
         // 同じエラーを使い回す（同じ取得を2回しない。トーストは従来どおり1回）。
         let data: ContentsResponse | null = null
         // 先行取得の取得権は await の前に同期的に確保する（別の実行が新しい先行取得を潰さない）。
-        // なお先行取得のパスは listProjects（scriptsDir）の応答待ちで初めて分かるため、パスが
+        // なお先行取得のパスは listProjects（scriptsDirs）の応答待ちで初めて分かるため、パスが
         // 一致しない場合もその完了までは待つ（一覧確定後なので通常は取得済みで待ちは短い）。
         const prefetch = defaultPrefetchRef.current
         defaultPrefetchRef.current = null
@@ -730,10 +733,14 @@ function EditorScreen({
     scriptListFailedRef.current = false
     const loadList = async () => {
       try {
-        const scripts = await api.listScripts(projectName, DEFAULT_BRANCH)
+        // `?lang=`（#1247）。未指定は送らず worker が fallbackLang を既定にする
+        const langParam = parseLangQuery(window.location.search)
+        const scripts = await (langParam
+          ? api.listScripts(projectName, DEFAULT_BRANCH, langParam)
+          : api.listScripts(projectName, DEFAULT_BRANCH))
         if (cancelled) return
         setAvailableScripts(scripts)
-        // 最初に開く文書を一覧から決める。既定の script.md が一覧に無い場合（scriptsDir 構成等）は、
+        // 最初に開く文書を一覧から決める。既定の script.md が一覧に無い場合（脚本が言語の置き場所にある構成）は、
         // /play のエントリ選び（#284）と同じく basename が script.md のもの、無ければ先頭にする。
         // 一覧が空なら DEFAULT_SCRIPT_PATH のまま。
         if (scripts.length > 0 && !scripts.some((s) => s.path === DEFAULT_SCRIPT_PATH)) {

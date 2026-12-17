@@ -41,8 +41,10 @@ export interface ProjectInfo {
   title: string
   repo: string
   external_url?: string
-  /** シナリオ .md の置き場所（リポ直下からの相対パス。例 content/scripts）。未指定はリポ直下 */
-  scriptsDir?: string
+  /** 言語ごとの脚本置き場所（リポ直下からの相対パス。例 `{ ja: 'content/scripts/ja' }`）。外部アプリは無し (#1247) */
+  scriptsDirs?: Record<string, string>
+  /** 要求言語に訳が無い脚本の代替先、かつ `?lang=` 未指定のときの既定言語 */
+  fallbackLang?: string
 }
 
 export interface ContentsResponse {
@@ -59,6 +61,10 @@ export interface ScriptInfo {
   size: number
   title: string | null
   hidden: boolean
+  /** この脚本の実際の言語。要求言語に訳が無く fallbackLang で代替したものは fallbackLang (#1247) */
+  lang?: string
+  /** 言語ごとの置き場所からの相対パス（言語間で同じ脚本は同じ値）。並び順の安定に使う */
+  relPath?: string
 }
 
 export interface ContentsPutResponse {
@@ -172,11 +178,11 @@ export interface ApiClient {
   /** プロジェクト一覧 */
   listProjects(): Promise<ProjectInfo[]>
 
-  /** プロジェクト直下の name-name シナリオ .md 一覧（#237）。
-   *  frontmatter に `engine: name-name` を含む .md だけが返る。
-   *  ファイルタブ UI のソースとして使う。
+  /** プロジェクトの脚本 .md 一覧（#237）。言語ごとの置き場所（scriptsDirs）から列挙する。
+   *  `lang` 指定時はその言語を優先し、訳が無い脚本は fallbackLang で代替される (#1247)。
+   *  未指定は fallbackLang。ファイルタブ UI・再生対象一覧のソースとして使う。
    */
-  listScripts(projectName: string, ref?: string): Promise<ScriptInfo[]>
+  listScripts(projectName: string, ref?: string, lang?: string): Promise<ScriptInfo[]>
 
   /** Markdown / 設定ファイル 1 本を取得。`ref` はブランチ名（既定 develop） */
   getContents(projectName: string, path: string, ref?: string): Promise<ContentsResponse>
@@ -240,8 +246,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return data.projects
     },
 
-    async listScripts(projectName: string, ref?: string): Promise<ScriptInfo[]> {
-      const qs = ref ? `?ref=${encodeURIComponent(ref)}` : ''
+    async listScripts(projectName: string, ref?: string, lang?: string): Promise<ScriptInfo[]> {
+      const params = new URLSearchParams()
+      if (ref) params.set('ref', ref)
+      if (lang) params.set('lang', lang)
+      const query = params.toString()
+      const qs = query ? `?${query}` : ''
       const res = await fetchImpl(
         url(`/api/projects/${encodeURIComponent(projectName)}/scripts${qs}`),
         { headers: { ...authHeaders() } }

@@ -56,7 +56,7 @@ async function purgeCache(repo: string) {
   for (const ref of ["default", "develop", "main"]) {
     await cache.delete(
       new Request(
-        `https://name-name-cache.local/${encodeURIComponent(`scripts:kako-jun/${repo}:${ref}`)}`,
+        `https://name-name-cache.local/${encodeURIComponent(`scripts:kako-jun/${repo}:${ref}:ja`)}`,
       ),
     );
   }
@@ -72,8 +72,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("GET /api/projects/:name/scripts (scriptsDir / fast directory listing #314)", () => {
-  it("scriptsDir 配下 + 1 段下の .md を Contents API の一覧だけで列挙し、本文 peek をしない", async () => {
+describe("GET /api/projects/:name/scripts (scriptsDirs / fast directory listing #314)", () => {
+  it("ja の置き場所 + 1 段下の .md を Contents API の一覧だけで列挙し、本文 peek をしない", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url =
         typeof input === "string"
@@ -81,24 +81,24 @@ describe("GET /api/projects/:name/scripts (scriptsDir / fast directory listing #
           : input instanceof URL
             ? input.href
             : input.url;
-      if (isContentsRequest(url, "content/scripts")) {
+      if (isContentsRequest(url, "content/scripts/ja")) {
         return jsonResponse([
-          contentEntry("content/scripts/script.md", "sha-script", 123),
-          contentEntry("content/scripts/free", "sha-free", 0, "dir"),
-          contentEntry("content/scripts/main", "sha-main", 0, "dir"),
-          contentEntry("content/scripts/readme.md", "sha-readme", 100),
-          contentEntry("content/scripts/README.txt", "sha-txt", 100),
+          contentEntry("content/scripts/ja/script.md", "sha-script", 123),
+          contentEntry("content/scripts/ja/free", "sha-free", 0, "dir"),
+          contentEntry("content/scripts/ja/main", "sha-main", 0, "dir"),
+          contentEntry("content/scripts/ja/readme.md", "sha-readme", 100),
+          contentEntry("content/scripts/ja/README.txt", "sha-txt", 100),
         ]);
       }
-      if (isContentsRequest(url, "content/scripts/free")) {
+      if (isContentsRequest(url, "content/scripts/ja/free")) {
         return jsonResponse([
-          contentEntry("content/scripts/free/a.md", "sha-a", 100),
-          contentEntry("content/scripts/free/nested", "sha-nested", 0, "dir"),
+          contentEntry("content/scripts/ja/free/a.md", "sha-a", 100),
+          contentEntry("content/scripts/ja/free/nested", "sha-nested", 0, "dir"),
         ]);
       }
-      if (isContentsRequest(url, "content/scripts/main")) {
+      if (isContentsRequest(url, "content/scripts/ja/main")) {
         return jsonResponse([
-          contentEntry("content/scripts/main/b.md", "sha-b", 100),
+          contentEntry("content/scripts/ja/main/b.md", "sha-b", 100),
         ]);
       }
       throw new Error(`unexpected fetch: ${url}`);
@@ -121,12 +121,12 @@ describe("GET /api/projects/:name/scripts (scriptsDir / fast directory listing #
     };
 
     expect(body.scripts.map((s) => s.path)).toEqual([
-      "content/scripts/script.md",
-      "content/scripts/free/a.md",
-      "content/scripts/main/b.md",
+      "content/scripts/ja/script.md",
+      "content/scripts/ja/free/a.md",
+      "content/scripts/ja/main/b.md",
     ]);
     expect(body.scripts[0]).toMatchObject({
-      path: "content/scripts/script.md",
+      path: "content/scripts/ja/script.md",
       sha: "sha-script",
       title: null,
       hidden: false,
@@ -134,16 +134,16 @@ describe("GET /api/projects/:name/scripts (scriptsDir / fast directory listing #
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls.map((call) => call[0].toString())).toEqual(
       expect.arrayContaining([
-        expect.stringContaining("/contents/content/scripts"),
-        expect.stringContaining("/contents/content/scripts/free"),
-        expect.stringContaining("/contents/content/scripts/main"),
+        expect.stringContaining("/contents/content/scripts/ja"),
+        expect.stringContaining("/contents/content/scripts/ja/free"),
+        expect.stringContaining("/contents/content/scripts/ja/main"),
       ]),
     );
   });
 
   it("64KB 超と 500 件超は高速経路でも打ち切る", async () => {
     const many = Array.from({ length: 520 }, (_, i) =>
-      contentEntry(`content/scripts/free/s${i}.md`, `sha-${i}`, 100),
+      contentEntry(`content/scripts/ja/free/s${i}.md`, `sha-${i}`, 100),
     );
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url =
@@ -152,13 +152,13 @@ describe("GET /api/projects/:name/scripts (scriptsDir / fast directory listing #
           : input instanceof URL
             ? input.href
             : input.url;
-      if (isContentsRequest(url, "content/scripts")) {
+      if (isContentsRequest(url, "content/scripts/ja")) {
         return jsonResponse([
-          contentEntry("content/scripts/huge.md", "sha-huge", 200 * 1024),
-          contentEntry("content/scripts/free", "sha-free", 0, "dir"),
+          contentEntry("content/scripts/ja/huge.md", "sha-huge", 200 * 1024),
+          contentEntry("content/scripts/ja/free", "sha-free", 0, "dir"),
         ]);
       }
-      if (isContentsRequest(url, "content/scripts/free")) {
+      if (isContentsRequest(url, "content/scripts/ja/free")) {
         return jsonResponse(many);
       }
       throw new Error(`unexpected fetch: ${url}`);
@@ -173,12 +173,12 @@ describe("GET /api/projects/:name/scripts (scriptsDir / fast directory listing #
     const body = (await res.json()) as { scripts: Array<{ path: string }> };
 
     expect(body.scripts).toHaveLength(500);
-    expect(body.scripts.some((s) => s.path === "content/scripts/huge.md")).toBe(
+    expect(body.scripts.some((s) => s.path === "content/scripts/ja/huge.md")).toBe(
       false,
     );
   });
 
-  it("Contents API の scriptsDir 取得失敗は status を伝播する", async () => {
+  it("Contents API の 置き場所の取得失敗は status を伝播する", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url =
         typeof input === "string"
@@ -186,7 +186,7 @@ describe("GET /api/projects/:name/scripts (scriptsDir / fast directory listing #
           : input instanceof URL
             ? input.href
             : input.url;
-      if (isContentsRequest(url, "content/scripts")) {
+      if (isContentsRequest(url, "content/scripts/ja")) {
         return jsonResponse({ message: "not found" }, 404);
       }
       throw new Error(`unexpected fetch: ${url}`);

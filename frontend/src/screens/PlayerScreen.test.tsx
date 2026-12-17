@@ -3608,4 +3608,127 @@ describe('PlayerScreen', () => {
       expect(lastNovelPlayerProps().intermissionEvents).toBeNull()
     })
   })
+
+  // --- #1247: 言語ごとの脚本置き場所（?lang=） ---
+  describe('PlayerScreen `?lang=` と言語別置き場所 (#1247)', () => {
+    const PROJECT = {
+      name: 'theo-hayami',
+      title: 'せおはやみ',
+      repo: 'kako-jun/theo-hayami',
+      scriptsDirs: { ja: 'content/scripts/ja', en: 'content/scripts/en' },
+      fallbackLang: 'ja',
+    }
+    const info = (path: string, relPath: string, lang: string) => ({
+      path,
+      relPath,
+      lang,
+      sha: path,
+      size: 1,
+      title: null,
+      hidden: false,
+    })
+
+    beforeEach(() => {
+      window.history.pushState({}, '', '/')
+      document.documentElement.lang = 'ja'
+      listProjectsMock.mockResolvedValue([PROJECT])
+      getContentsMock.mockImplementation(async (_n: string, path: string) => ({
+        path,
+        sha: 'x',
+        content: path,
+      }))
+      parseMarkdownMock.mockImplementation(async (md: string) => ({
+        engine: 'name-name',
+        chapters: [
+          {
+            number: 1,
+            title: 'c',
+            hidden: false,
+            default_bgm: null,
+            // シーン ID は言語によらず relPath で決まる（言語間で同一）
+            scenes: [
+              {
+                id: `scene:${md.replace(/^content\/scripts\/(ja|en)\//, '')}`,
+                title: 't',
+                view: 'TopDown',
+                events: [],
+              },
+            ],
+          },
+        ],
+      }))
+    })
+    afterEach(() => {
+      window.history.pushState({}, '', '/')
+      document.documentElement.lang = 'ja'
+    })
+
+    async function mount() {
+      render(
+        <PlayerScreen projectName="theo-hayami" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitFor(() => expect(screen.getByTestId('novel-player')).toBeInTheDocument())
+    }
+
+    it('?lang= 未指定: lang を worker に送らない（既定は worker 側の fallbackLang）・ブラウザ言語は見ない', async () => {
+      listScriptsMock.mockResolvedValue([info('content/scripts/ja/script.md', 'script.md', 'ja')])
+      await mount()
+      expect(listScriptsMock).toHaveBeenCalledWith('theo-hayami', 'main')
+      expect(document.documentElement.lang).toBe('ja')
+    })
+
+    it('?lang=en: lang を listScripts に渡し、エントリが en なら <html lang> が en になる', async () => {
+      window.history.pushState({}, '', '?lang=en')
+      listScriptsMock.mockResolvedValue([info('content/scripts/en/script.md', 'script.md', 'en')])
+      await mount()
+      expect(listScriptsMock).toHaveBeenCalledWith('theo-hayami', 'main', 'en')
+      expect(getContentsMock).toHaveBeenCalledWith(
+        'theo-hayami',
+        'content/scripts/en/script.md',
+        'main'
+      )
+      expect(document.documentElement.lang).toBe('en')
+    })
+
+    it('エントリが fallback(ja) の脚本なら <html lang> は ja のまま（実際に読む言語に合わせる）', async () => {
+      window.history.pushState({}, '', '?lang=en')
+      listScriptsMock.mockResolvedValue([info('content/scripts/ja/script.md', 'script.md', 'ja')])
+      await mount()
+      expect(document.documentElement.lang).toBe('ja')
+    })
+
+    it('言語が混ざっても、?scene= は他 MD のシーンを解決し、confinement はそのファイルだけ', async () => {
+      window.history.pushState({}, '', '?lang=en&scene=scene:free/a.md')
+      listScriptsMock.mockResolvedValue([
+        info('content/scripts/en/script.md', 'script.md', 'en'),
+        // en に訳が無く ja で代替された脚本。置き場所が違っても relPath で並ぶ
+        info('content/scripts/ja/free/a.md', 'free/a.md', 'ja'),
+      ])
+      await mount()
+      expect(lastNovelPlayerProps().initialSceneId).toBe('scene:free/a.md')
+      expect(lastNovelPlayerProps().confinedSceneIds).toEqual(['scene:free/a.md'])
+    })
+
+    it('listScripts 不能の単一 script フォールバックは、言語の置き場所の script.md を取りに行く', async () => {
+      window.history.pushState({}, '', '?lang=en')
+      listScriptsMock.mockRejectedValue(new Error('boom'))
+      await mount()
+      expect(getContentsMock).toHaveBeenCalledWith(
+        'theo-hayami',
+        'content/scripts/en/script.md',
+        'main'
+      )
+    })
+
+    it('アンマウントで <html lang> を元に戻す', async () => {
+      window.history.pushState({}, '', '?lang=en')
+      listScriptsMock.mockResolvedValue([info('content/scripts/en/script.md', 'script.md', 'en')])
+      const view = render(
+        <PlayerScreen projectName="theo-hayami" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitFor(() => expect(document.documentElement.lang).toBe('en'))
+      view.unmount()
+      expect(document.documentElement.lang).toBe('ja')
+    })
+  })
 })
