@@ -442,24 +442,37 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
         if (scripts === null) {
           // --- listScripts 不能フォールバック: 単一 script.md だけで再生 ---
           //     404 はリポにまだ script.md が無い「未投入」状態として扱う。
-          let data
-          // 脚本は言語の置き場所の下にある（宣言があればそこの script.md、無ければ直下）
-          const fallbackDir = scriptsDirFor(found, resolveProjectLang(found, langParam))
-          const singlePath = fallbackDir ? `${fallbackDir}/${SCRIPT_BASENAME}` : SCRIPT_BASENAME
-          try {
-            data = await api.getContents(projectName, singlePath, PUBLIC_BRANCH)
-          } catch (e) {
-            if (e instanceof ApiError && e.status === 404) {
-              if (!cancelled) {
-                setUnpopulated(true)
-                setDoc(null)
-                setAllScenes([])
-              }
-              return
+          // 脚本は言語の置き場所の下にある。選択言語の script.md が未訳なら
+          // fallbackLang の同名ファイルを試す（一覧取得成功時と同じ規則）。
+          const selectedLang = resolveProjectLang(found, langParam)
+          const selectedDir = scriptsDirFor(found, selectedLang)
+          const fallbackDir = scriptsDirFor(found, found?.fallbackLang ?? null)
+          const selectedPath = selectedDir ? `${selectedDir}/${SCRIPT_BASENAME}` : SCRIPT_BASENAME
+          const fallbackPath = fallbackDir ? `${fallbackDir}/${SCRIPT_BASENAME}` : SCRIPT_BASENAME
+          const candidatePaths = [...new Set([selectedPath, fallbackPath])]
+          let singlePath = selectedPath
+          let data: Awaited<ReturnType<typeof api.getContents>> | null = null
+          for (const path of candidatePaths) {
+            try {
+              data = await api.getContents(projectName, path, PUBLIC_BRANCH)
+              singlePath = path
+              break
+            } catch (e) {
+              if (!(e instanceof ApiError && e.status === 404)) throw e
             }
-            throw e
+          }
+          if (!data) {
+            if (!cancelled) {
+              setUnpopulated(true)
+              setDoc(null)
+              setAllScenes([])
+            }
+            return
           }
           if (cancelled) return
+          // 一覧を取得できなかった場合も、実際に読んだ脚本の言語を HTML に反映する。
+          const actualLang = singlePath === fallbackPath ? found?.fallbackLang : selectedLang
+          if (actualLang) document.documentElement.lang = actualLang
           const entryDoc = await parseMarkdown(data.content || '')
           if (cancelled) return
           const entryScenes = flattenDocumentScenes(entryDoc)
