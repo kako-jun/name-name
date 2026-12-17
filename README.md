@@ -231,6 +231,7 @@ my-game/                # ゲームプロジェクト（別リポジトリ）
 - [docs/spec/markdown-v0.1.md](./docs/spec/markdown-v0.1.md) - Markdown v0.1 構文仕様
 - [docs/architecture.md](./docs/architecture.md) - アーキテクチャ設計書（旧 FastAPI 前提、`worker/` 移行完了後に書き直し予定）
 - [docs/guide/controls.md](./docs/guide/controls.md) - 操作ガイド
+- [docs/guide/script-parity.md](./docs/guide/script-parity.md) - 言語別脚本の構造検査
 - [CLAUDE.md](./CLAUDE.md) - 開発ガイド（Claude Code用）
 - [worker/README.md](./worker/README.md) - **CF Worker バックエンド（新方針、#106）**
 - [backend/README.md](./backend/README.md) - 旧 FastAPI バックエンド仕様（移行期間中の暫定、#112 で削除予定）
