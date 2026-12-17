@@ -213,6 +213,56 @@ describe("scripts listing: ?lang= と fallbackLang (#1247)", () => {
   });
 });
 
+describe("未訳脚本の保存: 選択言語に新規作成 (#1247)", () => {
+  it("en の新規ファイルを sha なしで PUT → 全言語の listing が更新され、en 一覧に新ファイルが出る（ja は書かれない）", async () => {
+    const tree = JA_EN_TREE() as Record<string, unknown[]>;
+    const puts: string[] = [];
+    const repo = fakeRepo(tree);
+    const inner = repo.mock as unknown as typeof fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "PUT") {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        puts.push(decodeURIComponent(new URL(url).pathname));
+        // 新規作成として en/main に 02.md が増える
+        tree["content/scripts/en/main"] = [
+          ...(tree["content/scripts/en/main"] as unknown[]),
+          entry("content/scripts/en/main/02.md", "en-02"),
+        ];
+        return jsonResponse({ content: { path: "content/scripts/en/main/02.md", sha: "en-02" }, commit: { sha: "c" } });
+      }
+      return inner(input, init);
+    }) as typeof fetch;
+
+    const before = await list("?lang=en");
+    expect(before.body.scripts.find((s) => s.relPath === "main/02.md")?.lang).toBe("ja");
+    await list(); // ja の listing もキャッシュしておく
+
+    const put = await worker.fetch(
+      new Request(
+        "https://name-name-api.workers.dev/api/projects/theo-hayami/contents/content/scripts/en/main/02.md",
+        {
+          method: "PUT",
+          headers: { authorization: "Bearer dev-token", "content-type": "application/json" },
+          body: JSON.stringify({ content: "x" }), // sha なし = 新規作成
+        },
+      ),
+      ENV,
+      ctx,
+    );
+    expect(put.status).toBe(200);
+    expect(puts).toEqual(["/repos/kako-jun/theo-hayami/contents/content/scripts/en/main/02.md"]);
+
+    const after = await list("?lang=en");
+    expect(after.body.scripts.find((s) => s.relPath === "main/02.md")).toMatchObject({
+      lang: "en",
+      path: "content/scripts/en/main/02.md",
+    });
+    // ja 側の listing は変わらない（ja のファイルは書かれていない）
+    const ja = await list();
+    expect(ja.body.scripts.every((s) => s.lang === "ja")).toBe(true);
+  });
+});
+
 describe("PROJECTS の宣言 (#1247)", () => {
   const withScripts = PROJECTS.filter((p) => !p.external_url);
 
@@ -223,6 +273,24 @@ describe("PROJECTS の宣言 (#1247)", () => {
       expect(p.fallbackLang, p.name).toBeTruthy();
       expect(Object.keys(p.scriptsDirs ?? {}), p.name).toContain(p.fallbackLang);
     }
+  });
+
+  it("10 プロジェクトの置き場所の宣言値を固定する（各リポの移動先と一致させる）", () => {
+    const declared = Object.fromEntries(
+      withScripts.map((p) => [p.name, { dirs: p.scriptsDirs, fallback: p.fallbackLang }]),
+    );
+    expect(declared).toEqual({
+      "sit-by-me": { dirs: { ja: "play/ja" }, fallback: "ja" },
+      ogurasia: { dirs: { ja: "scripts/ja" }, fallback: "ja" },
+      attama: { dirs: { ja: "scripts/ja" }, fallback: "ja" },
+      "skirts-colour": { dirs: { ja: "content/scripts/ja" }, fallback: "ja" },
+      "friday-1930": { dirs: { ja: "scripts/ja" }, fallback: "ja" },
+      gymnasia: { dirs: { ja: "docs/scripts/drafts/ja" }, fallback: "ja" },
+      "llll-ll-media": { dirs: { ja: "scripts/ja" }, fallback: "ja" },
+      "theo-hayami": { dirs: { ja: "content/scripts/ja", en: "content/scripts/en" }, fallback: "ja" },
+      dessama: { dirs: { ja: "content/scripts/ja" }, fallback: "ja" },
+      treppenwitz: { dirs: { ja: "scripts/ja" }, fallback: "ja" },
+    });
   });
 
   it("旧 scriptsDir は残っていない・external_url は脚本を宣言しない", () => {

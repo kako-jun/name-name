@@ -3709,6 +3709,44 @@ describe('PlayerScreen', () => {
       expect(lastNovelPlayerProps().confinedSceneIds).toEqual(['scene:free/a.md'])
     })
 
+    it('運用ルール違反の挙動: en 側ファイルが ja より少ないシーンしか持たないと、ja にだけ在るシーンへの ?scene= は見つからずエントリ開始に落ちる（エラーにはならない）', async () => {
+      window.history.pushState({}, '', '?lang=en&scene=only-ja')
+      listScriptsMock.mockResolvedValue([
+        info('content/scripts/en/script.md', 'script.md', 'en'),
+        // 同じ relPath の ja ファイルは en に隠れる（マージされない）
+        info('content/scripts/en/main/01.md', 'main/01.md', 'en'),
+      ])
+      parseMarkdownMock.mockImplementation(async (md: string) => ({
+        engine: 'name-name',
+        chapters: [
+          {
+            number: 1,
+            title: 'c',
+            hidden: false,
+            default_bgm: null,
+            // ja の 01.md には only-ja があるが、en の 01.md には無い（読まれるのは en 側だけ）
+            scenes: [
+              {
+                id: md.endsWith('script.md') ? 'hub' : 'm01',
+                title: 't',
+                view: 'TopDown',
+                events: [],
+              },
+            ],
+          },
+        ],
+      }))
+      await mount()
+      expect(lastNovelPlayerProps().initialSceneId).toBeNull()
+      expect(lastNovelPlayerProps().confinedSceneIds).toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(getContentsMock).not.toHaveBeenCalledWith(
+        'theo-hayami',
+        'content/scripts/ja/main/01.md',
+        'main'
+      )
+    })
+
     it('listScripts 不能の単一 script フォールバックは、言語の置き場所の script.md を取りに行く', async () => {
       window.history.pushState({}, '', '?lang=en')
       listScriptsMock.mockRejectedValue(new Error('boom'))

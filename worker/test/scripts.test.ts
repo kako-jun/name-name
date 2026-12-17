@@ -95,6 +95,26 @@ describe("GET /api/projects/:name/scripts", () => {
     expect(seen).toEqual(["scripts/ja"]);
   });
 
+  it("ファイル名が data.md の脚本だけ hidden（名前規則）。frontmatter は読まない", async () => {
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse([
+        entry("scripts/ja/script.md", "a"),
+        entry("scripts/ja/data.md", "b"),
+        entry("scripts/ja/Data.MD", "c"),
+        entry("scripts/ja/metadata.md", "d"),
+      ]),
+    ) as typeof fetch;
+    const res = await worker.fetch(new Request(REQ), ENV, ctx);
+    const body = (await res.json()) as { scripts: Array<{ relPath: string; hidden: boolean }> };
+    const hidden = Object.fromEntries(body.scripts.map((s) => [s.relPath, s.hidden]));
+    expect(hidden).toEqual({
+      "script.md": false,
+      "data.md": true,
+      "Data.MD": true,
+      "metadata.md": false,
+    });
+  });
+
   it("returns 404 for an unknown project", async () => {
     const res = await worker.fetch(
       new Request("https://name-name-api.workers.dev/api/projects/no-such-project/scripts"),

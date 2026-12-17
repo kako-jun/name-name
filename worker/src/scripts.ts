@@ -16,7 +16,7 @@
 // 戦略:
 //   - Contents API の directory listing だけを使い、本文 peek はしない。Git Trees API の
 //     recursive tree はリポ全体が大きいと GitHub が 503 HTML を返すことがあるため使わない。
-//     theo-hayami のような 300 本級でも listing だけで済ませる（`title=null`, `hidden=false`）。
+//     theo-hayami のような 300 本級でも listing だけで済ませる（`title=null`。`hidden` はファイル名 `data.md` の名前規則）。
 //   - 選んだ言語の置き場所がまだ無い（404）ときは、その言語は空として fallbackLang だけ返す。
 //   - listing は worker の Cache API で 10s キャッシュする（既存方針 #118）。キーに言語を含める。
 //     保存時の無効化は contents.ts が全宣言言語分を消す。
@@ -35,7 +35,7 @@ export interface ScriptInfo {
   size: number;
   /** 脚本の題（現状 listing のみで本文を読まないため常に null。クライアントは path を流用する） */
   title: string | null;
-  /** `/play` 側は hidden=true を露出しない想定（現状 listing のみのため常に false） */
+  /** 再生対象に混ぜない脚本（マスター定義置き場）。ファイル名が `data.md` のものを true にする（名前規則。#1247） */
   hidden: boolean;
   /** この脚本の実際の言語（要求言語に訳が無く fallbackLang で代替したものは fallbackLang） */
   lang: string;
@@ -160,6 +160,16 @@ async function listDirectory(
 }
 
 /**
+ * 旧実装は frontmatter の `hidden: true` を本文 peek で読んでいたが、peek 経路ごと削除した（#1247）。
+ * 代わりの名前規則: ファイル名が `data.md` の脚本は hidden（マスター定義置き場。`## data:` ブロックを持ち、
+ * 再生順・遅延ロード候補に混ぜない）。フィールド作品の設定読み込み（`loadAllDocs`）と RPG のマスター統合は
+ * hidden も含む全 .md を読むので影響しない。
+ */
+function isDataScript(fileName: string): boolean {
+  return fileName.toLowerCase() === "data.md";
+}
+
+/**
  * 1 言語分の置き場所（直下 + サブディレクトリ 1 段）を列挙する。
  * 返す path はリポ相対、relPath は置き場所からの相対。上限は言語ごと。
  */
@@ -223,7 +233,7 @@ async function listLangScripts(
     sha: entry.sha,
     size: entry.size,
     title: null,
-    hidden: false,
+    hidden: isDataScript(entry.name),
     lang,
     relPath: entry.path.startsWith(prefix)
       ? entry.path.slice(prefix.length)

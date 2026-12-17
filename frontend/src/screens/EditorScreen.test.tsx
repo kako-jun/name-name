@@ -5,7 +5,7 @@
  * 重い子コンポーネント・API・WASM パーサはモックし、NovelPlayer に渡る props だけを観測する。
  */
 import { StrictMode, useEffect } from 'react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import type { EventDocument, EventScene } from '../types'
 
@@ -1325,5 +1325,116 @@ describe('EditorScreen: play タブは収まらない群を検証して外す (#
     } finally {
       spy.mockRestore()
     }
+  })
+})
+
+describe('EditorScreen: ?lang= で未訳の脚本を保存する (#1247)', () => {
+  const DECL = {
+    name: 'p',
+    title: 'p',
+    repo: 'o/p',
+    scriptsDirs: { ja: 'content/scripts/ja', en: 'content/scripts/en' },
+    fallbackLang: 'ja',
+  }
+  const info = (path: string, relPath: string, lang: string) => ({
+    path,
+    relPath,
+    lang,
+    sha: 's',
+    size: 1,
+    title: null,
+    hidden: false,
+  })
+
+  beforeEach(() => {
+    localStorage.clear()
+    getContentsMock.mockReset()
+    getContentsMock.mockImplementation(async () => ({ content: '# hub', sha: 'sha-ja' }))
+    listScriptsMock.mockReset()
+    putContentsMock.mockReset()
+    putContentsMock.mockImplementation(async () => ({ sha: 'sha-new' }))
+    listProjectsMock.mockReset()
+    listProjectsMock.mockImplementation(async () => [DECL])
+    parsed = makeDoc(['hub', 'S1'])
+    editedDoc = makeDoc(['hub', 'S1', 'S2'])
+    emitGate = null
+    emitFail = false
+  })
+  afterEach(() => {
+    window.history.pushState({}, '', '/')
+  })
+
+  it('fallback(ja) の脚本を en で開くと警告が出て、保存は en の同じ relPath の新規作成になり ja は書かない', async () => {
+    window.history.pushState({}, '', '?lang=en')
+    listScriptsMock.mockImplementation(async () => [
+      info('content/scripts/ja/script.md', 'script.md', 'ja'),
+    ])
+    renderEditor()
+    const banner = await screen.findByRole('status')
+    expect(banner.textContent).toContain('未訳')
+    expect(banner.textContent).toContain('content/scripts/en/script.md')
+    emitted = '# translated'
+    fireEvent.click(await screen.findByTestId('edit-doc'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Gitにコミット・プッシュ' }))
+    await waitFor(() => expect(putContentsMock).toHaveBeenCalledTimes(1))
+    const [, path, body] = putContentsMock.mock.calls[0]
+    expect(path).toBe('content/scripts/en/script.md')
+    expect(body.sha).toBeUndefined()
+    expect(putContentsMock.mock.calls.some((c) => String(c[1]).includes('/ja/'))).toBe(false)
+    // 保存後は en のファイルが編集対象になり、警告は消える
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+    await waitFor(() =>
+      expect(getContentsMock).toHaveBeenCalledWith('p', 'content/scripts/en/script.md', 'develop')
+    )
+  })
+
+  it('保存後の次の保存は en のファイルへの通常更新（sha 付き）で、ja には行かない', async () => {
+    window.history.pushState({}, '', '?lang=en')
+    listScriptsMock.mockImplementation(async () => [
+      info('content/scripts/ja/script.md', 'script.md', 'ja'),
+    ])
+    getContentsMock.mockImplementation(async (_p: string, path: string) =>
+      path.includes('/en/')
+        ? { content: '# en', sha: 'sha-en' }
+        : { content: '# hub', sha: 'sha-ja' }
+    )
+    renderEditor()
+    emitted = '# v1'
+    fireEvent.click(await screen.findByTestId('edit-doc'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Gitにコミット・プッシュ' }))
+    await waitFor(() => expect(putContentsMock).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+    await waitFor(() => expect(screen.getByRole('button', { name: '保存済み' })).toBeTruthy())
+    emitted = '# v2'
+    fireEvent.click(await screen.findByTestId('edit-doc'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Gitにコミット・プッシュ' }))
+    await waitFor(() => expect(putContentsMock).toHaveBeenCalledTimes(2))
+    expect(putContentsMock.mock.calls[1][1]).toBe('content/scripts/en/script.md')
+    expect(putContentsMock.mock.calls[1][2].sha).toBeTruthy()
+  })
+
+  it('選択言語の脚本（訳あり）は警告なし・そのパスへ通常更新', async () => {
+    window.history.pushState({}, '', '?lang=en')
+    listScriptsMock.mockImplementation(async () => [
+      info('content/scripts/en/script.md', 'script.md', 'en'),
+    ])
+    getContentsMock.mockImplementation(async () => ({ content: '# en', sha: 'sha-en' }))
+    renderEditor()
+    emitted = '# v1'
+    fireEvent.click(await screen.findByTestId('edit-doc'))
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: 'Gitにコミット・プッシュ' }))
+    await waitFor(() => expect(putContentsMock).toHaveBeenCalledTimes(1))
+    expect(putContentsMock.mock.calls[0][1]).toBe('content/scripts/en/script.md')
+    expect(putContentsMock.mock.calls[0][2].sha).toBe('sha-en')
+  })
+
+  it('?lang= 未指定（fallbackLang）で ja の脚本を開いても警告なし', async () => {
+    listScriptsMock.mockImplementation(async () => [
+      info('content/scripts/ja/script.md', 'script.md', 'ja'),
+    ])
+    renderEditor()
+    await screen.findByTestId('edit-doc')
+    expect(screen.queryByRole('status')).toBeNull()
   })
 })

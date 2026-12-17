@@ -14,7 +14,12 @@ import {
   findRpgSceneIndex,
   findAllRpgScenes,
 } from '../game/rpgProjectFromDoc'
-import { parseLangQuery, resolveProjectLang, scriptsDirFor } from '../game/langQuery'
+import {
+  parseLangQuery,
+  resolveProjectLang,
+  scriptsDirFor,
+  type ScriptsDeclaration,
+} from '../game/langQuery'
 import { createApiClient, type ContentsResponse, type ScriptInfo } from '../api/client'
 import type { NovelRenderer } from '../game/NovelRenderer'
 import {
@@ -136,6 +141,8 @@ function EditorScreen({
   // #237: 編集中ファイルパス + 利用可能なファイル一覧。
   const [currentScriptPath, setCurrentScriptPath] = useState<string>(DEFAULT_SCRIPT_PATH)
   const [availableScripts, setAvailableScripts] = useState<ScriptInfo[]>([])
+  // プロジェクトの脚本置き場所の宣言（listProjects。#1247）。取れなければ null＝言語の読み替えなし
+  const [projectDecl, setProjectDecl] = useState<ScriptsDeclaration | null>(null)
   // listScripts の結果（成功・失敗とも）が出たか。最初に開く文書は一覧から決めるので、それまで初期ロードを待つ。
   // 一覧取得が済んだプロジェクト名。現在の projectName と一致して初めて「済み」とみなす
   // （プロジェクトが変わったら自動的に未済に戻る。古い一覧結果は反映しない）。
@@ -460,6 +467,23 @@ function EditorScreen({
   }, [switchingDoc])
   const currentScriptPathRef = useRef(currentScriptPath)
   currentScriptPathRef.current = currentScriptPath
+
+  // #1247: `?lang=en` の選択言語と、いま開いている脚本の実言語（ScriptInfo.lang）が違うとき
+  // （訳が無く fallbackLang の脚本が表示されている）、保存先は fallback 側のファイルではなく、
+  // 選択言語の置き場所の同じ relPath の新規ファイルにする（fallback 側は絶対に書かない）。
+  const translationTarget = useMemo(() => {
+    const info = availableScripts.find((s) => s.path === currentScriptPath)
+    const selectedLang = resolveProjectLang(projectDecl, parseLangQuery(window.location.search))
+    const dir = scriptsDirFor(projectDecl, selectedLang)
+    if (!info?.lang || !info.relPath || !selectedLang || !dir || info.lang === selectedLang) {
+      return null
+    }
+    return {
+      fromLang: info.lang,
+      toLang: selectedLang,
+      path: `${dir}/${info.relPath}`,
+    }
+  }, [availableScripts, currentScriptPath, projectDecl])
   const loadedOtherDocsRef = useRef<Map<string, EventDocument>>(new Map())
   const loadingOtherDocsRef = useRef<Map<string, Promise<EventDocument | null>>>(new Map())
   const otherDocsEpochRef = useRef(0)
@@ -735,6 +759,13 @@ function EditorScreen({
       try {
         // `?lang=`（#1247）。未指定は送らず worker が fallbackLang を既定にする
         const langParam = parseLangQuery(window.location.search)
+        // 置き場所の宣言（保存先の言語判定に使う）。取れなくても致命ではない
+        api
+          .listProjects()
+          .then((ps) => {
+            if (!cancelled) setProjectDecl(ps.find((pr) => pr.name === projectName) ?? null)
+          })
+          .catch(() => {})
         const scripts = await (langParam
           ? api.listScripts(projectName, DEFAULT_BRANCH, langParam)
           : api.listScripts(projectName, DEFAULT_BRANCH))
@@ -886,9 +917,12 @@ function EditorScreen({
     setSaveError(null)
     // 保存中はタブ切替を無効にしている（下のタブ UI）ので、PUT の await 中に編集中の文書は変わらない。
     // プロジェクトも App の key={projectName} 再マウントで変わらない前提（保存中に projectName は不変）。
-    const savedPath = currentScriptPath
+    const loadedPath = currentScriptPath
+    // 未訳で fallback 側の脚本を開いているときは、選択言語の同じ relPath に新規作成する（sha なし）。
+    const target = translationTarget
+    const savedPath = target ? target.path : loadedPath
     try {
-      const sha = shaRef.current
+      const sha = target ? null : shaRef.current
       const result = await api.putContents(projectName, savedPath, {
         content: rawMarkdown,
         sha: sha ?? undefined,
@@ -896,10 +930,30 @@ function EditorScreen({
         message: '原稿保存',
       })
       const savedContent = rawMarkdown
-      const savedKey = localStorageKey(projectName, savedPath)
+      // 下書きは読み込んだ脚本（fallback 側のパス）のキーに積まれている。保存でそれは用済み。
+      const savedKey = localStorageKey(projectName, loadedPath)
       if (result.sha) {
         shaRef.current = result.sha
         setHasSha(true)
+      }
+      if (target) {
+        // 以後は選択言語の新しいファイルが編集対象。一覧の該当行を差し替え（listing の更新）、
+        // 開いているパスも切り替える（以後の保存は通常の更新＝sha 付きになる）。
+        setAvailableScripts((prev) =>
+          prev.map((sc) =>
+            sc.path === loadedPath
+              ? { ...sc, path: target.path, lang: target.toLang, sha: result.sha ?? sc.sha }
+              : sc
+          )
+        )
+        try {
+          localStorage.removeItem(savedKey)
+        } catch {
+          // ignore
+        }
+        setRawMarkdownPath(target.path)
+        setDocPath(target.path)
+        setCurrentScriptPath(target.path)
       }
       // 保存中（PUT の await 中）に追記された場合、保存したのは古い内容。下書きを消さず、
       // 未保存扱いのまま残す（保留中の下書き書き込みはそのまま走り、最新の内容を退避する）。
@@ -914,7 +968,7 @@ function EditorScreen({
       } else {
         setHasUnsavedChanges(true)
         pendingDraftRef.current = {
-          key: savedKey,
+          key: localStorageKey(projectName, savedPath),
           markdown: rawMarkdownRef.current,
         }
         if (draftSaveTimeoutRef.current === null) {
@@ -1126,6 +1180,19 @@ function EditorScreen({
             </button>
           </div>
         </div>
+
+        {/* #1247: 未訳で fallback 言語の脚本を表示中の警告。保存先は選択言語の新規ファイル。 */}
+        {translationTarget && (
+          <div
+            role="status"
+            className={`px-6 py-1 text-xs border-t ${
+              isDark ? 'border-gray-700 text-amber-300' : 'border-blue-100 text-amber-700'
+            }`}
+          >
+            この脚本は未訳で {translationTarget.fromLang} のものを表示中。保存すると{' '}
+            {translationTarget.toLang} の新規ファイル（{translationTarget.path}）として作成します。
+          </div>
+        )}
 
         {/* #237: ファイルタブ（script.md / data.md / ...）。
             availableScripts が 2 件以上のときだけ表示する。1 件以下のときは UI を出さず、

@@ -1,7 +1,7 @@
 # ADR 0004: 脚本は言語ごとの置き場所に置き、全言語を対等に扱う
 
 - 起票日: 2026-12-17
-- ステータス: Accepted（2026-12-17。worker/frontend 対応は本 ADR の PR A。name-name 自身の UI 文言の辞書化は PR B、各リポの脚本の移動は別 PR）
+- ステータス: Accepted（2026-12-17。worker/frontend 対応は本 ADR の PR A。name-name 自身の UI 文言の辞書化は PR B。各リポの脚本は `…/ja/` へ移す別 PR で、worker のデプロイと同じ窓で行う）
 - 関連 Issue: #1247
 
 ## Context（背景）
@@ -31,8 +31,13 @@ name-name は「ハード」で、脚本は各ゲームリポの `.md` に置く
 - 部分訳で公開でき、未訳は 2 つのディレクトリの差分で出せる
 - **移行コスト**: worker は GitHub 上の各リポの `main` を実行時に読むため、各リポの脚本を `<置き場所>/ja/` へ移す PR と
   worker のデプロイは**同じ窓で連続して**行う（間は該当プロジェクトが開けない）。入口の sit-by-me は最後に
-- **本文 peek の廃止による挙動差**: 旧「リポ直下」経路だけが frontmatter（`engine: name-name`・`hidden`・`title`）を読んでいた。
-  以後は全プロジェクトが listing のみ（`title=null`, `hidden=false`）。リポ直下の非脚本 `.md`（README 以外）が置き場所に混ざると
-  再生対象に入るため、置き場所には脚本だけを置く
-- 編集（`/edit/<game>?lang=en`）で `fallbackLang` 代替の脚本を開いて保存すると、書き込み先は代替元のパス（`fallbackLang` 側）になる
+- **本文 peek の廃止と `data.md` の名前規則**: 旧「リポ直下」経路だけが frontmatter（`engine: name-name`・`hidden`・`title`）を読んでいた。
+  以後は全プロジェクトが listing のみ（`title=null`）。`hidden` は**ファイル名が `data.md` のものを hidden** とする名前規則で代替する
+  （ogurasia・attama の `data.md`＝マスター定義 `## data:`）。hidden は再生順・遅延ロード候補から外すだけで、フィールド作品（sit-by-me）の
+  設定読み込みと RPG のマスター統合は hidden を含む全 .md を読むので影響しない。frontmatter の `hidden: true` を持つほかのファイル
+  （sit-by-me の `events/*.md` 等）は、従来どおり hidden 扱いにしない。置き場所には脚本とマスター定義（`data.md`）だけを置く
+- **運用ルール（言語間の整合）**: 言語間でファイルの相対パス（`relPath`）とシーン集合を揃える。英語側のファイルが ja より少ないシーンしか
+  持たないと、同じ `relPath` は英語側が ja を隠すため、ja にだけあるシーンへの `?scene=` ジャンプ先が無くなる（見つからないときは
+  エラーにならずエントリ開始に落ちる。テストで固定）。worker はシーン集合の不一致を検知しない（検査スクリプトは別途）
+- 編集（`/edit/<game>?lang=en`）で `fallbackLang` 代替の脚本を開くと、編集 UI に「この脚本は未訳で ja のものを表示中。保存すると en の新規ファイルとして作成」と警告を出し、保存先は選択言語の置き場所の同じ `relPath`（sha なしの新規作成）にする。fallback 側のファイルは書かない
 - 不採用: `name.ja.md` 流の隣置き（上限超過・列挙に他言語が混ざる）、日本語を既存パスのままにして英語だけ別フォルダ（日本語の特別扱い）

@@ -116,7 +116,7 @@ worker の一覧取得は Contents API の listing を順に叩くため、既�
 プロジェクト設定の `scriptsDirs`（言語→置き場所。例 `{ ja: "content/scripts/ja" }`）の各置き場所について、
 **直下＋サブディレクトリ 1 段**の `.md` を列挙する（#284。theo-hayami がシナリオを `…/free` `…/main` に分割するため）。
 Contents API の directory listing だけで path/sha/size を取得し、各 MD 本文の frontmatter peek はしない
-（260 本級で listing が 260 req 級に膨らむのを避けるため。`title=null`, `hidden=false`）。
+（260 本級で listing が 260 req 級に膨らむのを避けるため。`title=null`。`hidden` は下記の名前規則）。
 
 ##### 多言語の脚本（#1247）
 
@@ -135,12 +135,17 @@ Contents API の directory listing だけで path/sha/size を取得し、各 MD
 - **上限**: `MAX_SCRIPT_FILES = 500` は**言語ごと**。サブディレクトリは各置き場所で 50 まで。64KB 超の `.md` と `README.md` は除外
 - **キャッシュ**: listing の Cache API キーは `scripts:<owner>/<repo>:<ref>:<lang>`（言語ごと）。`.md` の PUT は宣言された
   全言語分を無効化する（`fallbackLang` の脚本は他言語の listing にも混ざるため）
+- **エディタの保存先**: `?lang=en` で未訳の脚本（`ScriptInfo.lang` が選択言語と違う）を開いている間は、編集 UI に
+  警告を出し、保存は選択言語の置き場所の同じ `relPath` への**新規作成**（sha なし）にする。fallback 側のファイルは書かない。
+  保存後は一覧の該当行がそのファイルに差し替わり、以後は通常の更新（sha 付き）になる
+- **`data.md` は hidden**: ファイル名が `data.md` の脚本は `hidden: true`（名前規則）。再生順・遅延ロード候補に混ぜない
+- **運用ルール**: 言語間で `relPath` とシーン集合を揃える（英語側が少ないシーンしか持たないと、ja にだけあるシーンへの `?scene=` は見つからずエントリ開始に落ちる）
 - **name-name 自身の UI 文言の辞書化は別 PR**（#1247 の PR B）。本節は脚本の置き場所と選択だけを扱う
 
 EditorScreen は listing をタブ UI で表示し、タブ切替で `currentScriptPath` 経由で
 `getContents` / `putContents` を呼び直す。`hidden: true` の .md はタブにラベル表示され、
 `/play` 系には露出しない（ogurasia の `data.md` 等のマスター定義置き場として使う）。この hidden
-判定は frontmatter peek を行う経路向けだったが、#1247 で peek 経路ごと削除したため現状は使われない（常に `title=null`, `hidden=false`）。
+frontmatter の `hidden:` は読まない（peek 経路は #1247 で削除）。代わりに**ファイル名が `data.md` の脚本を hidden とする名前規則**にした（`title` は常に `null`）。hidden は再生順・遅延ロード候補に混ぜないだけで、フィールド作品の設定読み込み・RPG のマスター統合は hidden も含む全 .md を読む。
 
 localStorage の draft キーは `name-name:editor-draft:${projectName}:${path}` で
 ファイル単位に分離されている。タブ切替時に未保存変更があれば確認ダイアログを出す。
