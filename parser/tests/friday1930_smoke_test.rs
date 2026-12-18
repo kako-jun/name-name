@@ -23,7 +23,9 @@ const SCRIPT_ENV: &str = "FRIDAY1930_SCRIPT";
 fn load_friday1930() -> Document {
     let path = match std::env::var(SCRIPT_ENV) {
         Ok(p) if !p.is_empty() => PathBuf::from(p),
-        _ => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../friday-1930/scripts/ja/script.md"),
+        _ => {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../friday-1930/scripts/ja/script.md")
+        }
     };
     let src = std::fs::read_to_string(&path).unwrap_or_else(|e| {
         panic!(
