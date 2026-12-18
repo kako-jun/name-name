@@ -49,6 +49,7 @@ import {
 import { buildStoryEndedMessage } from '../game/storyEndedMessage'
 import { isEmbedded } from '../utils/isEmbedded'
 import SettingsOverlay from './SettingsOverlay'
+import { useT } from '../i18n/useT'
 import { DebugOverlay } from './DebugOverlay'
 
 // デバッグ HUD の展開状態の永続化キー (#310)。既定は畳んだ状態（open=false）。
@@ -158,6 +159,11 @@ interface NovelPlayerProps {
   /** 立ち絵の目標表示高さ比率 (#360)。frontmatter `character_height_ratio:` から流す。
    *  null/undefined で原寸 (scale=1)＝後方互換。0..1 で「画面高に対する立ち絵高さの割合」に自動スケール。 */
   characterHeightRatio?: number | null
+  /** UI 文言の言語 (#1251)。`PlayerScreen` が実際に読み込んだエントリ脚本の言語（`<html lang>` と同じ値）を渡す。
+   *  辞書に無い言語・未指定は日本語。 */
+  uiLang?: string | null
+  /** `uiLang` の辞書に無い言語・未訳キーの代替（プロジェクトの fallbackLang） */
+  uiFallbackLang?: string | null
   /** キャラごとの立ち絵目標表示高さ比率 override (#364)。frontmatter `character_height_ratios:` から流す。
    *  キーはキャラクター表示名。マップに無いキャラは characterHeightRatio へフォールバックする。
    *  null/undefined/空オブジェクトで override なし（後方互換）。 */
@@ -308,6 +314,8 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
     protagonist,
     characterYRatio,
     characterHeightRatio,
+    uiLang,
+    uiFallbackLang,
     characterHeightRatios,
     characterScale,
     characterFadeMs,
@@ -344,6 +352,8 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
 ) {
   const containerRef = useRef<HTMLDivElement>(null)
   const rendererRef = useRef<NovelRenderer | null>(null)
+  // UI 文言 (#1251)。renderer 内部（pixi 側）は setUiLang で同じ言語を受け取る。
+  const t = useT(uiLang, uiFallbackLang)
   // タイトル画面 (#628 フェーズ2b): コールバックの最新版を保持する ref。呼び出し側
   // （PlayerScreen）は毎レンダーで新しいクロージャを持つ `titleScreen` オブジェクトを渡しうる
   // ため、この ref は effect の外（レンダー本体）で毎回代入するだけにし、下の show/hide effect の
@@ -739,6 +749,8 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
       // 立ち絵の目標表示高さ比率 (#360)。setEvents/setScenes（＝最初の立ち絵 show）より前に設定し、
       // 初回描画から per-game の目標高さで立ち絵をスケールする（高解像度立ち絵の巨大化を吸収）。
       renderer.setCharacterHeightRatio(characterHeightRatio ?? null)
+      // UI 文言の言語 (#1251)。タイトル画面（show 時に文言を引く）より前に設定する。
+      renderer.setUiLang(uiLang, uiFallbackLang)
       // キャラごとの立ち絵目標表示高さ比率 override (#364)。characterHeightRatio と同じく
       // setEvents/setScenes（＝最初の立ち絵 show）より前に設定し、初回描画から per-character の
       // 目標高さでスケールする（身長差のあるキャストで共通 ratio が身長差を潰すのを防ぐ）。
@@ -823,9 +835,7 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
                 renderer.requestAutoSave()
               })
             } else {
-              renderer.showToast(
-                'セーブの読み込みに失敗したため、このセッションは自動セーブしません'
-              )
+              renderer.showToast(t('player.autoSaveDisabled'))
             }
           }
           onInitialEntry?.(summarizeInitialEntry(outcome))
@@ -948,6 +958,11 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
   useEffect(() => {
     rendererRef.current?.setCharacterYRatio(characterYRatio ?? null)
   }, [characterYRatio])
+
+  // uiLang が変化したときに renderer に反映 (#1251)
+  useEffect(() => {
+    rendererRef.current?.setUiLang(uiLang, uiFallbackLang)
+  }, [uiLang, uiFallbackLang])
 
   // characterHeightRatio が変化したときに renderer に反映 (#360)
   useEffect(() => {
@@ -1341,9 +1356,11 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
           onClick={handleFullscreenToggle}
           onPointerDown={nudgeFsToggleActive}
           onFocus={nudgeFsToggleActive}
-          aria-label={isFullscreen ? 'フルスクリーンを解除する' : 'フルスクリーンで表示する'}
+          aria-label={
+            isFullscreen ? t('player.fullscreenExitLabel') : t('player.fullscreenEnterLabel')
+          }
           aria-pressed={isFullscreen}
-          title="フルスクリーン"
+          title={t('player.fullscreen')}
           data-dir={isFullscreen ? 'collapse' : 'expand'}
           className={`nn-fs-toggle${fsToggleActive ? ' nn-fs-toggle--active' : ''}`}
           style={fsToggleStyle}
@@ -1381,8 +1398,8 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
             // #404 セルフレビュー S1: 終劇後は setSkipMode() 自体が renderer 側で no-op になるが、
             // ボタンも押せない見た目に揃える（根本ガードの上乗せ UX。防御の主体は renderer 側）。
             disabled={!docKey || storyEnded}
-            aria-label={skipMode ? 'スキップモードをオフにする' : 'スキップモードをオンにする'}
-            title="スキップ（既読のみ）"
+            aria-label={skipMode ? t('player.skipOffLabel') : t('player.skipOnLabel')}
+            title={t('player.skip')}
             // ON 時色を seekbar_color に連動させる (#605)。CSS 変数へ実色を渡し、Tailwind の
             // arbitrary value + /80(hover:100%) 修飾子（color-mix ベース）に alpha を任せることで、
             // seekbar_color 未設定時（fallback=green-500 実測値）は元の bg-green-500/80 と
@@ -1406,8 +1423,8 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
         <button
           type="button"
           onClick={handleAutoToggle}
-          aria-label={autoMode ? 'オートモードをオフにする' : 'オートモードをオンにする'}
-          title="オートモード (A)"
+          aria-label={autoMode ? t('player.autoOffLabel') : t('player.autoOnLabel')}
+          title={t('player.auto')}
           // ON 時色を seekbar_color に連動させる (#605)。skip ボタンと同じ CSS 変数 + Tailwind
           // arbitrary value パターン（詳細はスキップボタン側のコメント参照）。
           style={
@@ -1427,8 +1444,8 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
         <button
           type="button"
           onClick={() => setSettingsOpen(true)}
-          aria-label="設定を開く"
-          title="設定 (Ctrl/Cmd + ,)"
+          aria-label={t('player.settingsLabel')}
+          title={t('player.settings')}
           style={{ right: slotRight(slotOf('settings')) }}
           className="absolute bottom-3 w-9 h-9 flex items-center justify-center rounded-full bg-black/50 hover:bg-black/70 text-white/80 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-black/50"
         >
@@ -1440,9 +1457,9 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
           <button
             type="button"
             onClick={handleDebugToggle}
-            aria-label={debugOpen ? 'デバッグ情報を閉じる' : 'デバッグ情報を開く'}
+            aria-label={debugOpen ? t('player.debugCloseLabel') : t('player.debugOpenLabel')}
             aria-pressed={debugOpen}
-            title="デバッグ (D)"
+            title={t('player.debug')}
             // ON 時色を seekbar_color に連動させる (#605)。skip ボタンと同じ CSS 変数 + Tailwind
             // arbitrary value パターン（詳細はスキップボタン側のコメント参照）。
             style={
@@ -1470,6 +1487,8 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
         settings={settings}
         onChange={setSettings}
         seekbarColor={seekbarColor}
+        lang={uiLang}
+        fallbackLang={uiFallbackLang}
       />
     </div>
   )

@@ -1,3 +1,4 @@
+import { createTranslator, type Translator } from '../i18n'
 import type { FlagValue } from '../types'
 import type { BackgroundFade, NovelGameState } from './GameState'
 import { getTextEvent } from './eventCursor'
@@ -54,6 +55,13 @@ export class SaveController {
   private autoSavePending = false
 
   private menu: SaveMenuView | null = null
+
+  /** UI 文言の翻訳関数 (#1251)。`NovelRenderer.setUiLang` が差し替える（既定は日本語）。 */
+  private t: Translator = createTranslator(null)
+
+  setTranslator(t: Translator): void {
+    this.t = t
+  }
 
   constructor(
     private readonly host: SaveHost,
@@ -123,7 +131,7 @@ export class SaveController {
     // 結果のトースト（成功・弾かれた理由）はここで出す (#769。ロードの #765 と対称)。手動（F5）のみ通知し、
     // 自動セーブ（`onSceneChange` 経由の 'auto'）は無言。
     if (this.host.isStoryEnded()) {
-      if (origin === 'quick') this.host.showToast('この場面ではセーブできません')
+      if (origin === 'quick') this.host.showToast(this.t('toast.cannotSaveHere'))
       return false
     }
     // 選択肢・待機・Jump 待機中・停止中 (#725)・入場中 (#734): 遷移途中・停止位置をセーブに残さない
@@ -133,8 +141,8 @@ export class SaveController {
       if (origin === 'quick') {
         this.host.showToast(
           blocked === 'jump' || blocked === 'entry'
-            ? '場面転換中のためセーブできません'
-            : 'この場面ではセーブできません'
+            ? this.t('toast.cannotSaveTransition')
+            : this.t('toast.cannotSaveHere')
         )
       }
       return false
@@ -146,7 +154,7 @@ export class SaveController {
       sceneName: this.resolvePlayheadSceneTitle(),
     })
     this.saveManager.quickSave(data)
-    if (origin === 'quick') this.host.showToast('クイックセーブしました')
+    if (origin === 'quick') this.host.showToast(this.t('toast.quickSaved'))
     return true
   }
 
@@ -164,15 +172,15 @@ export class SaveController {
       if (origin === 'quick') {
         this.host.showToast(
           blocked === 'jump' || blocked === 'entry'
-            ? '場面転換中のためロードできません'
-            : 'この場面ではロードできません'
+            ? this.t('toast.cannotLoadTransition')
+            : this.t('toast.cannotLoadHere')
         )
       }
       return Promise.resolve(null)
     }
     const data = this.saveManager.quickLoad()
     if (!data) {
-      if (origin === 'quick') this.host.showToast('クイックセーブデータがありません')
+      if (origin === 'quick') this.host.showToast(this.t('toast.noQuickData'))
       return Promise.resolve(null)
     }
     return this.loadFromSaveData(data, origin)
@@ -219,7 +227,7 @@ export class SaveController {
       // 開く時だけでなく確定時にも再確認する (#759)。
       if (this.transition.isGated('saveMenu')) {
         // オーバーレイは確定後に必ず閉じるので、無通知だと保存されたと誤認する。
-        this.host.showToast('場面転換中のためセーブできません')
+        this.host.showToast(this.t('toast.cannotSaveTransition'))
         return
       }
       const data = gameStateToSaveSlot(this.host.getSnapshot(), {
@@ -239,7 +247,7 @@ export class SaveController {
     this.menu.showLoad((data: SaveSlotData) => {
       // 表示中に裏で遷移が始まった場合は復元させない（開く時だけでなく確定時にも再確認 #759）。
       if (this.transition.isGated('loadMenu')) {
-        this.host.showToast('場面転換中のためロードできません')
+        this.host.showToast(this.t('toast.cannotLoadTransition'))
         return
       }
       void this.loadFromSaveData(data, 'menu')
@@ -284,7 +292,7 @@ export class SaveController {
    * 場面なので失敗は通知する。
    */
   notifyLoadFailure(): void {
-    this.host.showToast('ロードに失敗しました')
+    this.host.showToast(this.t('toast.loadFailed'))
   }
 
   /**
@@ -293,7 +301,7 @@ export class SaveController {
    * マウント時の自動クイックロードも出さない。
    */
   notifyLoadSuccess(origin: LoadOrigin): void {
-    if (origin === 'quick') this.host.showToast('クイックロードしました')
+    if (origin === 'quick') this.host.showToast(this.t('toast.quickLoaded'))
   }
 
   /** メニュー未接続（`attachMenu` 前）の呼び出しは no-op。配線漏れに気づけるよう DEV だけ警告する。 */

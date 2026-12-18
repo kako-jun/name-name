@@ -7,6 +7,7 @@
 
 import { Container, Graphics, Text as PixiText, TextStyle } from 'pixi.js'
 import { stripRubyMarkup } from './ruby'
+import { createTranslator, type Translator } from '../i18n'
 
 const OVERLAY_ALPHA = 0.85
 const TEXT_PADDING_X = 40
@@ -37,6 +38,13 @@ export class BacklogOverlay extends Container {
   /** per-game フォント。NovelRenderer.setFontFamily から伝播してくる (#147 R1 S1)。
    *  per-line フォントはバックログ上では再現しない（仕様）。 */
   private fontFamily: string = DEFAULT_FONT_FAMILY
+
+  /** UI 文言の翻訳関数 (#1251)。`NovelRenderer.setUiLang` が差し替える（既定は日本語）。 */
+  private t: Translator = createTranslator(null)
+
+  setTranslator(t: Translator): void {
+    this.t = t
+  }
 
   constructor(screenWidth: number, screenHeight: number) {
     super()
@@ -137,7 +145,7 @@ export class BacklogOverlay extends Container {
       fill: TITLE_COLOR,
       fontWeight: 'bold',
     })
-    const titleText = new PixiText({ text: 'BACKLOG', style: titleStyle })
+    const titleText = new PixiText({ text: this.t('backlog.title'), style: titleStyle })
     titleText.x = this.screenWidth / 2
     titleText.y = 16
     titleText.anchor.set(0.5, 0)
@@ -218,7 +226,7 @@ export class BacklogOverlay extends Container {
       fill: 0x888888,
     })
     const hintText = new PixiText({
-      text: 'ESC / B / クリックで閉じる',
+      text: this.t('backlog.closeHint'),
       style: hintStyle,
     })
     hintText.x = this.screenWidth / 2

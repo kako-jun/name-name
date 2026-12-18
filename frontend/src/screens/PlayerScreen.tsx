@@ -11,6 +11,8 @@ import { docsOf } from '../field/fieldPlayDeps'
 import type { FieldSourceDoc } from '../field/fieldNotation'
 import { ApiError, createApiClient, type ProjectInfo, type ScriptInfo } from '../api/client'
 import { clearReadProgress, hasAnyReadProgress } from '../game/readProgress'
+import { useT } from '../i18n/useT'
+import { createTranslator } from '../i18n'
 import { parseLangQuery, resolveProjectLang, scriptsDirFor } from '../game/langQuery'
 import { parseSceneQuery } from '../game/sceneQuery'
 import { parseThemeQuery } from '../game/themeQuery'
@@ -364,6 +366,14 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
     [loadScriptDoc]
   )
 
+  // UI 文言の言語 (#1251)。<html lang> と同じ値（実際に読み込んだエントリ脚本の言語）に追従する。
+  // 言語が確定するまでは null で、その間は文字を出さない（仮の言語を一瞬でも見せない）。
+  // 読み込み失敗・未投入で脚本の言語が決まらないときは、`?lang=` が宣言済みならそれ、無ければ fallbackLang で確定する。
+  // 読み込みのたび（projectName が変わったとき含む）に null へ戻す。
+  const [contentLang, setContentLang] = useState<string | null>(null)
+  const [uiFallbackLang, setUiFallbackLang] = useState<string | null>(null)
+  const t = useT(contentLang, uiFallbackLang)
+
   // <html lang> は読み込んだ脚本の言語に合わせて設定する (#1247)。離れるときは元の値に戻す。
   useEffect(() => {
     const previous = document.documentElement.lang
@@ -376,6 +386,8 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
     let cancelled = false
     const load = async () => {
       setLoading(true)
+      setContentLang(null)
+      setUiFallbackLang(null)
       setError(null)
       setUnpopulated(false)
       setLoadDebugInfo([])
@@ -394,6 +406,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
       const sceneParam = parseSceneQuery(window.location.search)
       // `?lang=<lang>` (#1247)。未指定なら送らず、worker が fallbackLang を既定にする。
       const langParam = parseLangQuery(window.location.search)
+      let foundForError: ProjectInfo | null = null
       try {
         // 1. プロジェクト情報と scripts 一覧は独立しているので並列に開始する (#314)。
         //    hard reload の cold path で、project metadata 待ちが entry MD 取得開始を
@@ -418,7 +431,9 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
         const projects = await projectsPromise
         const found = projects.find((p) => p.name === projectName) ?? null
         if (cancelled) return
+        foundForError = found
         setProjectInfo(found)
+        setUiFallbackLang(found?.fallbackLang ?? null)
 
         // external_url が設定されているプロジェクトはゲームサイトに直接リダイレクト
         // （PlayerScreen はノベル/RPG 専用。外部ゲームはここを経由しない）
@@ -463,6 +478,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           }
           if (!data) {
             if (!cancelled) {
+              setContentLang(resolveProjectLang(found, langParam) ?? langParam)
               setUnpopulated(true)
               setDoc(null)
               setAllScenes([])
@@ -472,7 +488,10 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           if (cancelled) return
           // 一覧を取得できなかった場合も、実際に読んだ脚本の言語を HTML に反映する。
           const actualLang = singlePath === fallbackPath ? found?.fallbackLang : selectedLang
-          if (actualLang) document.documentElement.lang = actualLang
+          if (actualLang) {
+            document.documentElement.lang = actualLang
+            setContentLang(actualLang)
+          }
           const entryDoc = await parseMarkdown(data.content || '')
           if (cancelled) return
           const entryScenes = flattenDocumentScenes(entryDoc)
@@ -503,6 +522,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
         if (playablePaths.length === 0) {
           // listScripts は応答したが再生対象 .md が 0 件 → 未投入案内。
           if (!cancelled) {
+            setContentLang(resolveProjectLang(found, langParam) ?? langParam)
             setUnpopulated(true)
             setDoc(null)
             setAllScenes([])
@@ -523,7 +543,10 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
         {
           const entryLang = scripts.find((s) => s.path === entryPath)?.lang
           const htmlLang = entryLang ?? resolveProjectLang(found, langParam)
-          if (htmlLang) document.documentElement.lang = htmlLang
+          if (htmlLang) {
+            document.documentElement.lang = htmlLang
+            setContentLang(htmlLang)
+          }
         }
         // hidden も入れる(sha つきの取得キャッシュのため)。ノベルの再生順・遅延ロード候補には影響しない
         scriptInfoByPathRef.current = new Map(scripts.map((s) => [s.path, s]))
@@ -599,7 +622,10 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
       } catch (e) {
         console.error('PlayerScreen: failed to load project:', e)
         if (!cancelled) {
-          setError('ゲームデータの読み込みに失敗しました')
+          // 確定した脚本の言語が無いので、`?lang=` が宣言済みの言語ならそれ、無ければ fallbackLang。
+          const errLang = resolveProjectLang(foundForError, langParam) ?? langParam
+          setContentLang(errLang)
+          setError(createTranslator(errLang, foundForError?.fallbackLang)('screen.loadFailed'))
           setDoc(null)
           setAllScenes([])
           setLoadDebugInfo([String(e instanceof Error ? e.message : e)])
@@ -716,13 +742,13 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
     <div className="px-6 py-2 flex items-center gap-3">
       <button
         onClick={onBack}
-        aria-label="プロジェクト一覧に戻る"
+        aria-label={t('screen.backToList')}
         className={`w-8 h-8 flex items-center justify-center rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
           playerDark
             ? 'text-gray-300 hover:bg-gray-800 focus-visible:ring-white/70 focus-visible:ring-offset-gray-900'
             : 'text-gray-600 hover:bg-gray-100 focus-visible:ring-blue-500 focus-visible:ring-offset-blue-50'
         }`}
-        title="プロジェクト一覧に戻る"
+        title={t('screen.backToList')}
       >
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
@@ -785,7 +811,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
         <>
           <button
             onClick={() => setHeaderExpanded((v) => !v)}
-            aria-label={headerExpanded ? 'ヘッダーを閉じる' : 'ヘッダーを表示'}
+            aria-label={headerExpanded ? t('screen.headerClose') : t('screen.headerShow')}
             aria-expanded={headerExpanded}
             className={`absolute top-0 left-1/2 -translate-x-1/2 z-20 w-12 h-4 flex items-center justify-center rounded-b-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
               playerDark
@@ -823,10 +849,13 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
         {loading ? (
           // #394: ローディングはルート背景（dark 既定=黒）に乗るので playerDark で分岐。
           // dark 時は明色（text-gray-400）で黒地に可読、その後キャンバスの黒へ継ぎ目なく繋ぐ。
+          // #1251: 言語が確定するまで文字は出さない（仮の言語を見せない）ため、文字ではなく無言のスピナー。
           <div
+            role="status"
+            aria-busy="true"
             className={`flex items-center justify-center h-full ${playerDark ? 'text-gray-400' : 'text-gray-600'}`}
           >
-            読み込み中...
+            <span className="h-6 w-6 animate-spin rounded-full border-2 border-current border-t-transparent" />
           </div>
         ) : error !== null ? (
           // #394: エラー文言もルート背景に乗るので playerDark で分岐（isDark のままだと黒地に
@@ -843,9 +872,9 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
               playerDark ? 'text-gray-300' : 'text-gray-700'
             }`}
           >
-            <p className="text-lg font-semibold">{title} はまだ準備中です</p>
+            <p className="text-lg font-semibold">{t('screen.notReadyTitle', title)}</p>
             <p className={`text-sm ${playerDark ? 'text-gray-400' : 'text-gray-500'}`}>
-              シナリオ（script.md）が公開されると、ここで再生できるようになります。
+              {t('screen.notReadyBody')}
             </p>
           </div>
         ) : rpgProject !== null ? (
@@ -870,6 +899,8 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
         ) : (
           <NovelPlayer
             ref={novelPlayerRef}
+            uiLang={contentLang}
+            uiFallbackLang={uiFallbackLang}
             // タイトル画面 (#628 フェーズ2b): 旧 DOM `TitleOverlay.tsx`（<img>+<button> 4つ）を
             // PixiJS 実装（NovelRenderer.showTitleScreen/hideTitleScreen 経由の
             // TitleScreenOverlay）に置き換えたため、NovelPlayer への渡し方は「表示すべき状態」を

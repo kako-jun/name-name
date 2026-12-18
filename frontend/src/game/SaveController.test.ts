@@ -20,6 +20,7 @@ import { SceneIndex } from './SceneIndex'
 import { TimeController } from './TimeController'
 import { TransitionState } from './TransitionState'
 import { buildFreshPositionState } from './freshState'
+import { createTranslator } from '../i18n'
 import type { LoadOrigin, SceneEntryRequest, SceneEntryResult } from './sceneEntry'
 
 // ---------------------------------------------------------------------------
@@ -976,5 +977,20 @@ describe('旧実装との等価性（全組合せ）', () => {
     // 閉じない組合せ: choice/wait/entry なし、jump が idle か stalled
     expect(entered).toBe(2 * 2)
     expect(blocked).toBe(GATES.length * 2 - entered)
+  })
+})
+
+describe('SaveController UI 言語 (#1251)', () => {
+  it('setTranslator(en) 後のトーストは英語、既定は日本語', () => {
+    const ja = setup()
+    ja.state.storyEnded = true
+    ja.ctrl.quickSave()
+    expect(ja.toasts).toEqual(['この場面ではセーブできません'])
+
+    const en = setup()
+    en.ctrl.setTranslator(createTranslator('en'))
+    en.state.storyEnded = true
+    en.ctrl.quickSave()
+    expect(en.toasts).toEqual(["Can't save in this scene"])
   })
 })

@@ -125,6 +125,17 @@ Contents API の directory listing だけで path/sha/size を取得し、各 MD
   （`worker/src/projects.ts`）。旧 `scriptsDir`・リポ直下 `.md` の列挙は削除済みで、後方互換は無い
 - **言語の選択**: `?lang=en`。フロントは `?lang=` を読み、`listScripts(project, ref, lang)` → worker の `?lang=` へ渡す。
   未指定・宣言に無い言語は `fallbackLang`（ブラウザ言語の自動判定はしない）
+- **UI 文言の言語（#1251）**: プレイヤー画面の文字（タイトルのボタン・設定パネル・操作ボタンのツールチップ/aria・セーブ/ロード通知・
+  読み込みエラー・バックログ等）は `frontend/src/i18n/` の辞書（`ja.ts`・`en.ts`。同じ `Messages` 型で対等に持ち、キーの過不足は
+  型と `i18n.test.ts` が検出）から引く。言語は **実際に読み込んだエントリ脚本の言語**（`<html lang>` と同じ値。英語脚本が無く
+  ja で代替したら UI も ja）。`PlayerScreen` が決めて `NovelPlayer` の `uiLang` prop へ渡し、React 側は `useT(uiLang)`、
+  pixi 側は `NovelRenderer.setUiLang()` が各部品（`TitleScreenOverlay`・`SaveController`・`SaveLoadOverlay`・`BacklogOverlay`・
+  `EventImageLayer`・`EndingOverlay`）の `setTranslator()` に配る。辞書に無い言語・未訳キーは `fallbackLang`、それも無ければ ja。
+  言語が確定するまで（読み込み中）は文字を出さず、無言のスピナーを出す（仮の言語を一瞬も見せない。従来の「読み込み中...」の文字は廃止）。
+  スピナー（`role="status"`）には固定の文言を付けず、`aria-busy="true"` で読み込み中であることだけを支援技術に示す（確定前は辞書が使えず、仮の言語の文言を伝えない）。
+  読み込み失敗・未投入で脚本の言語が決まらないときは、`?lang=` が宣言済みならその言語、無ければ `fallbackLang` で確定する。ただしプロジェクト一覧の取得に失敗したときは宣言を確認できないため `?lang=` をそのまま使う。
+  辞書の引き方はキー単位で「その言語 → `fallbackLang`（`ProjectInfo.fallbackLang` を全経路へ渡す）→ ja」。projectName が変わると言語の状態もリセットする。対象外（RPG/フィールド/戦闘、エディタ、サイトのハブ）は
+  Issue #1251 の棚卸しを参照
 - **訳が無いときの代替**: 選んだ言語に同じ置き場所からの相対パス（`relPath`）のファイルが無ければ、`fallbackLang` の
   同じ `relPath` のファイルで代替する。部分訳で公開でき、未訳は両ディレクトリの差分で分かる。選んだ言語の置き場所が
   まだ無い（404）ときは全て `fallbackLang`。`fallbackLang` の置き場所が取れなければエラー

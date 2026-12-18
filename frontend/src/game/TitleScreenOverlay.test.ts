@@ -15,6 +15,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { Graphics } from 'pixi.js'
 import { TitleScreenOverlay, type TitleScreenShowOptions } from './TitleScreenOverlay'
+import { createTranslator } from '../i18n'
 
 // TitleScreenOverlay.ts の private 色定数（コメントに同じ意味の Tailwind 名を併記）。
 const COLOR_PRIMARY_FILL = 0x4f46e5 // indigo-600
@@ -749,5 +750,34 @@ describe('TitleScreenOverlay.show() ボタンラベル文言 (#643)', () => {
     }
     // container.children: [0]=背景Graphics, [1]=ラベルPixiText, [2]=focusRing。
     expect(entry0Container.children[1].text).toBe('はじめから')
+  })
+})
+
+describe('TitleScreenOverlay UI 言語 (#1251)', () => {
+  function buttonLabels(o: TitleScreenOverlay): string[] {
+    const texts: string[] = []
+    const walk = (c: { children?: unknown[]; text?: unknown }) => {
+      if (typeof c.text === 'string') texts.push(c.text)
+      for (const ch of (c.children ?? []) as { children?: unknown[]; text?: unknown }[]) walk(ch)
+    }
+    walk(o as unknown as { children: unknown[] })
+    return texts
+  }
+
+  it('既定（日本語）のボタン文言は従来と同じ', () => {
+    const overlay = new TitleScreenOverlay(800, 450)
+    overlay.show(makeOpts())
+    const labels = buttonLabels(overlay)
+    expect(labels).toEqual(expect.arrayContaining(['はじめから', 'つづきから', '設定', '終了']))
+  })
+
+  it('setTranslator(en) 後の show() は英語のボタン文言になり、日本語は残らない', () => {
+    const overlay = new TitleScreenOverlay(800, 450)
+    overlay.setTranslator(createTranslator('en'))
+    overlay.show(makeOpts())
+    const labels = buttonLabels(overlay)
+    expect(labels).toEqual(expect.arrayContaining(['New Game', 'Continue', 'Settings', 'Quit']))
+    expect(labels).not.toContain('はじめから')
+    expect(labels).not.toContain('終了')
   })
 })

@@ -7,6 +7,7 @@
 
 import { Container, Graphics, Text as PixiText, TextStyle } from 'pixi.js'
 import { SaveManager, SaveSlotData } from './SaveManager'
+import { createTranslator, type Translator } from '../i18n'
 
 const SLOT_WIDTH = 520
 const SLOT_HEIGHT = 72
@@ -30,6 +31,13 @@ export class SaveLoadOverlay extends Container {
   private saveManager: SaveManager
   private onSave: ((slot: number) => void) | null = null
   private onLoad: ((data: SaveSlotData) => void) | null = null
+
+  /** UI 文言の翻訳関数 (#1251)。`NovelRenderer.setUiLang` が差し替える（既定は日本語）。 */
+  private t: Translator = createTranslator(null)
+
+  setTranslator(t: Translator): void {
+    this.t = t
+  }
 
   constructor(screenWidth: number, screenHeight: number, saveManager: SaveManager) {
     super()
@@ -143,14 +151,14 @@ export class SaveLoadOverlay extends Container {
 
       if (isEmpty) {
         const emptyLabel = new PixiText({
-          text: '--- 空きスロット ---',
+          text: this.t('saveLoad.emptySlot'),
           style: emptyTextStyle,
         })
         emptyLabel.x = 16
         emptyLabel.y = 42
         slotContainer.addChild(emptyLabel)
       } else {
-        const sceneName = slotData.sceneName ?? '不明なシーン'
+        const sceneName = slotData.sceneName ?? this.t('saveLoad.unknownScene')
         const date = new Date(slotData.savedAt)
         const dateStr = `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 
@@ -196,7 +204,7 @@ export class SaveLoadOverlay extends Container {
     })
 
     // エクスポートボタン
-    const exportBtn = this.createButton('エクスポート', buttonTextStyle, () => {
+    const exportBtn = this.createButton(this.t('saveLoad.export'), buttonTextStyle, () => {
       const json = this.saveManager.exportJSON()
       const blob = new Blob([json], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
@@ -211,7 +219,7 @@ export class SaveLoadOverlay extends Container {
     this.addChild(exportBtn)
 
     // インポートボタン
-    const importBtn = this.createButton('インポート', buttonTextStyle, () => {
+    const importBtn = this.createButton(this.t('saveLoad.import'), buttonTextStyle, () => {
       const input = document.createElement('input')
       input.type = 'file'
       input.accept = '.json'
@@ -237,7 +245,7 @@ export class SaveLoadOverlay extends Container {
     this.addChild(importBtn)
 
     // 閉じるボタン
-    const closeBtn = this.createButton('閉じる', buttonTextStyle, () => {
+    const closeBtn = this.createButton(this.t('saveLoad.close'), buttonTextStyle, () => {
       this.hide()
     })
     closeBtn.x = (this.screenWidth - BUTTON_WIDTH) / 2
