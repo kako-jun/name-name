@@ -3776,11 +3776,12 @@ describe('PlayerScreen', () => {
       )
       const status = screen.getByRole('status')
       expect(status.textContent).toBe('')
+      // 言語確定前は文言を付けず、読み込み中であることだけを aria-busy で示す
+      expect(status).toHaveAttribute('aria-busy', 'true')
+      expect(status.hasAttribute('aria-label')).toBe(false)
     })
 
-    it('UI 言語 (#1251): projectName が変わると言語の状態は ?lang= 由来にリセットされる（前のプロジェクトの言語を引きずらない）', async () => {
-      vi.spyOn(console, 'warn').mockImplementation(() => {})
-      vi.spyOn(console, 'error').mockImplementation(() => {})
+    it('UI 言語 (#1251): projectName が変わると言語の状態をリセットする（前のプロジェクトの言語・fallbackLang を引きずらない）', async () => {
       window.history.pushState({}, '', '?lang=en')
       listScriptsMock.mockResolvedValue([info('content/scripts/en/script.md', 'script.md', 'en')])
       const { rerender } = render(
@@ -3788,14 +3789,51 @@ describe('PlayerScreen', () => {
       )
       await waitFor(() => expect(screen.getByTestId('novel-player')).toBeInTheDocument())
       expect(lastNovelPlayerProps().uiLang).toBe('en')
+      expect(lastNovelPlayerProps().uiFallbackLang).toBe('ja')
+      expect(screen.queryByRole('status')).toBeNull()
 
-      // 次のプロジェクトは ?lang= 無し・読み込み失敗。前の en を引きずらず ja のエラーになる
+      // 次のプロジェクト B: 読み込みを保留。A の言語は画面に出ず、無言のスピナー（aria-busy）のまま
+      let resolveB: (v: unknown[]) => void = () => {}
+      listProjectsMock.mockReturnValue(new Promise((r) => (resolveB = r as typeof resolveB)))
+      listScriptsMock.mockResolvedValue([
+        { path: 'script.md', relPath: 'script.md', sha: 's', size: 1, title: null, hidden: false },
+      ])
+      rerender(<PlayerScreen projectName="other" apiBaseUrl="http://api.test" onBack={() => {}} />)
+      const status = await screen.findByRole('status')
+      expect(status.textContent).toBe('')
+      expect(status).toHaveAttribute('aria-busy', 'true')
+      expect(screen.queryByTestId('novel-player')).toBeNull()
+
+      // B は言語の宣言も脚本の lang も持たない。確定できないので A の en / ja を引きずらず null のまま
+      await act(async () => {
+        resolveB([{ name: 'other', title: 'other', repo: 'kako-jun/other' }])
+      })
+      await waitFor(() => expect(screen.getByTestId('novel-player')).toBeInTheDocument())
+      expect(lastNovelPlayerProps().uiLang).toBeNull()
+      expect(lastNovelPlayerProps().uiFallbackLang).toBeNull()
+      // 読み込みが終われば aria-busy のスピナーは残らない
+      expect(screen.queryByRole('status')).toBeNull()
+    })
+
+    it('UI 言語 (#1251): projectName が変わると fallbackLang もリセットされる（前のプロジェクトの fallbackLang で次のエラー画面を引かない）', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      window.history.pushState({}, '', '?lang=en')
+      listProjectsMock.mockResolvedValue([{ ...PROJECT, fallbackLang: 'en' }])
+      listScriptsMock.mockResolvedValue([info('content/scripts/en/script.md', 'script.md', 'en')])
+      const { rerender } = render(
+        <PlayerScreen projectName="theo-hayami" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitFor(() => expect(screen.getByTestId('novel-player')).toBeInTheDocument())
+      expect(lastNovelPlayerProps().uiFallbackLang).toBe('en')
+
+      // B は ?lang= 無しで一覧取得に失敗（言語も fallbackLang も確定できない）→ 既定の日本語。A の en は出ない
       window.history.pushState({}, '', '/')
       listProjectsMock.mockRejectedValue(new Error('down'))
       rerender(<PlayerScreen projectName="other" apiBaseUrl="http://api.test" onBack={() => {}} />)
-      await waitFor(() => {
-        expect(screen.getByRole('alert')).toHaveTextContent('ゲームデータの読み込みに失敗しました')
-      })
+      await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
+      expect(screen.getByRole('alert')).toHaveTextContent('ゲームデータの読み込みに失敗しました')
+      expect(screen.getByLabelText('プロジェクト一覧に戻る')).toBeInTheDocument()
     })
 
     it('エントリが fallback(ja) の脚本なら <html lang> は ja のまま（実際に読む言語に合わせる）', async () => {

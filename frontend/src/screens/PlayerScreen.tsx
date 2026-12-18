@@ -852,6 +852,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           // #1251: 言語が確定するまで文字は出さない（仮の言語を見せない）ため、文字ではなく無言のスピナー。
           <div
             role="status"
+            aria-busy="true"
             className={`flex items-center justify-center h-full ${playerDark ? 'text-gray-400' : 'text-gray-600'}`}
           >
             <span className="h-6 w-6 animate-spin rounded-full border-2 border-current border-t-transparent" />
