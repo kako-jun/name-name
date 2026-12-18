@@ -1200,6 +1200,19 @@ export interface Document {
      */
     seekbar_color?: string;
     /**
+     * name-name 内部の全画面トグル（右上の三角）を表示するか。frontmatter `fullscreen_toggle:` から流す。
+     * `false` のみ非表示、未指定・`true`・不正値は None/表示（従来どおり）。埋め込み先サイトが外側に
+     * 同種のトグルを持つとき二重表示になるのを避ける用途。`fullscreen_toggle_color` とは直交（色だけ指定しても
+     * 表示状態は変わらず、表示/非表示だけで他の UI 色は変わらない）。Novel モードのみ適用。
+     */
+    fullscreen_toggle?: boolean;
+    /**
+     * 全画面トグル三角の塗り色（`#rrggbb`）。frontmatter `fullscreen_toggle_color:` から流す。
+     * `seekbar_color` と同じく文字列を生透過し、色解決は runtime 側（未指定・不正値は既定の金 `#b8934f`）。
+     * 空文字は None 扱い。`fullscreen_toggle`（表示/非表示）とは直交。
+     */
+    fullscreen_toggle_color?: string;
+    /**
      * 画面比率に応じて画像/テキストを左右・上下に分割配置する split_layout モード (#442)。
      * `true` = 横長ではキャラ画像を左半分・テキストウィンドウを右半分、縦長では画像を上半分・
      * テキストを下半分に固定配置する（Gymnasia 向け）。既存の `dialog_style`（adv/novel、
@@ -1465,7 +1478,7 @@ export interface Document {
      */
     battle_atb_switch?: string;
     /**
-     * 戦闘の対象選択・番の印の出し方 (#1189)。`off`（既定・従来）/ `ff`（FF 式: 対象は手のカーソルだけで指し〔手は敵の左から右向き〕、敵名窓の対象の行は明るい帯で強調して手は出さない。番の印は頭上の ▼ だけ）。
+     * 戦闘の対象選択・番の印の出し方 (#1189)。`off`（既定・従来）/ `ff`（FF 式: 対象は手のカーソルだけで指し〔手は敵の左から右向き〕、敵名窓の対象の行は明るい帯で強調して手は出さない。番は頭上の ▼ と名前の左の ▶ で示し、▷ は出さない。side のみ）。
      * 値は生文字列で透過し、runtime 側（`normalizeBattleTargetCursor`）で不正値を警告して `off` にする。GUI 専用。frontmatter `battle_target_cursor:` から流す。
      */
     battle_target_cursor?: string;

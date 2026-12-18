@@ -43,6 +43,8 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
     let mut speaker_nudge: Option<bool> = None;
     let mut auto_play: Option<bool> = None;
     let mut seekbar_color: Option<String> = None;
+    let mut fullscreen_toggle: Option<bool> = None;
+    let mut fullscreen_toggle_color: Option<String> = None;
     let mut split_layout: Option<bool> = None;
     let mut sentence_per_page: Option<bool> = None;
     let mut pixel_art: Option<bool> = None;
@@ -229,6 +231,16 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                 if !v.is_empty() {
                     seekbar_color = Some(v);
                 }
+            } else if let Some(val) = line.strip_prefix("fullscreen_toggle_color:") {
+                // 全画面トグルの塗り色。seekbar_color と同じ流儀で文字列を生透過、空は None（runtime で既定の金）。
+                // 先に `fullscreen_toggle_color:` を判定する（`fullscreen_toggle:` は後ろに `_color` を含まないため衝突しないが順序を明示）。
+                let v = unquote(val.trim());
+                if !v.is_empty() {
+                    fullscreen_toggle_color = Some(v);
+                }
+            } else if let Some(val) = line.strip_prefix("fullscreen_toggle:") {
+                // 全画面トグルの表示/非表示。`true` / `false` のみ受ける（parse_bool_kv）。空・不正値は None（表示）。
+                fullscreen_toggle = parse_bool_kv(&unquote(val.trim()));
             } else if let Some(val) = line.strip_prefix("split_layout:") {
                 // 画面比率に応じた画像/テキストの左右・上下分割配置 (#442)。`true` / `false` のみ受ける
                 // （parse_bool_kv）。空・不正値は None のまま（runtime 既定 false ＝従来の全面+オーバーレイ）。
@@ -1833,6 +1845,8 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
         speaker_nudge,
         auto_play,
         seekbar_color,
+        fullscreen_toggle,
+        fullscreen_toggle_color,
         split_layout,
         sentence_per_page,
         pixel_art,

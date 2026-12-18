@@ -1300,6 +1300,13 @@ export interface EventDocument {
    *  部品ゆえグローバル変更せず、theo-hayami の金トグル等に揃えたい作品だけ frontmatter で指定する。
    *  frontmatter `seekbar_color:` から流す per-game 設定。 */
   seekbar_color?: string | null
+  /** name-name 内部の全画面トグル（右上の三角）の表示 (#1246)。`false` で非表示。null/undefined/未指定は
+   *  従来どおり表示（後方互換）。埋め込み先サイトが外側に同種のトグルを持つ作品向け。Novel モードのみ適用。
+   *  frontmatter `fullscreen_toggle:` から流す。`fullscreen_toggle_color` とは直交。 */
+  fullscreen_toggle?: boolean | null
+  /** 全画面トグル三角の塗り色 (#1246)。`#rrggbb`。null/undefined/不正値は既定の金 `#b8934f`。
+   *  表示/非表示（`fullscreen_toggle`）・`seekbar_color` とは独立。frontmatter `fullscreen_toggle_color:` から流す。 */
+  fullscreen_toggle_color?: string | null
   /** 画面比率に応じて画像/テキストを左右・上下に分割配置する split_layout モード (#442)。
    *  `true` = 横長ではキャラ画像を左半分・テキストウィンドウを右半分、縦長では画像を上半分・
    *  テキストを下半分に固定配置する（Gymnasia 向け）。既存の `dialog_style`（adv/novel、

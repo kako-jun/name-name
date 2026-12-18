@@ -3181,6 +3181,54 @@ describe('NovelPlayer フルスクリーン最大化トグル (#468, Fullscreen 
     }
   })
 
+  // --- #1246: fullscreen_toggle（表示/非表示）と fullscreen_toggle_color（色）は直交する別 prop ---
+
+  it('25: fullscreenToggle 未指定・null・true は従来どおりトグルを表示する（後方互換）', async () => {
+    const { unmount } = render(<NovelPlayer events={[]} />)
+    await flushAsync()
+    expect(screen.queryByRole('button', { name: /フルスクリーン/ })).not.toBeNull()
+    unmount()
+    const r2 = render(<NovelPlayer events={[]} fullscreenToggle={null} />)
+    await flushAsync()
+    expect(screen.queryByRole('button', { name: /フルスクリーン/ })).not.toBeNull()
+    r2.unmount()
+    render(<NovelPlayer events={[]} fullscreenToggle={true} />)
+    await flushAsync()
+    expect(screen.queryByRole('button', { name: /フルスクリーン/ })).not.toBeNull()
+  })
+
+  it('26: fullscreenToggle={false} のときトグルが DOM に出ない', async () => {
+    render(<NovelPlayer events={[]} fullscreenToggle={false} />)
+    await flushAsync()
+    expect(screen.queryByRole('button', { name: /フルスクリーン/ })).toBeNull()
+  })
+
+  it('27: fullscreenToggleColor 未指定・不正値は CSS 変数を上書きしない（既定の金）', async () => {
+    const { unmount } = render(<NovelPlayer events={[]} />)
+    await flushAsync()
+    expect(fullscreenButton().style.getPropertyValue('--nn-fs-toggle-color')).toBe('')
+    unmount()
+    render(<NovelPlayer events={[]} fullscreenToggleColor="not-a-color" />)
+    await flushAsync()
+    expect(fullscreenButton().style.getPropertyValue('--nn-fs-toggle-color')).toBe('')
+  })
+
+  it('28: fullscreenToggleColor 指定で色の CSS 変数が付き、表示状態は変わらない', async () => {
+    render(<NovelPlayer events={[]} fullscreenToggleColor="#112233" />)
+    await flushAsync()
+    const btn = fullscreenButton()
+    expect(btn.style.getPropertyValue('--nn-fs-toggle-color')).toBe('#112233')
+    expect(btn.style.getPropertyValue('--nn-fs-toggle-hover-color')).toContain('#112233')
+  })
+
+  it('29: fullscreenToggle=false は seekbarColor の伝播（renderer.setSeekBarColor）を変えない', async () => {
+    render(<NovelPlayer events={[]} fullscreenToggle={false} seekbarColor="#b8934f" />)
+    await flushAsync()
+    expect(screen.queryByRole('button', { name: /フルスクリーン/ })).toBeNull()
+    const r = rendererInstances[rendererInstances.length - 1]
+    expect(r.setSeekBarColor).toHaveBeenCalledWith('#b8934f')
+  })
+
   it('22: isFullscreen=false のとき data-dir="expand"', async () => {
     render(<NovelPlayer events={[]} />)
     await flushAsync()
