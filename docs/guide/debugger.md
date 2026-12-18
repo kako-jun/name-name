@@ -29,7 +29,7 @@ Name×Name のノベルプレイヤーは、**任意のシーン・状態を URL
 `debug_scene`/`debug_script` を指定した起動はタイトル画面を出さず、指定した局面から直接開始する
 （`PlayerScreen.tsx` の `hasDebugStart` 判定、#656）。
 
-`debug_scene` が指すシーンがエントリ `script.md` に無く、`scriptsDir` 配下のサブ MD にある場合も
+`debug_scene` が指すシーンがエントリ `script.md` に無く、脚本置き場所（`scriptsDirs`）配下のサブ MD にある場合も
 動作する（#726）。`NovelPlayer` の初期入場が `startFrom` で入場し、その中でサブ MD を遅延ロード
 （`missingSceneResolver`）して解決する（`PlayerScreen` は `debug_scene` を事前解決しない、#734）。
 `debug_scene` は confinement なしで入場する。`debug_script` を指定した場合も、`?scene=` と併用したときの confinement は外れる（リプレイの選択肢が別ファイルへ移っても終劇にならない、#729）。`?scene=` と併用しても、`debug_scene` に入場できれば

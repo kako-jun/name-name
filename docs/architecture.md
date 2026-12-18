@@ -92,13 +92,13 @@ Worker はパースしない。GitHub から Markdown を取得してそのま�
 #### 複数 .md ファイル運用 (#237 / 親 #234)
 
 エディタは「単一 `script.md`」前提から「複数 `.md`」を扱える構造に拡張済み。
-`GET /api/projects/:name/scripts` が対象 `.md` を `[{ path, title, hidden, sha, size }]` で返す。
-`scriptsDir` 未指定プロジェクトでは、ルート直下の `.md` の本文を peek し、frontmatter
-`engine: name-name` を含むものだけを返す。
-エディタが最初に開く文書は、この一覧から決める（直下の `script.md` があればそれ、無ければ basename が `script.md` のもの、それも無ければ先頭。#778）。
-一覧の取得が済むまで初期ロードは待ち、一覧が失敗した環境では従来どおり直下の `script.md` を試す。
-ただし worker の一覧取得は（キャッシュ MISS のとき）各 .md を順に fetch して遅いため、既定の直下 `script.md` の取得だけは一覧と並列で先に投げておく。
-先行取得するのは `scriptsDir` を持つプロジェクトでは `scriptsDir/script.md`（`GET /api/projects` の `scriptsDir`）、持たなければ直下の `script.md`。
+`GET /api/projects/:name/scripts` が対象 `.md` を `[{ path, title, hidden, sha, size, lang, relPath }]` で返す。
+脚本は言語ごとの置き場所にある（#1247。詳細は後述「多言語の脚本」）。リポ直下の `.md` を列挙する経路と、
+本文の frontmatter を peek する経路は無い。
+エディタが最初に開く文書は、この一覧から決める（basename が `script.md` のもの、無ければ先頭。#778）。
+一覧の取得が済むまで初期ロードは待ち、一覧が失敗した環境では直下の `script.md` を試す。
+worker の一覧取得は Contents API の listing を順に叩くため、既定の `script.md` の取得だけは一覧と並列で先に投げておく。
+先行取得するのは `?lang=`（未指定は `fallbackLang`）の置き場所の `script.md`（`GET /api/projects` の `scriptsDirs`）。
 一覧が「その `script.md` あり」と確定したらその結果を採用し、一覧に無ければ捨てる（失敗してもトーストは出さない）。
 先行取得の取得権は await の前に同期的に確保し、同じプロジェクトで未消費の先行取得があれば作り直さない（dev の StrictMode の二重実行でも起動時の取得は1回）。
 文書のロードは、タブ・プロジェクトの切替で中断する（遅れて完了した古いロードは、state・sha・下書きに何も書かない）。
@@ -113,17 +113,39 @@ Worker はパースしない。GitHub から Markdown を取得してそのま�
 プロジェクトの切替は App が `key={projectName}` で再マウントする前提で、エディタ内の初期化処理は保険。
 `rawMarkdown` は parse 完了と中断判定の後に設定する（設定からコミットまでの間のタブ切替で、切替先のキーに旧文書の本文を積まないため）。
 一覧も失敗した場合は、先行取得の失敗を使い回して同じ取得を繰り返さない（トーストは1回）。プロジェクトが変わったら一覧・開くファイル・doc の所属を初期化して取り直す。
-プロジェクト設定に `scriptsDir`（例 `content/scripts`）を持たせると、列挙の起点を
-そのディレクトリに移し、**起点直下＋サブディレクトリ 1 段**の `.md` を列挙する（#284。
-theo-hayami がシナリオを `content/scripts/free` `content/scripts/main` に分割するため）。
-この経路は #314 以降、Git Trees API の recursive listing で path/sha/size を一括取得し、
-各 MD 本文の frontmatter peek はしない。theo-hayami の 260 本級で scripts listing が 260 req 級に
-膨らむのを避けるためで、`scriptsDir` 配下は name-name script 置き場として扱う（`title=null`,
-`hidden=false`）。
+プロジェクト設定の `scriptsDirs`（言語→置き場所。例 `{ ja: "content/scripts/ja" }`）の各置き場所について、
+**直下＋サブディレクトリ 1 段**の `.md` を列挙する（#284。theo-hayami がシナリオを `…/free` `…/main` に分割するため）。
+Contents API の directory listing だけで path/sha/size を取得し、各 MD 本文の frontmatter peek はしない
+（260 本級で listing が 260 req 級に膨らむのを避けるため。`title=null`。`hidden` は下記の名前規則）。
+
+##### 多言語の脚本（#1247）
+
+- **置き場所は全言語が対等**: `scriptsDirs: { ja: "content/scripts/ja", en: "content/scripts/en" }`。日本語だけ特別な
+  置き場所は無い。脚本を持つ（`external_url` でない）プロジェクトは `scriptsDirs` と `fallbackLang` を必須で宣言する
+  （`worker/src/projects.ts`）。旧 `scriptsDir`・リポ直下 `.md` の列挙は削除済みで、後方互換は無い
+- **言語の選択**: `?lang=en`。フロントは `?lang=` を読み、`listScripts(project, ref, lang)` → worker の `?lang=` へ渡す。
+  未指定・宣言に無い言語は `fallbackLang`（ブラウザ言語の自動判定はしない）
+- **訳が無いときの代替**: 選んだ言語に同じ置き場所からの相対パス（`relPath`）のファイルが無ければ、`fallbackLang` の
+  同じ `relPath` のファイルで代替する。部分訳で公開でき、未訳は両ディレクトリの差分で分かる。選んだ言語の置き場所が
+  まだ無い（404）ときは全て `fallbackLang`。`fallbackLang` の置き場所が取れなければエラー
+- **シーン ID は言語間で同一**: `?scene=`・confinement・ジャンプ・栞・既読（slug）は言語によらず同じ。同じ `relPath` は
+  1 本にマージされ（選んだ言語が勝つ）、シーン ID が二重定義にならない。再生順・遅延ロード順は `relPath` で決まる
+- **返却データ**: 各 `ScriptInfo` の `lang` が実際に読む言語（代替なら `fallbackLang`）。`<html lang>` は開始シーンを持つ
+  エントリ脚本の `lang` に合わせる（離れるときは元に戻す）
+- **上限**: `MAX_SCRIPT_FILES = 500` は**言語ごと**。サブディレクトリは各置き場所で 50 まで。64KB 超の `.md` と `README.md` は除外
+- **キャッシュ**: listing の Cache API キーは `scripts:<owner>/<repo>:<ref>:<lang>`（言語ごと）。`.md` の PUT は宣言された
+  全言語分を無効化する（`fallbackLang` の脚本は他言語の listing にも混ざるため）
+- **エディタの保存先**: `?lang=en` で未訳の脚本（`ScriptInfo.lang` が選択言語と違う）を開いている間は、編集 UI に
+  警告を出し、保存は選択言語の置き場所の同じ `relPath` への**新規作成**（sha なし）にする。fallback 側のファイルは書かない。
+  保存後は一覧の該当行がそのファイルに差し替わり、以後は通常の更新（sha 付き）になる
+- **`data.md` は hidden**: ファイル名が `data.md` の脚本は `hidden: true`（名前規則）。再生順・遅延ロード候補に混ぜない
+- **運用ルール**: 言語間で `relPath` とシーン集合を揃える（英語側が少ないシーンしか持たないと、ja にだけあるシーンへの `?scene=` は見つからずエントリ開始に落ちる）
+- **name-name 自身の UI 文言の辞書化は別 PR**（#1247 の PR B）。本節は脚本の置き場所と選択だけを扱う
+
 EditorScreen は listing をタブ UI で表示し、タブ切替で `currentScriptPath` 経由で
 `getContents` / `putContents` を呼び直す。`hidden: true` の .md はタブにラベル表示され、
 `/play` 系には露出しない（ogurasia の `data.md` 等のマスター定義置き場として使う）。この hidden
-判定は frontmatter peek を行うルート直下プロジェクト向けで、`scriptsDir` 高速経路では使わない。
+frontmatter の `hidden:` は読まない（peek 経路は #1247 で削除）。代わりに**ファイル名が `data.md` の脚本を hidden とする名前規則**にした（`title` は常に `null`）。hidden は再生順・遅延ロード候補に混ぜないだけで、フィールド作品の設定読み込み・RPG のマスター統合は hidden も含む全 .md を読む。
 
 localStorage の draft キーは `name-name:editor-draft:${projectName}:${path}` で
 ファイル単位に分離されている。タブ切替時に未保存変更があれば確認ダイアログを出す。
@@ -138,8 +160,8 @@ currentScriptPath 以外を全部 parallel fetch + parse して `otherDocs` stat
 
 #### マルチMD再生と遅延ロード（#284 / #314）
 
-ノベル本編もシナリオを複数 .md に分割できる。`PlayerScreen` は `listScripts`（`scriptsDir`
-配下＋リポ直下）でプロジェクトの .md 一覧と各ファイルの `sha` を取得し、**エントリ＝path の
+ノベル本編もシナリオを複数 .md に分割できる。`PlayerScreen` は `listScripts`（`scriptsDirs`
+の置き場所。`?lang=` 対応）でプロジェクトの .md 一覧と各ファイルの `sha` を取得し、**エントリ＝path の
 basename が `script.md`** のもの（無ければ先頭）を選ぶ。
 
 通常再生は従来どおり**エントリ doc を `flattenDocumentEvents` で線形化した `events=`**（多シーンの
@@ -1576,7 +1598,7 @@ name-name の parser / emitter を壊すと下流ゲームが一斉に動かな�
 
 | テスト                     | 読む本編                                                          | 対象下流                                               | カバー                                                                                                                                                       |
 | -------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `friday1930_smoke_test.rs` | `$FRIDAY1930_SCRIPT`（未設定なら兄弟 `../friday-1930/script.md`） | [friday-1930](https://github.com/kako-jun/friday-1930) | ノベル（ナレーター台詞/ナレーション/BGM/場面転換）+ マスター定義（パーティ/モンスター）+ エンカウント設定 + RPG（RpgMap/PlayerStart/Npc/view=raycast）の混在 |
+| `friday1930_smoke_test.rs` | `$FRIDAY1930_SCRIPT`（未設定なら兄弟 `../friday-1930/scripts/ja/script.md`） | [friday-1930](https://github.com/kako-jun/friday-1930) | ノベル（ナレーター台詞/ナレーション/BGM/場面転換）+ マスター定義（パーティ/モンスター）+ エンカウント設定 + RPG（RpgMap/PlayerStart/Npc/view=raycast）の混在 |
 
 **運用ルール:**
 

@@ -190,14 +190,16 @@ export async function handlePutContents(
     await cacheDelete(contentsCacheKey(owner, repo, path, branch ?? null));
     await cacheDelete(contentsCacheKey(owner, repo, path, null));
 
-    // #237 review M2: ルート直下の `.md` が新規作成された場合、scripts listing
+    // #237 review M2: `.md` が新規作成された場合、scripts listing
     // (/api/projects/:name/scripts) のキャッシュが古いままだと新ファイルがタブ UI に
     // 出るまで最大 10s 遅延する。`.md` を触ったときは listing キャッシュもパージする。
-    // ディレクトリ内 .md は今のところ scripts listing 対象外だが、将来 recursive 化
-    // しても安全側に倒すため拡張子だけで判定する。
+    // listing は言語ごとのキーなので（#1247）、宣言された全言語分を消す。fallbackLang の
+    // 脚本は他言語の listing にも混ざるため、書いた path の言語に限らず全部消す。
     if (path.toLowerCase().endsWith(".md")) {
-      await cacheDelete(scriptsCacheKey(owner, repo, branch ?? null));
-      await cacheDelete(scriptsCacheKey(owner, repo, null));
+      for (const lang of Object.keys(project.scriptsDirs ?? {})) {
+        await cacheDelete(scriptsCacheKey(owner, repo, branch ?? null, lang));
+        await cacheDelete(scriptsCacheKey(owner, repo, null, lang));
+      }
     }
 
     const data = res.data as ContentsPutResponseData;

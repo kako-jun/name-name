@@ -62,7 +62,7 @@ jobs:
 
       - run: cargo test --workspace
         env:
-          FRIDAY1930_SCRIPT: ${{ github.workspace }}/friday-1930/script.md
+          FRIDAY1930_SCRIPT: ${{ github.workspace }}/friday-1930/scripts/ja/script.md
 
   frontend:
     name: Frontend (TypeScript)

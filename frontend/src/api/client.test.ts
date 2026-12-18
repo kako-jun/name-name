@@ -147,6 +147,15 @@ describe('createApiClient', () => {
       expect(calls[0].url).toBe(`${BASE}/api/projects/ogurasia/scripts`)
     })
 
+    it('lang 指定時は ?lang= を付ける（ref と併用可）(#1247)', async () => {
+      const { fetchImpl, calls } = makeMockFetch(() => jsonResponse({ scripts: [] }))
+      const api = createApiClient({ baseUrl: BASE, fetchImpl })
+      await api.listScripts('theo-hayami', 'main', 'en')
+      expect(calls[0].url).toBe(`${BASE}/api/projects/theo-hayami/scripts?ref=main&lang=en`)
+      await api.listScripts('theo-hayami', undefined, 'en')
+      expect(calls[1].url).toBe(`${BASE}/api/projects/theo-hayami/scripts?lang=en`)
+    })
+
     it('エラー時は ApiError を投げる (review S5)', async () => {
       const { fetchImpl } = makeMockFetch(() => jsonResponse({ error: 'rate limited' }, 429))
       const api = createApiClient({ baseUrl: BASE, fetchImpl })

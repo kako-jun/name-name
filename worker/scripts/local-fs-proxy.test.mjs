@@ -527,7 +527,7 @@ test("HTTP: T4 URL に余分なセグメントがあると 500 にはならず�
   assert.equal(res.status, 404, "汎用 404 (endpoint not implemented) に落ちる");
 });
 
-test("HTTP: T28 GET contents/ (パスなし) はリポ直下の一覧を返す (scriptsDir なしの列挙用)", async (t) => {
+test("HTTP: T28 GET contents/ (パスなし) はリポ直下の一覧を返す (GitHub 互換のエミュレーション)", async (t) => {
   const parent = await makeTmpDir("http-t28-parent-");
   t.after(() => rm(parent, { recursive: true, force: true }));
   const repoDir = path.join(parent, "repo1");

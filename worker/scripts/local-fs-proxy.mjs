@@ -187,7 +187,7 @@ async function handlePutContents(req, res, owner, repo, relPath) {
 }
 
 // git/trees でスキップするディレクトリ。theo-hayami 自体には無いが、将来
-// scriptsDir を使う別リポで巨大ディレクトリを踏まないための防御。
+// 脚本置き場所（scriptsDirs）を使う別リポで巨大ディレクトリを踏まないための防御。
 const TREE_EXCLUDED_DIRS = new Set([".git", "node_modules"]);
 
 // 呼び出し元 (`worker/src/scripts.ts` の `listScriptsFromTree` / `pickMdFiles`)
@@ -295,7 +295,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://127.0.0.1:${PORT}`);
     let m;
 
-    // `contents/`(末尾スラッシュ)と `contents`(パスなし)はリポ直下の一覧(GitHub と同じ。scriptsDir なしの作品の列挙に使う)
+    // `contents/`(末尾スラッシュ)と `contents`(パスなし)はリポ直下の一覧(GitHub と同じ。GitHub の挙動に合わせた汎用エミュレーション)
     m = url.pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/contents(?:\/(.*))?$/);
     if (m) {
       const [, owner, repo, rawRelPath = ""] = m;

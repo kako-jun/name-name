@@ -9,13 +9,13 @@ import type { Env, Project } from "./types";
 
 export const PROJECTS: ReadonlyArray<Project> = [
   // sit-by-me は一覧の先頭（トップで選ぶだけでデモが始まる入口にする。#1219）
-  { name: "sit-by-me", title: "Sit by Me", repo: "kako-jun/sit-by-me", scriptsDir: "play" },
-  { name: "ogurasia", title: "おぐらじあ", repo: "kako-jun/ogurasia" },
-  { name: "attama", title: "あったま空っぽの邦画", repo: "kako-jun/attama" },
-  { name: "skirts-colour", title: "宇宙の果てわ、なに色か？", repo: "kako-jun/skirts-colour", scriptsDir: "content/scripts" },
-  { name: "friday-1930", title: "Friday 19:30", repo: "kako-jun/friday-1930" },
-  { name: "gymnasia", title: "Gymnasia", repo: "kako-jun/gymnasia", scriptsDir: "docs/scripts/drafts" },
-  { name: "llll-ll-media", title: "llll-ll-media", repo: "kako-jun/llll-ll-media" },
+  { name: "sit-by-me", title: "Sit by Me", repo: "kako-jun/sit-by-me", scriptsDirs: { ja: "play/ja" }, fallbackLang: "ja" },
+  { name: "ogurasia", title: "おぐらじあ", repo: "kako-jun/ogurasia", scriptsDirs: { ja: "scripts/ja" }, fallbackLang: "ja" },
+  { name: "attama", title: "あったま空っぽの邦画", repo: "kako-jun/attama", scriptsDirs: { ja: "scripts/ja" }, fallbackLang: "ja" },
+  { name: "skirts-colour", title: "宇宙の果てわ、なに色か？", repo: "kako-jun/skirts-colour", scriptsDirs: { ja: "content/scripts/ja" }, fallbackLang: "ja" },
+  { name: "friday-1930", title: "Friday 19:30", repo: "kako-jun/friday-1930", scriptsDirs: { ja: "scripts/ja" }, fallbackLang: "ja" },
+  { name: "gymnasia", title: "Gymnasia", repo: "kako-jun/gymnasia", scriptsDirs: { ja: "docs/scripts/drafts/ja" }, fallbackLang: "ja" },
+  { name: "llll-ll-media", title: "llll-ll-media", repo: "kako-jun/llll-ll-media", scriptsDirs: { ja: "scripts/ja" }, fallbackLang: "ja" },
   { name: "amanuma", title: "amanuma", repo: "kako-jun/amanuma", external_url: "https://amanuma.llll-ll.com" },
   { name: "cee-lo-rings", title: "cee-lo-rings", repo: "kako-jun/cee-lo-rings", external_url: "https://cee-lo-rings.llll-ll.com" },
   { name: "anomaly2-corona-road", title: "anomaly2-corona-road", repo: "kako-jun/anomaly2-corona-road", external_url: "https://anomaly2-corona-road.llll-ll.com" },
@@ -25,9 +25,9 @@ export const PROJECTS: ReadonlyArray<Project> = [
   { name: "legend-of-window-ninja", title: "ウィンドウ忍者伝説", repo: "kako-jun/legend-of-window-ninja", external_url: "https://kako-jun.github.io/legend-of-window-ninja/" },
   { name: "elevator-gurl", title: "ヱレベヰターガール", repo: "kako-jun/elevator-gurl", external_url: "https://elevator-gurl.llll-ll.com" },
   { name: "the-peeple", title: "The Peeple", repo: "kako-jun/the-peeple", external_url: "https://the-peeple.llll-ll.com" },
-  { name: "theo-hayami", title: "せおはやみ", repo: "kako-jun/theo-hayami", scriptsDir: "content/scripts" },
-  { name: "dessama", title: "でっさまの夜", repo: "kako-jun/dessama", scriptsDir: "content/scripts", unlisted: true },
-  { name: "treppenwitz", title: "絶対もっといいセリフあったよな", repo: "kako-jun/treppenwitz" },
+  { name: "theo-hayami", title: "せおはやみ", repo: "kako-jun/theo-hayami", scriptsDirs: { ja: "content/scripts/ja", en: "content/scripts/en" }, fallbackLang: "ja" },
+  { name: "dessama", title: "でっさまの夜", repo: "kako-jun/dessama", scriptsDirs: { ja: "content/scripts/ja" }, fallbackLang: "ja", unlisted: true },
+  { name: "treppenwitz", title: "絶対もっといいセリフあったよな", repo: "kako-jun/treppenwitz", scriptsDirs: { ja: "scripts/ja" }, fallbackLang: "ja" },
 ];
 
 export function findProject(name: string): Project | undefined {

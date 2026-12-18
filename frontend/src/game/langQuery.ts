@@ -1,0 +1,51 @@
+/**
+ * URL クエリによる脚本言語の指定 (#1247)。
+ *
+ * `?lang=en` を `PlayerScreen` / `EditorScreen` が読み、worker の scripts listing に渡す。
+ * 未指定のときは何も送らない（= worker 側がプロジェクトの `fallbackLang` を既定にする）。
+ * ブラウザ言語の自動判定はしない。宣言に無い言語の扱い（fallbackLang への読み替え）は worker が決める。
+ *
+ * 副作用なし・DOM 非依存の純粋関数。
+ */
+
+/**
+ * URL の query string から `lang` パラメータを取り出す。
+ *
+ * @param search `window.location.search`（先頭 `?` の有無どちらも可）
+ * @returns 言語コード文字列。未指定/空文字なら null
+ */
+export function parseLangQuery(search: string): string | null {
+  const lang = new URLSearchParams(search).get('lang')
+  return lang !== null && lang.trim() !== '' ? lang.trim() : null
+}
+
+/** listProjects の 1 件が持つ脚本置き場所の宣言（ProjectInfo の一部） */
+export interface ScriptsDeclaration {
+  scriptsDirs?: Record<string, string>
+  fallbackLang?: string
+}
+
+/**
+ * 実際に使う言語を決める。`?lang=` が宣言済みの言語ならそれ、そうでなければ `fallbackLang`
+ * （worker の解決規則と同じ）。プロジェクト情報が無い・宣言が無いときは null。
+ */
+export function resolveProjectLang(
+  project: ScriptsDeclaration | null | undefined,
+  requested: string | null
+): string | null {
+  const dirs = project?.scriptsDirs
+  const fallback = project?.fallbackLang
+  if (!dirs || !fallback) return null
+  if (requested && Object.prototype.hasOwnProperty.call(dirs, requested)) return requested
+  return fallback
+}
+
+/** 言語の脚本置き場所（前後の `/` を除いたリポ相対パス）。宣言が無ければ null */
+export function scriptsDirFor(
+  project: ScriptsDeclaration | null | undefined,
+  lang: string | null
+): string | null {
+  if (!lang) return null
+  const dir = project?.scriptsDirs?.[lang]
+  return dir ? dir.replace(/^\/+|\/+$/g, '') : null
+}

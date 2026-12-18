@@ -115,15 +115,18 @@ describe("splitRepo()", () => {
   });
 });
 
-describe("sit-by-me の登録 (#1135, scriptsDir は #1144)", () => {
-  it("title・repo・scriptsDir(play)が登録されている", async () => {
+describe("sit-by-me の登録 (#1135, 脚本置き場所は #1144・#1247)", () => {
+  it("title・repo・scriptsDirs(play/ja)・fallbackLang が登録されている", async () => {
     const req = new Request("https://name-name-api.workers.dev/api/projects");
     const res = await worker.fetch(req, ENV, ctx);
     const body = (await res.json()) as {
-      projects: Array<{ name: string; title: string; repo: string; scriptsDir?: string }>;
+      projects: Array<{ name: string; title: string; repo: string; scriptsDirs?: Record<string, string>; fallbackLang?: string }>;
     };
     const p = body.projects.find((x) => x.name === "sit-by-me");
-    expect(p).toMatchObject({ title: "Sit by Me", repo: "kako-jun/sit-by-me", scriptsDir: "play" });
+    expect(p).toMatchObject({ title: "Sit by Me", repo: "kako-jun/sit-by-me",
+      scriptsDirs: { ja: "play/ja" },
+      fallbackLang: "ja",
+    });
   });
 
   it("一覧の先頭に出る (#1219)。他のゲームの相対順は変えない", async () => {

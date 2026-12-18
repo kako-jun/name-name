@@ -115,6 +115,13 @@ curl -X POST http://localhost:7373/api/projects/clone \
 
 「プレイモード」に切り替えて、作成したゲームを実行・確認できます。
 
+#### 多言語（`?lang=`）
+
+脚本は言語ごとの置き場所（`worker/src/projects.ts` の `scriptsDirs`。例 `content/scripts/ja/`・`content/scripts/en/`）に置きます。
+プレイ URL に `?lang=en` を付けるとその言語の脚本で再生します（例 `/play/<game>?lang=en`）。未指定は `fallbackLang`（現状は `ja`）。
+訳が無い脚本は、同じ相対パスの `fallbackLang` のファイルで代替されます。シーン ID は言語間で同じにしてください（`?scene=` と併用できます）。
+詳細は [ADR 0004](docs/adr/0004-multilang-script-dirs.md)・[architecture.md](docs/architecture.md) の「多言語の脚本」。
+
 ### 4. 操作方法
 
 #### GUI版
