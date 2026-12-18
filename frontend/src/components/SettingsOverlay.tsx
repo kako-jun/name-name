@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useT } from '../i18n/useT'
 import { DEFAULT_SETTINGS, type Settings } from '../game/settings'
 import { parseColorToNumber, numberToHexColor } from '../game/novelLayout'
 import { DEFAULT_BAR_FILL_COLOR } from '../game/SeekBar'
@@ -16,6 +17,8 @@ interface SettingsOverlayProps {
    *  `RPG_SETTINGS_SLIDER_COLOR`）を明示的にここへ渡して自分の見た目を非回帰に保つ
    *  （#601 セルフレビュー must対応）。 */
   seekbarColor?: string | null
+  /** UI 文言の言語 (#1251)。未指定・辞書に無い言語は日本語。 */
+  lang?: string | null
 }
 
 interface SliderRowProps {
@@ -76,7 +79,9 @@ export function SettingsOverlay({
   settings,
   onChange,
   seekbarColor,
+  lang,
 }: SettingsOverlayProps) {
+  const t = useT(lang)
   // ESC で閉じる
   useEffect(() => {
     if (!open) return
@@ -106,18 +111,18 @@ export function SettingsOverlay({
       className="absolute inset-0 z-50 flex items-center justify-center bg-black/70"
       role="dialog"
       aria-modal="true"
-      aria-label="設定"
+      aria-label={t('settings.title')}
       onClick={onClose}
     >
       <div
         className="w-full max-w-md mx-4 bg-gray-900 border border-gray-700 rounded-lg shadow-2xl p-5 flex flex-col gap-4"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-semibold text-white">設定</h2>
+        <h2 className="text-lg font-semibold text-white">{t('settings.title')}</h2>
 
         <div className="flex flex-col gap-4">
           <SliderRow
-            label="テキスト表示速度"
+            label={t('settings.textSpeed')}
             value={settings.msPerChar}
             min={0}
             max={200}
@@ -125,29 +130,29 @@ export function SettingsOverlay({
             onChange={(v) => update({ msPerChar: v })}
             format={(v) =>
               v === 0
-                ? '瞬間表示'
+                ? t('settings.speedInstant')
                 : v <= 15
-                  ? `速い (${v}ms)`
+                  ? t('settings.speedFast', v)
                   : v >= 60
-                    ? `遅い (${v}ms)`
-                    : `${v}ms/字`
+                    ? t('settings.speedSlow', v)
+                    : t('settings.speedPerChar', v)
             }
             accentColor={sliderAccentColor}
           />
 
           <SliderRow
-            label="オート進行ウェイト"
+            label={t('settings.autoWait')}
             value={settings.autoWaitMs}
             min={500}
             max={10000}
             step={500}
             onChange={(v) => update({ autoWaitMs: v })}
-            format={(v) => `${(v / 1000).toFixed(1)}秒`}
+            format={(v) => t('settings.seconds', (v / 1000).toFixed(1))}
             accentColor={sliderAccentColor}
           />
 
           <SliderRow
-            label="BGM 音量"
+            label={t('settings.bgmVolume')}
             value={settings.bgmVolume}
             min={0}
             max={1}
@@ -158,7 +163,7 @@ export function SettingsOverlay({
           />
 
           <SliderRow
-            label="SE 音量"
+            label={t('settings.seVolume')}
             value={settings.seVolume}
             min={0}
             max={1}
@@ -169,7 +174,7 @@ export function SettingsOverlay({
           />
 
           <SliderRow
-            label="ボイス音量 (将来用)"
+            label={t('settings.voiceVolume')}
             value={settings.voiceVolume}
             min={0}
             max={1}
@@ -186,11 +191,11 @@ export function SettingsOverlay({
             onClick={() => onChange({ ...DEFAULT_SETTINGS })}
             className="text-sm text-gray-400 hover:text-white px-2 py-1 rounded hover:bg-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-900"
           >
-            デフォルトに戻す
+            {t('settings.reset')}
           </button>
         </div>
 
-        <p className="text-xs text-gray-500 text-center">外側クリックか ESC で閉じられます</p>
+        <p className="text-xs text-gray-500 text-center">{t('settings.closeHint')}</p>
       </div>
     </div>
   )

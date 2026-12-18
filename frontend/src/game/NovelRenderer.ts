@@ -55,6 +55,7 @@ import { Stage } from './Stage'
 import { dispatchDirective, type DirectiveContext } from './directives'
 import { SaveController } from './SaveController'
 import { SaveLoadOverlay } from './SaveLoadOverlay'
+import { createTranslator } from '../i18n'
 import { BacklogOverlay } from './BacklogOverlay'
 import { EndingOverlay } from './EndingOverlay'
 import { ToastOverlay } from './ToastOverlay'
@@ -2567,6 +2568,21 @@ export class NovelRenderer {
    */
   setCharacterYRatio(ratio: number | null | undefined): void {
     this.characterLayer.setCharacterYRatio(ratio ?? null)
+  }
+
+  /**
+   * UI 文言の言語を設定する (#1251)。`PlayerScreen` が実際に読み込んだエントリ脚本の言語（`<html lang>` と同じ値）を
+   * `NovelPlayer` 経由で渡す。辞書に無い言語・null は日本語。タイトル画面など文言を show 時に引く部品は、
+   * 表示前（初期化時）に呼ぶ。
+   */
+  setUiLang(lang: string | null | undefined): void {
+    const t = createTranslator(lang)
+    this.titleScreenOverlay.setTranslator(t)
+    this.save.setTranslator(t)
+    this.saveLoadOverlay.setTranslator(t)
+    this.backlogOverlay.setTranslator(t)
+    this.eventImageLayer.setTranslator(t)
+    this.endingOverlay.setTranslator(t)
   }
 
   /**

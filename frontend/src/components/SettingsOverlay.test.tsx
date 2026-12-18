@@ -254,3 +254,39 @@ describe('SettingsOverlay focus-visible クラス付与 (#639)', () => {
     )
   })
 })
+
+describe('SettingsOverlay UI 言語 (#1251)', () => {
+  it('lang="en" では英語の文言になり、日本語は残らない', () => {
+    const { container } = render(
+      <SettingsOverlay
+        open={true}
+        onClose={vi.fn()}
+        settings={{ ...TEST_SETTINGS, msPerChar: 10 }}
+        onChange={vi.fn()}
+        lang="en"
+      />
+    )
+    expect(screen.getByRole('dialog')).toHaveAttribute('aria-label', 'Settings')
+    const labelTexts = Array.from(container.querySelectorAll('label')).map(
+      (label) => label.querySelector('span')?.textContent
+    )
+    expect(labelTexts).toEqual([
+      'Text speed',
+      'Auto-advance delay',
+      'BGM volume',
+      'SE volume',
+      'Voice volume (reserved)',
+    ])
+    expect(container.textContent).toContain('Fast (10ms)')
+    expect(container.textContent).toContain('3.0s')
+    expect(container.textContent).toContain('Reset to defaults')
+    expect(container.textContent).toContain('Click outside or press ESC to close')
+    expect(container.textContent).not.toMatch(/[ぁ-んァ-ヶ一-龥]/)
+  })
+
+  it('lang 未指定は従来どおり日本語', () => {
+    const { container } = renderOverlay()
+    expect(container.textContent).toContain('デフォルトに戻す')
+    expect(container.textContent).toContain('3.0秒')
+  })
+})

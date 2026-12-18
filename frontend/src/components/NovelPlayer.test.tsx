@@ -101,6 +101,7 @@ const {
     setSentencePerPage = vi.fn()
     setPixelArt = vi.fn()
     setCharacterYRatio = vi.fn()
+    setUiLang = vi.fn()
     setCharacterHeightRatio = vi.fn()
     setCharacterHeightRatios = vi.fn()
     setCharacterScale = vi.fn()
@@ -304,6 +305,29 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+})
+
+describe('NovelPlayer UI 言語 (#1251)', () => {
+  it('uiLang 未指定は従来どおり日本語のツールチップ・aria-label', async () => {
+    const { container } = render(<NovelPlayer events={[]} />)
+    await flushAsync()
+    expect(container.querySelector('[title="オートモード (A)"]')).not.toBeNull()
+    expect(container.querySelector('[title="設定 (Ctrl/Cmd + ,)"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="設定を開く"]')).not.toBeNull()
+    expect(container.querySelector('[title="フルスクリーン"]')).not.toBeNull()
+  })
+
+  it('uiLang="en" は英語のツールチップ・aria-label（ショートカット表記は維持）で、renderer にも言語を渡す', async () => {
+    const { container } = render(<NovelPlayer events={[]} uiLang="en" />)
+    await flushAsync()
+    expect(container.querySelector('[title="Auto mode (A)"]')).not.toBeNull()
+    expect(container.querySelector('[title="Settings (Ctrl/Cmd + ,)"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Open settings"]')).not.toBeNull()
+    expect(container.querySelector('[title="Fullscreen"]')).not.toBeNull()
+    expect(container.querySelector('[title="Skip (read text only)"]')).not.toBeNull()
+    expect(container.innerHTML).not.toMatch(/[ぁ-んァ-ヶ一-龥]/)
+    expect(rendererInstances[0].setUiLang).toHaveBeenCalledWith('en')
+  })
 })
 
 describe('NovelPlayer ボタン出し分け', () => {

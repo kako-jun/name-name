@@ -75,6 +75,7 @@ import {
   type LayoutRect,
 } from './novelLayout'
 import { computeFadeAlpha } from './screenEffects'
+import { createTranslator, type Translator } from '../i18n'
 import { TimeController, defaultTimeController } from './TimeController'
 
 /** effects 全フラグ false（無演出）の既定値。`AmbientEffects | undefined` の正規化に使う。 */
@@ -99,7 +100,6 @@ const WOBBLE_DISPLACEMENT_SCALE = 22
  * 「Enter / Space で開始」に相当するスプラッシュ専用の文言が無い（このモードは
  * script.md 中のあらゆるイベント絵に効く汎用機構のため）ので、スクロール可否のみを示す。
  */
-const SCROLL_HINT_LABEL = '↑↓ スクロールできます'
 
 export interface EventImageShowOptions {
   /** 全背面レイヤー（背景・背景板・動画・立ち絵・大道具）の扱い。未指定は 'Hide'（既定） */
@@ -174,6 +174,15 @@ interface PixelateTransitionState {
 }
 
 export class EventImageLayer extends Container {
+  /** UI 文言の翻訳関数 (#1251)。 */
+  private t: Translator = createTranslator(null)
+
+  /** UI 言語の切り替え (#1251)。ヒント文字も差し替える。 */
+  setTranslator(t: Translator): void {
+    this.t = t
+    this.scrollHintText.text = t('image.scrollHint')
+  }
+
   private readonly screenWidth: number
   private readonly screenHeight: number
   private readonly time: TimeController
@@ -320,7 +329,7 @@ export class EventImageLayer extends Container {
     this.vignetteFilter = new VignetteFilter()
 
     this.scrollHintText = new Text({
-      text: SCROLL_HINT_LABEL,
+      text: this.t('image.scrollHint'),
       style: new TextStyle({
         fontFamily: "'Noto Sans JP', sans-serif",
         fontSize: 22,

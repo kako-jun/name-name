@@ -11,6 +11,7 @@ import { docsOf } from '../field/fieldPlayDeps'
 import type { FieldSourceDoc } from '../field/fieldNotation'
 import { ApiError, createApiClient, type ProjectInfo, type ScriptInfo } from '../api/client'
 import { clearReadProgress, hasAnyReadProgress } from '../game/readProgress'
+import { useT } from '../i18n/useT'
 import { parseLangQuery, resolveProjectLang, scriptsDirFor } from '../game/langQuery'
 import { parseSceneQuery } from '../game/sceneQuery'
 import { parseThemeQuery } from '../game/themeQuery'
@@ -364,6 +365,16 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
     [loadScriptDoc]
   )
 
+  // UI 文言の言語 (#1251)。<html lang> と同じ値（実際に読み込んだエントリ脚本の言語）に追従する。
+  // 読み込み前・読み込み失敗（プロジェクトが無い等、脚本の言語が決まらない）の間は `?lang=` を仮の値にする。
+  const [contentLang, setContentLang] = useState<string | null>(() =>
+    parseLangQuery(window.location.search)
+  )
+  const t = useT(contentLang)
+  // 読み込み処理（effect）の中から最新の翻訳関数を引くための ref。effect の依存に t を入れて再読み込みさせない。
+  const tRef = useRef(t)
+  tRef.current = t
+
   // <html lang> は読み込んだ脚本の言語に合わせて設定する (#1247)。離れるときは元の値に戻す。
   useEffect(() => {
     const previous = document.documentElement.lang
@@ -472,7 +483,10 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           if (cancelled) return
           // 一覧を取得できなかった場合も、実際に読んだ脚本の言語を HTML に反映する。
           const actualLang = singlePath === fallbackPath ? found?.fallbackLang : selectedLang
-          if (actualLang) document.documentElement.lang = actualLang
+          if (actualLang) {
+            document.documentElement.lang = actualLang
+            setContentLang(actualLang)
+          }
           const entryDoc = await parseMarkdown(data.content || '')
           if (cancelled) return
           const entryScenes = flattenDocumentScenes(entryDoc)
@@ -523,7 +537,10 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
         {
           const entryLang = scripts.find((s) => s.path === entryPath)?.lang
           const htmlLang = entryLang ?? resolveProjectLang(found, langParam)
-          if (htmlLang) document.documentElement.lang = htmlLang
+          if (htmlLang) {
+            document.documentElement.lang = htmlLang
+            setContentLang(htmlLang)
+          }
         }
         // hidden も入れる(sha つきの取得キャッシュのため)。ノベルの再生順・遅延ロード候補には影響しない
         scriptInfoByPathRef.current = new Map(scripts.map((s) => [s.path, s]))
@@ -599,7 +616,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
       } catch (e) {
         console.error('PlayerScreen: failed to load project:', e)
         if (!cancelled) {
-          setError('ゲームデータの読み込みに失敗しました')
+          setError(tRef.current('screen.loadFailed'))
           setDoc(null)
           setAllScenes([])
           setLoadDebugInfo([String(e instanceof Error ? e.message : e)])
@@ -716,13 +733,13 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
     <div className="px-6 py-2 flex items-center gap-3">
       <button
         onClick={onBack}
-        aria-label="プロジェクト一覧に戻る"
+        aria-label={t('screen.backToList')}
         className={`w-8 h-8 flex items-center justify-center rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
           playerDark
             ? 'text-gray-300 hover:bg-gray-800 focus-visible:ring-white/70 focus-visible:ring-offset-gray-900'
             : 'text-gray-600 hover:bg-gray-100 focus-visible:ring-blue-500 focus-visible:ring-offset-blue-50'
         }`}
-        title="プロジェクト一覧に戻る"
+        title={t('screen.backToList')}
       >
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
@@ -785,7 +802,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
         <>
           <button
             onClick={() => setHeaderExpanded((v) => !v)}
-            aria-label={headerExpanded ? 'ヘッダーを閉じる' : 'ヘッダーを表示'}
+            aria-label={headerExpanded ? t('screen.headerClose') : t('screen.headerShow')}
             aria-expanded={headerExpanded}
             className={`absolute top-0 left-1/2 -translate-x-1/2 z-20 w-12 h-4 flex items-center justify-center rounded-b-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
               playerDark
@@ -826,7 +843,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           <div
             className={`flex items-center justify-center h-full ${playerDark ? 'text-gray-400' : 'text-gray-600'}`}
           >
-            読み込み中...
+            {t('screen.loading')}
           </div>
         ) : error !== null ? (
           // #394: エラー文言もルート背景に乗るので playerDark で分岐（isDark のままだと黒地に
@@ -843,9 +860,9 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
               playerDark ? 'text-gray-300' : 'text-gray-700'
             }`}
           >
-            <p className="text-lg font-semibold">{title} はまだ準備中です</p>
+            <p className="text-lg font-semibold">{t('screen.notReadyTitle', title)}</p>
             <p className={`text-sm ${playerDark ? 'text-gray-400' : 'text-gray-500'}`}>
-              シナリオ（script.md）が公開されると、ここで再生できるようになります。
+              {t('screen.notReadyBody')}
             </p>
           </div>
         ) : rpgProject !== null ? (
@@ -870,6 +887,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
         ) : (
           <NovelPlayer
             ref={novelPlayerRef}
+            uiLang={contentLang}
             // タイトル画面 (#628 フェーズ2b): 旧 DOM `TitleOverlay.tsx`（<img>+<button> 4つ）を
             // PixiJS 実装（NovelRenderer.showTitleScreen/hideTitleScreen 経由の
             // TitleScreenOverlay）に置き換えたため、NovelPlayer への渡し方は「表示すべき状態」を

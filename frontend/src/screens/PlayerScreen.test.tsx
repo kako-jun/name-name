@@ -3690,6 +3690,39 @@ describe('PlayerScreen', () => {
       expect(document.documentElement.lang).toBe('en')
     })
 
+    it('UI 言語 (#1251): エントリが en の脚本なら NovelPlayer に uiLang=en、未指定・ja 代替なら ja', async () => {
+      window.history.pushState({}, '', '?lang=en')
+      listScriptsMock.mockResolvedValue([info('content/scripts/en/script.md', 'script.md', 'en')])
+      await mount()
+      expect(lastNovelPlayerProps().uiLang).toBe('en')
+    })
+
+    it('UI 言語 (#1251): ?lang=en でも英語脚本が無く ja に代替したら UI も ja（本文と画面の言語を食い違わせない）', async () => {
+      window.history.pushState({}, '', '?lang=en')
+      listScriptsMock.mockResolvedValue([info('content/scripts/ja/script.md', 'script.md', 'ja')])
+      await mount()
+      expect(lastNovelPlayerProps().uiLang).toBe('ja')
+    })
+
+    it('UI 言語 (#1251): ?lang= 未指定は ja の脚本で uiLang=ja', async () => {
+      listScriptsMock.mockResolvedValue([info('content/scripts/ja/script.md', 'script.md', 'ja')])
+      await mount()
+      expect(lastNovelPlayerProps().uiLang).toBe('ja')
+    })
+
+    it('UI 言語 (#1251): 読み込み失敗のエラーは ?lang=en なら英語', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      window.history.pushState({}, '', '?lang=en')
+      listProjectsMock.mockRejectedValue(new Error('network down'))
+      render(
+        <PlayerScreen projectName="theo-hayami" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load the game data')
+      })
+    })
+
     it('エントリが fallback(ja) の脚本なら <html lang> は ja のまま（実際に読む言語に合わせる）', async () => {
       window.history.pushState({}, '', '?lang=en')
       listScriptsMock.mockResolvedValue([info('content/scripts/ja/script.md', 'script.md', 'ja')])

@@ -37,6 +37,7 @@
  */
 
 import { Container, Graphics, Text as PixiText, TextStyle } from 'pixi.js'
+import { createTranslator, type Translator } from '../i18n'
 
 const BUTTON_HEIGHT = 40
 const BUTTON_GAP = 12
@@ -135,6 +136,13 @@ export class TitleScreenOverlay extends Container {
    */
   private keyboardNavActive = false
 
+  /** UI 文言の翻訳関数 (#1251)。`NovelRenderer.setUiLang` が差し替える（既定は日本語）。 */
+  private t: Translator = createTranslator(null)
+
+  setTranslator(t: Translator): void {
+    this.t = t
+  }
+
   constructor(
     private screenWidth: number,
     private screenHeight: number
@@ -190,19 +198,29 @@ export class TitleScreenOverlay extends Container {
     this.titleText = titleText
 
     const buttonSpecs: ButtonSpec[] = [
-      { label: 'はじめから', onClick: opts.onNewGame, variant: 'primary', disabled: false },
       {
-        label: 'つづきから',
+        label: this.t('title.newGame'),
+        onClick: opts.onNewGame,
+        variant: 'primary',
+        disabled: false,
+      },
+      {
+        label: this.t('title.continue'),
         onClick: opts.onContinue,
         variant: 'primary',
         disabled: !opts.hasSaveData,
       },
-      { label: '設定', onClick: opts.onOpenSettings, variant: 'primary', disabled: false },
+      {
+        label: this.t('title.settings'),
+        onClick: opts.onOpenSettings,
+        variant: 'primary',
+        disabled: false,
+      },
     ]
     // #643: header: hidden プロジェクトでは配列にそもそも含めない（非表示。disabled ではない）。
     if (opts.showExitButton ?? true) {
       buttonSpecs.push({
-        label: '終了',
+        label: this.t('title.quit'),
         onClick: opts.onBack,
         variant: 'secondary',
         disabled: false,

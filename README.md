@@ -120,6 +120,7 @@ curl -X POST http://localhost:7373/api/projects/clone \
 脚本は言語ごとの置き場所（`worker/src/projects.ts` の `scriptsDirs`。例 `content/scripts/ja/`・`content/scripts/en/`）に置きます。
 プレイ URL に `?lang=en` を付けるとその言語の脚本で再生します（例 `/play/<game>?lang=en`）。未指定は `fallbackLang`（現状は `ja`）。
 訳が無い脚本は、同じ相対パスの `fallbackLang` のファイルで代替されます。シーン ID は言語間で同じにしてください（`?scene=` と併用できます）。
+**name-name 自身の画面文言（タイトルのボタン・設定パネル・操作ボタン・セーブ通知・エラー等）も同じ言語に切り替わります**（辞書は `frontend/src/i18n/`。現在 `ja`・`en`）。言語は「実際に読み込んだエントリ脚本の言語」で決まるため、英語脚本が無く日本語で代替されたときは画面も日本語です。
 詳細は [ADR 0004](docs/adr/0004-multilang-script-dirs.md)・[architecture.md](docs/architecture.md) の「多言語の脚本」。
 
 ### 4. 操作方法

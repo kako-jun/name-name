@@ -14,6 +14,7 @@
  * 判定ロジックを持たない。
  */
 import { Container, Text as PixiText, TextStyle } from 'pixi.js'
+import { createTranslator, type Translator } from '../i18n'
 
 /** 旧 DOM 版 `text-3xl`（1.875rem）相当。 */
 const ENDING_TEXT_FONT_SIZE = 30
@@ -34,7 +35,7 @@ export class EndingOverlay extends Container {
     this.visible = false
 
     this.text = new PixiText({
-      text: 'to be continued...',
+      text: createTranslator(null)('ending.toBeContinued'),
       style: new TextStyle({
         fontFamily: "'Noto Sans JP', sans-serif",
         fontSize: ENDING_TEXT_FONT_SIZE,
@@ -52,6 +53,11 @@ export class EndingOverlay extends Container {
     this.text.x = screenWidth / 2
     this.text.y = screenHeight / 2
     this.addChild(this.text)
+  }
+
+  /** UI 言語の切り替え (#1251)。表示中の文字も差し替える。 */
+  setTranslator(t: Translator): void {
+    this.text.text = t('ending.toBeContinued')
   }
 
   /**
