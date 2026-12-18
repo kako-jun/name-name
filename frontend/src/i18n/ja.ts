@@ -45,7 +45,6 @@ export const ja = {
   'player.autoSaveDisabled': 'セーブの読み込みに失敗したため、このセッションは自動セーブしません',
 
   // プレイヤー画面（読み込み・エラー・ヘッダー）
-  'screen.loading': '読み込み中...',
   'screen.loadFailed': 'ゲームデータの読み込みに失敗しました',
   'screen.backToList': 'プロジェクト一覧に戻る',
   'screen.headerClose': 'ヘッダーを閉じる',
@@ -71,6 +70,7 @@ export const ja = {
   'saveLoad.close': '閉じる',
 
   // バックログ・静止画・終劇
+  'backlog.title': 'BACKLOG',
   'backlog.closeHint': 'ESC / B / クリックで閉じる',
   'image.scrollHint': '↑↓ スクロールできます',
   'ending.toBeContinued': 'to be continued...',

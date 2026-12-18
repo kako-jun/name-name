@@ -326,7 +326,16 @@ describe('NovelPlayer UI 言語 (#1251)', () => {
     expect(container.querySelector('[title="Fullscreen"]')).not.toBeNull()
     expect(container.querySelector('[title="Skip (read text only)"]')).not.toBeNull()
     expect(container.innerHTML).not.toMatch(/[ぁ-んァ-ヶ一-龥]/)
-    expect(rendererInstances[0].setUiLang).toHaveBeenCalledWith('en')
+    expect(rendererInstances[0].setUiLang).toHaveBeenCalledWith('en', undefined)
+  })
+})
+
+describe('NovelPlayer UI 言語の代替 (#1251)', () => {
+  it('uiLang が未対応言語(fr)でも uiFallbackLang(en) の語になり、renderer にも渡す', async () => {
+    const { container } = render(<NovelPlayer events={[]} uiLang="fr" uiFallbackLang="en" />)
+    await flushAsync()
+    expect(container.querySelector('[title="Auto mode (A)"]')).not.toBeNull()
+    expect(rendererInstances[0].setUiLang).toHaveBeenCalledWith('fr', 'en')
   })
 })
 

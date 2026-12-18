@@ -6,7 +6,14 @@
  * - 言語の解決（地域つき・未対応言語・fallbackLang）
  */
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_UI_LANG, DICTIONARIES, UI_LANGS, createTranslator, resolveUiLang } from './index'
+import {
+  DEFAULT_UI_LANG,
+  type Messages,
+  DICTIONARIES,
+  UI_LANGS,
+  createTranslator,
+  resolveUiLang,
+} from './index'
 import { ja } from './ja'
 import { en } from './en'
 
@@ -107,5 +114,26 @@ describe('言語の解決', () => {
   it('createTranslator は未対応言語で fallbackLang の語を返す', () => {
     expect(createTranslator('fr', 'en')('title.newGame')).toBe('New Game')
     expect(createTranslator('fr')('title.newGame')).toBe('はじめから')
+  })
+})
+
+describe('キー単位のフォールバック（dict → fallbackLang の辞書 → ja）', () => {
+  // 未訳キーを許す辞書を差し込んで、本番と同じ createTranslator の経路を通す
+  const dicts = {
+    ja: { 'title.newGame': 'はじめから', 'title.quit': '終了' } as Partial<Messages>,
+    en: { 'title.newGame': 'New Game' } as Partial<Messages>,
+    xx: { 'title.newGame': 'XX' } as Partial<Messages>,
+  }
+  it('lang の辞書に無いキーは fallbackLang の辞書、さらに無ければ ja', () => {
+    expect(createTranslator('xx', 'en', dicts)('title.newGame')).toBe('XX')
+    // xx に無い title.quit は fallback(en) にも無く、最後に ja
+    expect(createTranslator('xx', 'en', dicts)('title.quit')).toBe('終了')
+    // en に無い title.quit は ja
+    expect(createTranslator('en', 'xx', dicts)('title.quit')).toBe('終了')
+  })
+  it('辞書の無い言語(fr)は fallbackLang(en) の語', () => {
+    expect(createTranslator('fr', 'en', dicts)('title.newGame')).toBe('New Game')
+    expect(createTranslator('fr', 'xx', dicts)('title.newGame')).toBe('XX')
+    expect(createTranslator('fr', undefined, dicts)('title.newGame')).toBe('はじめから')
   })
 })

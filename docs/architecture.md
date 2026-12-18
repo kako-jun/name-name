@@ -131,7 +131,9 @@ Contents API の directory listing だけで path/sha/size を取得し、各 MD
   ja で代替したら UI も ja）。`PlayerScreen` が決めて `NovelPlayer` の `uiLang` prop へ渡し、React 側は `useT(uiLang)`、
   pixi 側は `NovelRenderer.setUiLang()` が各部品（`TitleScreenOverlay`・`SaveController`・`SaveLoadOverlay`・`BacklogOverlay`・
   `EventImageLayer`・`EndingOverlay`）の `setTranslator()` に配る。辞書に無い言語・未訳キーは `fallbackLang`、それも無ければ ja。
-  読み込み前・失敗時（脚本の言語が決まらない）は `?lang=` を仮の値にする。対象外（RPG/フィールド/戦闘、エディタ、サイトのハブ）は
+  言語が確定するまで（読み込み中）は文字を出さず、無言のスピナーを出す（仮の言語を一瞬も見せない。従来の「読み込み中...」の文字は廃止）。
+  読み込み失敗・未投入で脚本の言語が決まらないときは、`?lang=` が宣言済みならその言語、無ければ `fallbackLang` で確定する。
+  辞書の引き方はキー単位で「その言語 → `fallbackLang`（`ProjectInfo.fallbackLang` を全経路へ渡す）→ ja」。projectName が変わると言語の状態もリセットする。対象外（RPG/フィールド/戦闘、エディタ、サイトのハブ）は
   Issue #1251 の棚卸しを参照
 - **訳が無いときの代替**: 選んだ言語に同じ置き場所からの相対パス（`relPath`）のファイルが無ければ、`fallbackLang` の
   同じ `relPath` のファイルで代替する。部分訳で公開でき、未訳は両ディレクトリの差分で分かる。選んだ言語の置き場所が

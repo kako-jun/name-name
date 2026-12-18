@@ -145,7 +145,7 @@ export class BacklogOverlay extends Container {
       fill: TITLE_COLOR,
       fontWeight: 'bold',
     })
-    const titleText = new PixiText({ text: 'BACKLOG', style: titleStyle })
+    const titleText = new PixiText({ text: this.t('backlog.title'), style: titleStyle })
     titleText.x = this.screenWidth / 2
     titleText.y = 16
     titleText.anchor.set(0.5, 0)

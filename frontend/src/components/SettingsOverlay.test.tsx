@@ -275,7 +275,7 @@ describe('SettingsOverlay UI 言語 (#1251)', () => {
       'Auto-advance delay',
       'BGM volume',
       'SE volume',
-      'Voice volume (reserved)',
+      'Voice volume (coming soon)',
     ])
     expect(container.textContent).toContain('Fast (10ms)')
     expect(container.textContent).toContain('3.0s')

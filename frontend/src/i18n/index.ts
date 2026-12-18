@@ -61,18 +61,30 @@ export interface Translator {
 }
 
 /**
- * 翻訳関数を作る。`lang` の辞書に値が無ければ `DEFAULT_UI_LANG` の語に倒す（型上は全キーを持つが、
- * 将来 `Partial` な辞書を足したときの保険）。
+ * 翻訳関数を作る。キー単位で「`lang` の辞書 → `fallbackLang` の辞書 → `DEFAULT_UI_LANG` の辞書」の順に引く
+ * （型上は全辞書が全キーを持つが、未訳キーを許す辞書を足してもこの順で倒れる）。`dictionaries` はテスト用の差し替え。
  */
 export function createTranslator(
   lang: string | null | undefined,
-  fallbackLang?: string | null
+  fallbackLang?: string | null,
+  dictionaries: Record<string, Partial<Messages>> = DICTIONARIES
 ): Translator {
-  const dict = DICTIONARIES[resolveUiLang(lang, fallbackLang)]
-  const base = DICTIONARIES[DEFAULT_UI_LANG]
+  const chain: Partial<Messages>[] = []
+  for (const code of [lang, fallbackLang, DEFAULT_UI_LANG]) {
+    if (!code) continue
+    const primary = code.trim().toLowerCase().split(/[-_]/)[0]
+    const d = Object.prototype.hasOwnProperty.call(dictionaries, primary)
+      ? dictionaries[primary]
+      : undefined
+    if (d && !chain.includes(d)) chain.push(d)
+  }
   const t = (key: MessageKey, ...args: unknown[]): string => {
-    const v = (dict[key] ?? base[key]) as unknown
-    return typeof v === 'function' ? (v as (...a: unknown[]) => string)(...args) : (v as string)
+    for (const d of chain) {
+      const v = d[key] as unknown
+      if (v === undefined) continue
+      return typeof v === 'function' ? (v as (...a: unknown[]) => string)(...args) : (v as string)
+    }
+    return key
   }
   return t as Translator
 }

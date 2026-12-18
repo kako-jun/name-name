@@ -425,7 +425,7 @@ describe('PlayerScreen', () => {
     await waitFor(() => {
       expect(listScriptsMock).toHaveBeenCalledWith('theo-hayami', 'main')
     })
-    expect(screen.getByText('読み込み中...')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toBeInTheDocument()
 
     await act(async () => {
       projects.resolve([{ name: 'theo-hayami', title: 'せおはやみ', repo: 'kako-jun/theo-hayami' }])
@@ -3018,7 +3018,7 @@ describe('PlayerScreen', () => {
       )
 
       await waitFor(() => {
-        expect(screen.getByText('読み込み中...')).toBeInTheDocument()
+        expect(screen.getByRole('status')).toBeInTheDocument()
       })
       expect(screen.queryByRole('banner')).toBeNull()
       expect(screen.queryByLabelText('プロジェクト一覧に戻る')).toBeNull()
@@ -3060,7 +3060,7 @@ describe('PlayerScreen', () => {
       )
 
       await waitFor(() => {
-        expect(screen.getByText('読み込み中...')).toBeInTheDocument()
+        expect(screen.getByRole('status')).toBeInTheDocument()
       })
       // collapsed の折りたたみハンドル自体も loading 中は出ない（普段は隠れている、を loading 中も守る）
       expect(screen.queryByLabelText('ヘッダーを表示')).toBeNull()
@@ -3331,7 +3331,7 @@ describe('PlayerScreen', () => {
       // ?theme= 無し（既定 dark）。読み込み中の文字はルート背景（黒）に乗るので、明色でなければ
       // 白地×暗文字の白フラッシュになる。dark 用の明色クラスが当たっていることを固定する。
       renderLoadingRoot()
-      const loading = screen.getByText('読み込み中...')
+      const loading = screen.getByRole('status')
       expect(loading.classList.contains(DARK_LOADING_TEXT_CLASS)).toBe(true)
     })
 
@@ -3340,7 +3340,7 @@ describe('PlayerScreen', () => {
       // （dark 側は test13 が明色 text-gray-400 を固定）。文字色も playerDark で分岐することの担保。
       window.history.pushState({}, '', '?theme=light')
       renderLoadingRoot()
-      const loading = screen.getByText('読み込み中...')
+      const loading = screen.getByRole('status')
       expect(loading.classList.contains(LIGHT_LOADING_TEXT_CLASS)).toBe(true)
       expect(loading.classList.contains(DARK_LOADING_TEXT_CLASS)).toBe(false)
     })
@@ -3720,6 +3720,81 @@ describe('PlayerScreen', () => {
       )
       await waitFor(() => {
         expect(screen.getByRole('alert')).toHaveTextContent('Failed to load the game data')
+      })
+    })
+
+    it('UI 言語 (#1251): fallbackLang を NovelPlayer に渡す（未対応言語・未訳キーの代替）', async () => {
+      listScriptsMock.mockResolvedValue([info('content/scripts/ja/script.md', 'script.md', 'ja')])
+      await mount()
+      expect(lastNovelPlayerProps().uiFallbackLang).toBe('ja')
+    })
+
+    it('UI 言語 (#1251): 未対応言語(fr)の脚本は fallbackLang(en) の辞書で読み込みエラーを出す', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      window.history.pushState({}, '', '?lang=fr')
+      listProjectsMock.mockResolvedValue([
+        {
+          ...PROJECT,
+          scriptsDirs: { fr: 'content/scripts/fr', en: 'content/scripts/en' },
+          fallbackLang: 'en',
+        },
+      ])
+      listScriptsMock.mockResolvedValue([info('content/scripts/fr/script.md', 'script.md', 'fr')])
+      getContentsMock.mockRejectedValue(new Error('down'))
+      render(
+        <PlayerScreen projectName="theo-hayami" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('Failed to load the game data')
+      })
+    })
+
+    it('UI 言語 (#1251): ?lang= が宣言外ならエラーは fallbackLang(ja) の語', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      window.history.pushState({}, '', '?lang=en')
+      listProjectsMock.mockResolvedValue([
+        { ...PROJECT, scriptsDirs: { ja: 'content/scripts/ja' } },
+      ])
+      listScriptsMock.mockResolvedValue([info('content/scripts/ja/script.md', 'script.md', 'ja')])
+      getContentsMock.mockRejectedValue(new Error('down'))
+      render(
+        <PlayerScreen projectName="theo-hayami" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('ゲームデータの読み込みに失敗しました')
+      })
+    })
+
+    it('UI 言語 (#1251): 読み込み中は文字を出さない（言語確定前に仮の言語を見せない）', async () => {
+      window.history.pushState({}, '', '?lang=en')
+      listProjectsMock.mockReturnValue(new Promise(() => {}))
+      listScriptsMock.mockReturnValue(new Promise(() => {}))
+      render(
+        <PlayerScreen projectName="theo-hayami" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      const status = screen.getByRole('status')
+      expect(status.textContent).toBe('')
+    })
+
+    it('UI 言語 (#1251): projectName が変わると言語の状態は ?lang= 由来にリセットされる（前のプロジェクトの言語を引きずらない）', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      window.history.pushState({}, '', '?lang=en')
+      listScriptsMock.mockResolvedValue([info('content/scripts/en/script.md', 'script.md', 'en')])
+      const { rerender } = render(
+        <PlayerScreen projectName="theo-hayami" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitFor(() => expect(screen.getByTestId('novel-player')).toBeInTheDocument())
+      expect(lastNovelPlayerProps().uiLang).toBe('en')
+
+      // 次のプロジェクトは ?lang= 無し・読み込み失敗。前の en を引きずらず ja のエラーになる
+      window.history.pushState({}, '', '/')
+      listProjectsMock.mockRejectedValue(new Error('down'))
+      rerender(<PlayerScreen projectName="other" apiBaseUrl="http://api.test" onBack={() => {}} />)
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('ゲームデータの読み込みに失敗しました')
       })
     })
 

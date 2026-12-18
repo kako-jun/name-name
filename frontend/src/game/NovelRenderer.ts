@@ -2575,8 +2575,8 @@ export class NovelRenderer {
    * `NovelPlayer` 経由で渡す。辞書に無い言語・null は日本語。タイトル画面など文言を show 時に引く部品は、
    * 表示前（初期化時）に呼ぶ。
    */
-  setUiLang(lang: string | null | undefined): void {
-    const t = createTranslator(lang)
+  setUiLang(lang: string | null | undefined, fallbackLang?: string | null): void {
+    const t = createTranslator(lang, fallbackLang)
     this.titleScreenOverlay.setTranslator(t)
     this.save.setTranslator(t)
     this.saveLoadOverlay.setTranslator(t)

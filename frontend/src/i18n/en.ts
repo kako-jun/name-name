@@ -21,7 +21,7 @@ export const en: Messages = {
   'settings.seconds': (sec) => `${sec}s`,
   'settings.bgmVolume': 'BGM volume',
   'settings.seVolume': 'SE volume',
-  'settings.voiceVolume': 'Voice volume (reserved)',
+  'settings.voiceVolume': 'Voice volume (coming soon)',
   'settings.reset': 'Reset to defaults',
   'settings.closeHint': 'Click outside or press ESC to close',
 
@@ -43,7 +43,6 @@ export const en: Messages = {
   'player.autoSaveDisabled': "Couldn't load your save data, so autosave is off for this session",
 
   // Player screen (loading, errors, header)
-  'screen.loading': 'Loading...',
   'screen.loadFailed': 'Failed to load the game data',
   'screen.backToList': 'Back to project list',
   'screen.headerClose': 'Close header',
@@ -70,6 +69,7 @@ export const en: Messages = {
   'saveLoad.close': 'Close',
 
   // Backlog, still image, ending
+  'backlog.title': 'BACKLOG',
   'backlog.closeHint': 'ESC / B / click to close',
   'image.scrollHint': '↑↓ Scroll for more',
   'ending.toBeContinued': 'to be continued...',

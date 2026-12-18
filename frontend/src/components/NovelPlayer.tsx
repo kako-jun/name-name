@@ -162,6 +162,8 @@ interface NovelPlayerProps {
   /** UI 文言の言語 (#1251)。`PlayerScreen` が実際に読み込んだエントリ脚本の言語（`<html lang>` と同じ値）を渡す。
    *  辞書に無い言語・未指定は日本語。 */
   uiLang?: string | null
+  /** `uiLang` の辞書に無い言語・未訳キーの代替（プロジェクトの fallbackLang） */
+  uiFallbackLang?: string | null
   /** キャラごとの立ち絵目標表示高さ比率 override (#364)。frontmatter `character_height_ratios:` から流す。
    *  キーはキャラクター表示名。マップに無いキャラは characterHeightRatio へフォールバックする。
    *  null/undefined/空オブジェクトで override なし（後方互換）。 */
@@ -313,6 +315,7 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
     characterYRatio,
     characterHeightRatio,
     uiLang,
+    uiFallbackLang,
     characterHeightRatios,
     characterScale,
     characterFadeMs,
@@ -350,7 +353,7 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
   const containerRef = useRef<HTMLDivElement>(null)
   const rendererRef = useRef<NovelRenderer | null>(null)
   // UI 文言 (#1251)。renderer 内部（pixi 側）は setUiLang で同じ言語を受け取る。
-  const t = useT(uiLang)
+  const t = useT(uiLang, uiFallbackLang)
   // タイトル画面 (#628 フェーズ2b): コールバックの最新版を保持する ref。呼び出し側
   // （PlayerScreen）は毎レンダーで新しいクロージャを持つ `titleScreen` オブジェクトを渡しうる
   // ため、この ref は effect の外（レンダー本体）で毎回代入するだけにし、下の show/hide effect の
@@ -747,7 +750,7 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
       // 初回描画から per-game の目標高さで立ち絵をスケールする（高解像度立ち絵の巨大化を吸収）。
       renderer.setCharacterHeightRatio(characterHeightRatio ?? null)
       // UI 文言の言語 (#1251)。タイトル画面（show 時に文言を引く）より前に設定する。
-      renderer.setUiLang(uiLang)
+      renderer.setUiLang(uiLang, uiFallbackLang)
       // キャラごとの立ち絵目標表示高さ比率 override (#364)。characterHeightRatio と同じく
       // setEvents/setScenes（＝最初の立ち絵 show）より前に設定し、初回描画から per-character の
       // 目標高さでスケールする（身長差のあるキャストで共通 ratio が身長差を潰すのを防ぐ）。
@@ -958,8 +961,8 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
 
   // uiLang が変化したときに renderer に反映 (#1251)
   useEffect(() => {
-    rendererRef.current?.setUiLang(uiLang)
-  }, [uiLang])
+    rendererRef.current?.setUiLang(uiLang, uiFallbackLang)
+  }, [uiLang, uiFallbackLang])
 
   // characterHeightRatio が変化したときに renderer に反映 (#360)
   useEffect(() => {
@@ -1485,6 +1488,7 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
         onChange={setSettings}
         seekbarColor={seekbarColor}
         lang={uiLang}
+        fallbackLang={uiFallbackLang}
       />
     </div>
   )

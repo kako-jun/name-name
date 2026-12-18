@@ -19,6 +19,8 @@ interface SettingsOverlayProps {
   seekbarColor?: string | null
   /** UI 文言の言語 (#1251)。未指定・辞書に無い言語は日本語。 */
   lang?: string | null
+  /** `lang` の辞書に無い言語・未訳キーの代替 */
+  fallbackLang?: string | null
 }
 
 interface SliderRowProps {
@@ -80,8 +82,9 @@ export function SettingsOverlay({
   onChange,
   seekbarColor,
   lang,
+  fallbackLang,
 }: SettingsOverlayProps) {
-  const t = useT(lang)
+  const t = useT(lang, fallbackLang)
   // ESC で閉じる
   useEffect(() => {
     if (!open) return
