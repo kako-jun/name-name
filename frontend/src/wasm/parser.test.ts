@@ -451,6 +451,41 @@ describe('parseMarkdown + normalizeDocument: seekbar_color が normalize を生�
   })
 })
 
+describe('parseMarkdown + normalizeDocument: fullscreen_toggle / fullscreen_toggle_color が normalize を生き残る (#1246)', () => {
+  function docWith(lines: string[]): string {
+    return [
+      '---',
+      'engine: name-name',
+      'chapter: 1',
+      'title: t',
+      'dialog_style: novel',
+      ...lines,
+      '---',
+      '',
+      '## s',
+      '',
+      '**A**:',
+      'x',
+      '',
+    ].join('\n')
+  }
+
+  it('G1: 2 キーは別々に流れる（直交）', async () => {
+    const hidden = await parseMarkdown(docWith(['fullscreen_toggle: false']))
+    expect(hidden.fullscreen_toggle).toBe(false)
+    expect(hidden.fullscreen_toggle_color).toBeNull()
+    const colored = await parseMarkdown(docWith(['fullscreen_toggle_color: "#112233"']))
+    expect(colored.fullscreen_toggle_color).toBe('#112233')
+    expect(colored.fullscreen_toggle).toBeNull()
+  })
+
+  it('G2: 省略時は両方 null（従来どおり表示・既定色）', async () => {
+    const doc = await parseMarkdown(docWith([]))
+    expect(doc.fullscreen_toggle).toBeNull()
+    expect(doc.fullscreen_toggle_color).toBeNull()
+  })
+})
+
 describe('parseMarkdown + normalizeDocument: split_layout が normalize を生き残る (#442)', () => {
   // このリポで繰り返し起きている事故パターン（#310/#378/#436/#440＝新しい frontmatter フィールドが
   // Rust parser か normalizeDocument のどちらかで黙って消える）の frontend 側生存確認。

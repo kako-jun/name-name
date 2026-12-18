@@ -2348,6 +2348,8 @@ mod tests {
             speaker_nudge: None,
             auto_play: None,
             seekbar_color: None,
+            fullscreen_toggle: None,
+            fullscreen_toggle_color: None,
             split_layout: None,
             fullscreen_image: None,
             sentence_per_page: None,

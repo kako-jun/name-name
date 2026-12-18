@@ -113,6 +113,14 @@ pub fn emit(doc: &Document) -> String {
             let sanitized = color.replace('"', "");
             out.push_str(&format!("seekbar_color: \"{sanitized}\"\n"));
         }
+        // Emit fullscreen_toggle / fullscreen_toggle_color only when present (#1246)。
+        if let Some(v) = doc.fullscreen_toggle {
+            out.push_str(&format!("fullscreen_toggle: {v}\n"));
+        }
+        if let Some(ref color) = doc.fullscreen_toggle_color {
+            let sanitized = color.replace('"', "");
+            out.push_str(&format!("fullscreen_toggle_color: \"{sanitized}\"\n"));
+        }
         // Emit split_layout only when present (#442)。skip_enabled / debug_enabled と同じ流儀。
         if let Some(v) = doc.split_layout {
             out.push_str(&format!("split_layout: {v}\n"));
@@ -2685,6 +2693,8 @@ mod tests {
             speaker_nudge: None,
             auto_play: None,
             seekbar_color: None,
+            fullscreen_toggle: None,
+            fullscreen_toggle_color: None,
             split_layout: None,
             sentence_per_page: None,
             pixel_art: None,
@@ -3226,6 +3236,8 @@ mod tests {
             speaker_nudge: None,
             auto_play: None,
             seekbar_color: None,
+            fullscreen_toggle: None,
+            fullscreen_toggle_color: None,
             split_layout: None,
             sentence_per_page: None,
             pixel_art: None,

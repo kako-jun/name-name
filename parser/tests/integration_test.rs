@@ -5320,6 +5320,8 @@ fn test_font_family_emit_strips_inner_quotes_to_protect_round_trip() {
         speaker_nudge: None,
         auto_play: None,
         seekbar_color: None,
+        fullscreen_toggle: None,
+        fullscreen_toggle_color: None,
         split_layout: None,
         sentence_per_page: None,
         pixel_art: None,
@@ -10529,6 +10531,8 @@ fn telop_test_doc_base() -> Document {
         speaker_nudge: None,
         auto_play: None,
         seekbar_color: None,
+        fullscreen_toggle: None,
+        fullscreen_toggle_color: None,
         split_layout: None,
         sentence_per_page: None,
         pixel_art: None,
@@ -13085,4 +13089,78 @@ fn test_dialog_font_size_window_height_name_style_roundtrip() {
     assert_eq!(re.dialog_window_height, doc.dialog_window_height);
     assert_eq!(re.dialog_name_style, doc.dialog_name_style);
     assert_eq!(re.dialog_style, doc.dialog_style);
+}
+
+// #1246: fullscreen_toggle（表示/非表示）と fullscreen_toggle_color（塗り色）は直交する別キー。
+fn fullscreen_toggle_doc(extra: &str) -> String {
+    format!(
+        "---\nengine: name-name\nchapter: 1\ntitle: \"テスト\"\n{extra}---\n\n## 1-1: シーン\n\nナレ。\n"
+    )
+}
+
+#[test]
+fn test_fullscreen_toggle_false_parses() {
+    let doc = parser::parse(&fullscreen_toggle_doc("fullscreen_toggle: false\n"));
+    assert_eq!(doc.fullscreen_toggle, Some(false));
+    assert_eq!(
+        doc.fullscreen_toggle_color, None,
+        "色は表示キーに引きずられない"
+    );
+}
+
+#[test]
+fn test_fullscreen_toggle_unspecified_and_invalid_are_none() {
+    assert_eq!(
+        parser::parse(&fullscreen_toggle_doc("")).fullscreen_toggle,
+        None
+    );
+    assert_eq!(
+        parser::parse(&fullscreen_toggle_doc("fullscreen_toggle: maybe\n")).fullscreen_toggle,
+        None
+    );
+    assert_eq!(
+        parser::parse(&fullscreen_toggle_doc("fullscreen_toggle:\n")).fullscreen_toggle,
+        None
+    );
+}
+
+#[test]
+fn test_fullscreen_toggle_color_parses_independently() {
+    let doc = parser::parse(&fullscreen_toggle_doc(
+        "fullscreen_toggle_color: \"#112233\"\nseekbar_color: \"#b8934f\"\n",
+    ));
+    assert_eq!(doc.fullscreen_toggle_color, Some("#112233".to_string()));
+    assert_eq!(
+        doc.fullscreen_toggle, None,
+        "色だけ指定しても表示状態は変わらない"
+    );
+    assert_eq!(doc.seekbar_color, Some("#b8934f".to_string()));
+    // 空は None
+    assert_eq!(
+        parser::parse(&fullscreen_toggle_doc("fullscreen_toggle_color: \"\"\n"))
+            .fullscreen_toggle_color,
+        None
+    );
+}
+
+#[test]
+fn test_fullscreen_toggle_round_trip_and_omit() {
+    let doc = parser::parse(&fullscreen_toggle_doc(
+        "fullscreen_toggle: false\nfullscreen_toggle_color: \"#112233\"\n",
+    ));
+    let emitted = emitter::emit(&doc);
+    assert!(emitted.contains("fullscreen_toggle: false"), "{emitted}");
+    assert!(
+        emitted.contains("fullscreen_toggle_color: \"#112233\""),
+        "{emitted}"
+    );
+    let doc2 = parser::parse(&emitted);
+    assert_eq!(doc2.fullscreen_toggle, Some(false));
+    assert_eq!(doc2.fullscreen_toggle_color, Some("#112233".to_string()));
+
+    let none = emitter::emit(&parser::parse(&fullscreen_toggle_doc("")));
+    assert!(
+        !none.contains("fullscreen_toggle"),
+        "None なら emit に出ない: {none}"
+    );
 }

@@ -40,6 +40,7 @@ import {
   PLAYER_BUTTON_RIGHT_MARGIN_PX,
   PLAYER_BUTTON_SLOT_GAP_PX,
   resolveActionButtonColor,
+  parseColorToNumber,
   resolveDevicePixelRatio,
   AUTO_BUTTON_FALLBACK_COLOR,
   SKIP_BUTTON_FALLBACK_COLOR,
@@ -188,6 +189,12 @@ interface NovelPlayerProps {
   /** SeekBar（シナリオスライダ）のフィル／つまみ色 (#440)。frontmatter `seekbar_color:` から流す。
    *  null/undefined/不正値で既定の水色 #a8dadc（後方互換）。トラック背景は据え置き。 */
   seekbarColor?: string | null
+  /** 内部の全画面トグルを表示するか (#1246)。frontmatter `fullscreen_toggle:` から流す。`false` のみ非表示、
+   *  null/undefined は表示（後方互換）。色（fullscreenToggleColor）・seekbarColor とは直交。 */
+  fullscreenToggle?: boolean | null
+  /** 全画面トグル三角の塗り色 (#1246)。frontmatter `fullscreen_toggle_color:` から流す。
+   *  null/undefined/不正値は既定の金 #b8934f（後方互換）。 */
+  fullscreenToggleColor?: string | null
   /** テロップ帯の予約 (#674)。frontmatter `telop_reserve:` から流す。`true` で novel の本文領域の
    *  下端をテロップ帯1段ぶん上げる。null/undefined/false は予約なし（テロップは本文の上に重なる）。 */
   telopReserve?: boolean | null
@@ -310,6 +317,8 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
     eventImageTransitionDefault,
     backgroundColor,
     seekbarColor,
+    fullscreenToggle,
+    fullscreenToggleColor,
     telopReserve,
     intermissionEvents,
     intermissionBackgroundFadeMs,
@@ -1252,6 +1261,18 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
   const skipButtonColor = resolveActionButtonColor(seekbarColor, SKIP_BUTTON_FALLBACK_COLOR)
   const debugButtonColor = resolveActionButtonColor(seekbarColor, DEBUG_BUTTON_FALLBACK_COLOR)
 
+  // 全画面トグル (#1246)。表示/非表示（fullscreenToggle）と色（fullscreenToggleColor）は直交する別設定で、
+  // どちらも seekbar_color 等の他の UI 色には影響しない。`false` のみ非表示（未指定は従来どおり表示）。
+  // 色は有効な値のときだけ CSS 変数で上書きし、未指定・不正値は CSS 側の既定（金 #b8934f / hover #e6c47e）のまま。
+  const showFullscreenToggle = fullscreenToggle !== false
+  const fsToggleStyle: CSSProperties | undefined =
+    fullscreenToggleColor && parseColorToNumber(fullscreenToggleColor, -1) !== -1
+      ? ({
+          '--nn-fs-toggle-color': resolveActionButtonColor(fullscreenToggleColor, 0),
+          '--nn-fs-toggle-hover-color': `color-mix(in srgb, ${resolveActionButtonColor(fullscreenToggleColor, 0)} 60%, white)`,
+        } as CSSProperties)
+      : undefined
+
   // 右下ボタン列のレイアウト (#310)。右端から ⚙→A→S→D の順に 44px 間隔で左へ並べる。
   // 条件付きで消える S / D があっても隙間が空かないよう、実際に出るボタンだけを右から
   // 詰めてスロット番号を採番し、`right = 12 + slot*44`(px) で位置を導出する（特例分岐を作らない）。
@@ -1314,19 +1335,22 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
           (INACTIVITY_MS=2800、SeekBar と同じ余韻。fsToggleActive で表現)は濃く(opacity 1)なる。
           色は theo-hayami と同じ --color-th-gold 系の値をこのボタン専用にそのまま使う（Player/
           Runtime は DESIGN.md のトークン適用対象外）。 */}
-      <button
-        type="button"
-        onClick={handleFullscreenToggle}
-        onPointerDown={nudgeFsToggleActive}
-        onFocus={nudgeFsToggleActive}
-        aria-label={isFullscreen ? 'フルスクリーンを解除する' : 'フルスクリーンで表示する'}
-        aria-pressed={isFullscreen}
-        title="フルスクリーン"
-        data-dir={isFullscreen ? 'collapse' : 'expand'}
-        className={`nn-fs-toggle${fsToggleActive ? ' nn-fs-toggle--active' : ''}`}
-      >
-        <span className="nn-fs-toggle__triangle" aria-hidden="true" />
-      </button>
+      {showFullscreenToggle && (
+        <button
+          type="button"
+          onClick={handleFullscreenToggle}
+          onPointerDown={nudgeFsToggleActive}
+          onFocus={nudgeFsToggleActive}
+          aria-label={isFullscreen ? 'フルスクリーンを解除する' : 'フルスクリーンで表示する'}
+          aria-pressed={isFullscreen}
+          title="フルスクリーン"
+          data-dir={isFullscreen ? 'collapse' : 'expand'}
+          className={`nn-fs-toggle${fsToggleActive ? ' nn-fs-toggle--active' : ''}`}
+          style={fsToggleStyle}
+        >
+          <span className="nn-fs-toggle__triangle" aria-hidden="true" />
+        </button>
+      )}
       {/* 操作ボタン列 (#310): クリッカー/ダイアログ送り/シークバーと干渉しない右下隅に集約。
           右端から ⚙→A→S→D の順に並べ、消えるボタンがあっても詰めて隙間を作らない。
           #350: スライダ操作中(seekActive)はこの行ごと opacity でフェード退避し、pointer-events も

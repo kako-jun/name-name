@@ -1011,6 +1011,8 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
             eventImageTransitionDefault={doc?.event_image_transition ?? null}
             backgroundColor={doc?.background_color ?? null}
             seekbarColor={doc?.seekbar_color ?? null}
+            fullscreenToggle={doc?.fullscreen_toggle ?? null}
+            fullscreenToggleColor={doc?.fullscreen_toggle_color ?? null}
             telopReserve={doc?.telop_reserve ?? null}
             intermissionEvents={intermissionScene?.events ?? null}
             intermissionBackgroundFadeMs={intermissionScene?.backgroundFadeMs ?? null}

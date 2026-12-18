@@ -2485,6 +2485,17 @@ pub struct Document {
     /// 空文字は None 扱い（＝既定色）。frontmatter `seekbar_color:` から流す。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seekbar_color: Option<String>,
+    /// name-name 内部の全画面トグル（右上の三角）を表示するか。frontmatter `fullscreen_toggle:` から流す。
+    /// `false` のみ非表示、未指定・`true`・不正値は None/表示（従来どおり）。埋め込み先サイトが外側に
+    /// 同種のトグルを持つとき二重表示になるのを避ける用途。`fullscreen_toggle_color` とは直交（色だけ指定しても
+    /// 表示状態は変わらず、表示/非表示だけで他の UI 色は変わらない）。Novel モードのみ適用。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fullscreen_toggle: Option<bool>,
+    /// 全画面トグル三角の塗り色（`#rrggbb`）。frontmatter `fullscreen_toggle_color:` から流す。
+    /// `seekbar_color` と同じく文字列を生透過し、色解決は runtime 側（未指定・不正値は既定の金 `#b8934f`）。
+    /// 空文字は None 扱い。`fullscreen_toggle`（表示/非表示）とは直交。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fullscreen_toggle_color: Option<String>,
     /// 画面比率に応じて画像/テキストを左右・上下に分割配置する split_layout モード (#442)。
     /// `true` = 横長ではキャラ画像を左半分・テキストウィンドウを右半分、縦長では画像を上半分・
     /// テキストを下半分に固定配置する（Gymnasia 向け）。既存の `dialog_style`（adv/novel、
