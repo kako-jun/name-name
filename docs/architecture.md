@@ -279,7 +279,7 @@ HTML リンクで行う設計）。`PlayerScreen` の `findConfinedSceneIds(targ
 `endStory()` の見た目は2段構え（#404）。**`assets/scripts/intermission.md` をプロジェクトが
 配置していれば**（`PlayerScreen` が `assets/raw` 経由で取得・parse し `NovelRenderer.
 setIntermissionScene(events, {backgroundFadeMs, characterFadeMs, eventImageFadeMs})` に渡す。取得は `title.png` と
-同じ経路で、脚本ロード完了後に言語確定済みの候補で1回だけ試みる）。取得先は脚本言語に追随する（#1258）: 脚本言語（主サブタグへ正規化）が
+同じ経路で、マウント時から候補を順に試みる。直近の実行の候補キーを記録し、言語 state の変化で effect が再実行されても候補キーが同じなら再 fetch しない（キー一致のみで判定し、進行中・完了済みは区別しない。#1260）。ここで言う「最大2回」は effect の実行（run）の回数であって fetch の回数ではない: 英語プロジェクトでは run がマウント時（言語未確定→共通版）と脚本言語確定時（言語別候補）の最大2回になるが、英語版ファイルが 404/reject の場合は第2 run で英語版＋共通版を順に fetch するため、共通版 fetch は通算2回（第1 run の1回＋第2 run の1回）になり得る。日本語プロジェクトでは共通版 fetch は1回だけ。取得開始を脚本ロード完了後まで遅らせてはいけない——#1258 レビュー S1 の loading ゲートはタブローが renderer に届かなくなる回帰（#1260、A/B 検証済み）を招いた）。取得先は脚本言語に追随する（#1258）: 脚本言語（主サブタグへ正規化）が
 `fallbackLang`（こちらも主サブタグへ正規化して比較する。未宣言時の既定は `'ja'`）と異なるときは `assets/scripts/intermission.{lang}.md` を先に試し、無ければ共通の
 `intermission.md` に落ちる。言語が fallback と同一・未確定のときは共通版のみを試す。`endStory()` は**既存の専用消去コード**（`fadeOutBackgroundEntries()` +
 `characterLayer.clearForSceneTransition()`）だけをそのまま使い、通常のシーン遷移機構

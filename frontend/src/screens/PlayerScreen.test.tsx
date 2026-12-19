@@ -3754,7 +3754,8 @@ describe('PlayerScreen', () => {
           { Narration: { text: ['つづく'] } },
         ])
       })
-      // 言語確定後に1回だけ（#1258 レビュー S1）: 共通版の fetch はちょうど1回で、
+      // マウント時開始＋完了済みキー dedupe（#1260）: 言語 state が段階的に確定して
+      // effect が再実行されても、候補（共通版のみ）が同じなら再 fetch せず通算1回で、
       // 言語別ファイルへの fetch は発生しない。
       await new Promise((resolve) => setTimeout(resolve, 0))
       expect(fetchedUrls.filter((u) => u.endsWith('/scripts/intermission.md')).length).toBe(1)
@@ -3803,7 +3804,8 @@ describe('PlayerScreen', () => {
           { Narration: { text: ['つづく'] } },
         ])
       })
-      // 言語 state の段階的確定で effect が再実行されても、候補が同一なら再 fetch しない。
+      // 言語 state の段階的確定で effect が再実行されても、完了済みキー dedupe（#1260）
+      // により候補が同一なら再 fetch しない。
       await new Promise((resolve) => setTimeout(resolve, 0))
       expect(fetchedUrls).toEqual([expect.stringMatching(/\/scripts\/intermission\.md$/)])
     })
@@ -3834,7 +3836,7 @@ describe('PlayerScreen', () => {
       window.history.pushState({}, '', '/')
     })
 
-    it('#1258-6: intermission.en.md の parse 失敗時は次候補へ進まず warn が1回呼ばれ、共通版は fetch しない（N2）', async () => {
+    it('#1258-6: intermission.en.md の parse 失敗時はその候補リスト内では次候補へ進まず warn が1回呼ばれる（N2、#1260 で改訂）', async () => {
       window.history.pushState({}, '', '?lang=en')
       setupLangProject('en')
       parseMarkdownMock.mockImplementation(async (md: string) => {
@@ -3865,9 +3867,175 @@ describe('PlayerScreen', () => {
         expect(intermissionWarns.length).toBe(1)
       })
       await new Promise((resolve) => setTimeout(resolve, 0))
-      expect(fetchedUrls.some((u) => u.endsWith('/scripts/intermission.md'))).toBe(false)
+      // #1260: 取得はマウント時（言語未確定）から始まるため、共通版はその時点で1回だけ
+      // fetch される。en 候補リストの実行では parse 失敗後に共通版へは進まないので、
+      // 共通版の fetch はマウント時の1回から増えず、en は1回だけ。
+      expect(fetchedUrls.filter((u) => u.endsWith('/scripts/intermission.en.md')).length).toBe(1)
+      expect(fetchedUrls.filter((u) => u.endsWith('/scripts/intermission.md')).length).toBe(1)
       expect(lastNovelPlayerProps().intermissionEvents).toBeNull()
       window.history.pushState({}, '', '/')
+    })
+
+    // --- #1260: loading ゲート撤去（マウント時開始）＋完了済みキー dedupe ---
+
+    it('#1260-1: uiFallbackLang が null→ja に変わっても候補リストが同じなら共通版を再 fetch しない（dedupe）', async () => {
+      // scriptsDirs の無いプロジェクト: contentLang は確定せず null のまま、
+      // uiFallbackLang だけが listProjects 解決で null→'ja' に変わる。
+      // intermissionCandidatePaths(null, null) と (null, 'ja') はどちらも共通版のみで同一。
+      listProjectsMock.mockResolvedValue([
+        { name: 'friday-1930', title: 'friday', repo: 'kako-jun/friday-1930', fallbackLang: 'ja' },
+      ])
+      getContentsMock.mockResolvedValue({ path: 'script.md', sha: 's1', content: ENTRY_MD })
+      parseMarkdownMock.mockImplementation(async (md: string) => {
+        if (md === INTERMISSION_MD) {
+          return {
+            engine: 'name-name',
+            chapters: [
+              {
+                number: 1,
+                title: 'im',
+                hidden: false,
+                default_bgm: null,
+                scenes: [
+                  {
+                    id: 'im',
+                    title: 'im',
+                    view: 'TopDown',
+                    events: [{ Narration: { text: ['つづく'] } }],
+                  },
+                ],
+              },
+            ],
+          }
+        }
+        return entryDoc()
+      })
+      const fetchedUrls: string[] = []
+      mockIntermissionFetch(async (url) => {
+        fetchedUrls.push(url)
+        return { ok: true, status: 200, text: async () => INTERMISSION_MD } as Response
+      })
+
+      render(
+        <PlayerScreen projectName="friday-1930" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitForNovelPlayer()
+      await waitFor(() => {
+        expect(lastNovelPlayerProps().intermissionEvents).toEqual([
+          { Narration: { text: ['つづく'] } },
+        ])
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(fetchedUrls).toEqual([expect.stringMatching(/\/scripts\/intermission\.md$/)])
+    })
+
+    it('#1260-2: 脚本ロード完了（loading=false）を待たず、マウント直後から intermission fetch が開始される', async () => {
+      // listProjects を未解決のままにして loading=true を固定する（#341 と同じ手法）。
+      // S1 の loading ゲートがあった間はこの状態では fetch が一切発生しなかった（#1260 の回帰）。
+      listProjectsMock.mockReturnValue(new Promise(() => {}))
+      getContentsMock.mockResolvedValue({ path: 'script.md', sha: 's1', content: ENTRY_MD })
+      parseMarkdownMock.mockResolvedValue(entryDoc())
+      const fetchedUrls: string[] = []
+      mockIntermissionFetch(async (url) => {
+        fetchedUrls.push(url)
+        return { ok: false, status: 404 } as Response
+      })
+
+      render(
+        <PlayerScreen projectName="friday-1930" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitFor(() => {
+        expect(fetchedUrls).toEqual([expect.stringMatching(/\/scripts\/intermission\.md$/)])
+      })
+    })
+
+    it('#1260-3: 進行中の共通版 fetch は同一キーになる言語 state 変化（uiFallbackLang null→ja）で revive され、新規 fetch なしに解決後のシーンが渡る（レビュー S1）', async () => {
+      // 即時解決モックでは「完了済み dedupe」と「進行中 revive」のどちらの分岐を通ったか
+      // タイミング依存で不定になるため、fetch を deferred で pending のまま保持し、
+      // 言語 state 変化が fetch 完了より先に来る順序を決定的に固定する。
+      const projects =
+        deferred<Array<{ name: string; title: string; repo: string; fallbackLang: string }>>()
+      listProjectsMock.mockReturnValue(projects.promise)
+      getContentsMock.mockResolvedValue({ path: 'script.md', sha: 's1', content: ENTRY_MD })
+      parseMarkdownMock.mockImplementation(async (md: string) => {
+        if (md === INTERMISSION_MD) {
+          return {
+            engine: 'name-name',
+            chapters: [
+              {
+                number: 1,
+                title: 'im',
+                hidden: false,
+                default_bgm: null,
+                scenes: [
+                  {
+                    id: 'im',
+                    title: 'im',
+                    view: 'TopDown',
+                    events: [{ Narration: { text: ['つづく'] } }],
+                  },
+                ],
+              },
+            ],
+          }
+        }
+        return entryDoc()
+      })
+      const pendingFetch = deferred<Response>()
+      const fetchedUrls: string[] = []
+      mockIntermissionFetch((url) => {
+        fetchedUrls.push(url)
+        return pendingFetch.promise // pending のまま保持する
+      })
+
+      render(
+        <PlayerScreen projectName="friday-1930" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+
+      // (1) マウントで共通版 fetch が開始され、pending のまま（listProjects も未解決で
+      // NovelPlayer はまだマウントされていない）。
+      await waitFor(() => {
+        expect(fetchedUrls).toEqual([expect.stringMatching(/\/scripts\/intermission\.md$/)])
+      })
+      expect(screen.queryByTestId('novel-player')).toBeNull()
+
+      // (2) fetch が pending の間に listProjects が解決し、uiFallbackLang が null→'ja' に
+      // 変わる。候補は (null, null) でも (null, 'ja') でも共通版のみで同一キーになるため、
+      // effect が再実行されても進行中実行が revive され、新規 fetch は始まらない（通算1回）。
+      await act(async () => {
+        projects.resolve([
+          {
+            name: 'friday-1930',
+            title: 'friday',
+            repo: 'kako-jun/friday-1930',
+            fallbackLang: 'ja',
+          },
+        ])
+      })
+      await waitForNovelPlayer()
+      // 言語 state 変化が実際に起きたこと（uiFallbackLang が NovelPlayer へ 'ja' で渡る）と、
+      // その時点で fetch がまだ通算1回・未解決（intermissionEvents は null）の両方を固定する。
+      expect(lastNovelPlayerProps().uiFallbackLang).toBe('ja')
+      expect(fetchedUrls).toHaveLength(1)
+      expect(lastNovelPlayerProps().intermissionEvents).toBeNull()
+
+      // (3) pending を解決すると、revive された実行がそのまま完了し、intermission シーンが
+      // NovelPlayer へ渡る（再 fetch は発生しない）。
+      await act(async () => {
+        pendingFetch.resolve({
+          ok: true,
+          status: 200,
+          text: async () => INTERMISSION_MD,
+        } as Response)
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      await waitFor(() => {
+        expect(lastNovelPlayerProps().intermissionEvents).toEqual([
+          { Narration: { text: ['つづく'] } },
+        ])
+      })
+      expect(fetchedUrls).toHaveLength(1)
     })
   })
 
