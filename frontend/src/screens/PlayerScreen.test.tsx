@@ -3948,6 +3948,95 @@ describe('PlayerScreen', () => {
         expect(fetchedUrls).toEqual([expect.stringMatching(/\/scripts\/intermission\.md$/)])
       })
     })
+
+    it('#1260-3: 進行中の共通版 fetch は同一キーになる言語 state 変化（uiFallbackLang null→ja）で revive され、新規 fetch なしに解決後のシーンが渡る（レビュー S1）', async () => {
+      // 即時解決モックでは「完了済み dedupe」と「進行中 revive」のどちらの分岐を通ったか
+      // タイミング依存で不定になるため、fetch を deferred で pending のまま保持し、
+      // 言語 state 変化が fetch 完了より先に来る順序を決定的に固定する。
+      const projects =
+        deferred<Array<{ name: string; title: string; repo: string; fallbackLang: string }>>()
+      listProjectsMock.mockReturnValue(projects.promise)
+      getContentsMock.mockResolvedValue({ path: 'script.md', sha: 's1', content: ENTRY_MD })
+      parseMarkdownMock.mockImplementation(async (md: string) => {
+        if (md === INTERMISSION_MD) {
+          return {
+            engine: 'name-name',
+            chapters: [
+              {
+                number: 1,
+                title: 'im',
+                hidden: false,
+                default_bgm: null,
+                scenes: [
+                  {
+                    id: 'im',
+                    title: 'im',
+                    view: 'TopDown',
+                    events: [{ Narration: { text: ['つづく'] } }],
+                  },
+                ],
+              },
+            ],
+          }
+        }
+        return entryDoc()
+      })
+      const pendingFetch = deferred<Response>()
+      const fetchedUrls: string[] = []
+      mockIntermissionFetch((url) => {
+        fetchedUrls.push(url)
+        return pendingFetch.promise // pending のまま保持する
+      })
+
+      render(
+        <PlayerScreen projectName="friday-1930" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+
+      // (1) マウントで共通版 fetch が開始され、pending のまま（listProjects も未解決で
+      // NovelPlayer はまだマウントされていない）。
+      await waitFor(() => {
+        expect(fetchedUrls).toEqual([expect.stringMatching(/\/scripts\/intermission\.md$/)])
+      })
+      expect(screen.queryByTestId('novel-player')).toBeNull()
+
+      // (2) fetch が pending の間に listProjects が解決し、uiFallbackLang が null→'ja' に
+      // 変わる。候補は (null, null) でも (null, 'ja') でも共通版のみで同一キーになるため、
+      // effect が再実行されても進行中実行が revive され、新規 fetch は始まらない（通算1回）。
+      await act(async () => {
+        projects.resolve([
+          {
+            name: 'friday-1930',
+            title: 'friday',
+            repo: 'kako-jun/friday-1930',
+            fallbackLang: 'ja',
+          },
+        ])
+      })
+      await waitForNovelPlayer()
+      // 言語 state 変化が実際に起きたこと（uiFallbackLang が NovelPlayer へ 'ja' で渡る）と、
+      // その時点で fetch がまだ通算1回・未解決（intermissionEvents は null）の両方を固定する。
+      expect(lastNovelPlayerProps().uiFallbackLang).toBe('ja')
+      expect(fetchedUrls).toHaveLength(1)
+      expect(lastNovelPlayerProps().intermissionEvents).toBeNull()
+
+      // (3) pending を解決すると、revive された実行がそのまま完了し、intermission シーンが
+      // NovelPlayer へ渡る（再 fetch は発生しない）。
+      await act(async () => {
+        pendingFetch.resolve({
+          ok: true,
+          status: 200,
+          text: async () => INTERMISSION_MD,
+        } as Response)
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      await waitFor(() => {
+        expect(lastNovelPlayerProps().intermissionEvents).toEqual([
+          { Narration: { text: ['つづく'] } },
+        ])
+      })
+      expect(fetchedUrls).toHaveLength(1)
+    })
   })
 
   // --- #1247: 言語ごとの脚本置き場所（?lang=） ---
