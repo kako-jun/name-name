@@ -3376,11 +3376,14 @@ describe('PlayerScreen', () => {
       getContentsMock.mockResolvedValue({ path: 'script.md', sha: 's1', content: ENTRY_MD })
     }
 
-    /** intermission.md の GET だけ差し替え、それ以外の raw fetch は既定どおり 404 にする。 */
+    /**
+     * intermission.md の GET だけ差し替え、それ以外の raw fetch は既定どおり 404 にする。
+     * #1258 以降は言語別ファイル `intermission.{lang}.md` も対象に含める。
+     */
     function mockIntermissionFetch(impl: (url: string) => Promise<Response> | Response): void {
       vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
         const url = String(input)
-        if (url.endsWith('/scripts/intermission.md')) {
+        if (/\/scripts\/intermission(\.[^/]+)?\.md$/.test(url)) {
           return impl(url)
         }
         return { ok: false, status: 404 } as Response
@@ -3606,6 +3609,148 @@ describe('PlayerScreen', () => {
         await Promise.resolve()
       })
       expect(lastNovelPlayerProps().intermissionEvents).toBeNull()
+    })
+
+    // --- #1258: intermission の取得先が脚本言語に追随する ---
+
+    const INTERMISSION_EN_MD = 'INTERMISSION_EN_MD'
+
+    /** 言語宣言のあるプロジェクト（#1247 の fixture と同形）。entry は指定言語の script.md 1件だけ。 */
+    function setupLangProject(lang: 'ja' | 'en') {
+      listProjectsMock.mockResolvedValue([
+        {
+          name: 'theo-hayami',
+          title: 'theo',
+          repo: 'kako-jun/theo-hayami',
+          scriptsDirs: { ja: 'content/scripts/ja', en: 'content/scripts/en' },
+          fallbackLang: 'ja',
+        },
+      ])
+      listScriptsMock.mockResolvedValue([
+        {
+          path: `content/scripts/${lang}/script.md`,
+          relPath: 'script.md',
+          lang,
+          sha: 'x',
+          size: 1,
+          title: null,
+          hidden: false,
+        },
+      ])
+      getContentsMock.mockResolvedValue({
+        path: `content/scripts/${lang}/script.md`,
+        sha: 'x',
+        content: ENTRY_MD,
+      })
+    }
+
+    /** intermission の md 文字列ごとに異なる本文のイベント列を返す parseMarkdown 実装。 */
+    function mockIntermissionParse() {
+      parseMarkdownMock.mockImplementation(async (md: string) => {
+        if (md === INTERMISSION_MD || md === INTERMISSION_EN_MD) {
+          return {
+            engine: 'name-name',
+            chapters: [
+              {
+                number: 1,
+                title: 'im',
+                hidden: false,
+                default_bgm: null,
+                scenes: [
+                  {
+                    id: 'im',
+                    title: 'im',
+                    view: 'TopDown',
+                    events: [
+                      {
+                        Narration: {
+                          text: [md === INTERMISSION_EN_MD ? 'to be continued' : 'つづく'],
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }
+        }
+        return entryDoc()
+      })
+    }
+
+    it('#1258-1: contentLang が en のとき intermission.en.md が優先され、その内容が NovelPlayer へ渡る', async () => {
+      window.history.pushState({}, '', '?lang=en')
+      setupLangProject('en')
+      mockIntermissionParse()
+      mockIntermissionFetch(async (url) => {
+        if (url.endsWith('/scripts/intermission.en.md')) {
+          return { ok: true, status: 200, text: async () => INTERMISSION_EN_MD } as Response
+        }
+        if (url.endsWith('/scripts/intermission.md')) {
+          return { ok: true, status: 200, text: async () => INTERMISSION_MD } as Response
+        }
+        return { ok: false, status: 404 } as Response
+      })
+
+      render(
+        <PlayerScreen projectName="theo-hayami" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitForNovelPlayer()
+      await waitFor(() => {
+        expect(lastNovelPlayerProps().intermissionEvents).toEqual([
+          { Narration: { text: ['to be continued'] } },
+        ])
+      })
+      window.history.pushState({}, '', '/')
+    })
+
+    it('#1258-2: intermission.en.md が 404 なら共通の intermission.md にフォールバックする', async () => {
+      window.history.pushState({}, '', '?lang=en')
+      setupLangProject('en')
+      mockIntermissionParse()
+      mockIntermissionFetch(async (url) => {
+        if (url.endsWith('/scripts/intermission.md')) {
+          return { ok: true, status: 200, text: async () => INTERMISSION_MD } as Response
+        }
+        return { ok: false, status: 404 } as Response
+      })
+
+      render(
+        <PlayerScreen projectName="theo-hayami" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitForNovelPlayer()
+      await waitFor(() => {
+        expect(lastNovelPlayerProps().intermissionEvents).toEqual([
+          { Narration: { text: ['つづく'] } },
+        ])
+      })
+      window.history.pushState({}, '', '/')
+    })
+
+    it('#1258-3: contentLang が ja のとき intermission.en.md への fetch は発生しない', async () => {
+      window.history.pushState({}, '', '/')
+      setupLangProject('ja')
+      mockIntermissionParse()
+      const fetchedUrls: string[] = []
+      mockIntermissionFetch(async (url) => {
+        fetchedUrls.push(url)
+        if (url.endsWith('/scripts/intermission.md')) {
+          return { ok: true, status: 200, text: async () => INTERMISSION_MD } as Response
+        }
+        return { ok: false, status: 404 } as Response
+      })
+
+      render(
+        <PlayerScreen projectName="theo-hayami" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitForNovelPlayer()
+      await waitFor(() => {
+        expect(lastNovelPlayerProps().intermissionEvents).toEqual([
+          { Narration: { text: ['つづく'] } },
+        ])
+      })
+      expect(fetchedUrls.some((u) => u.endsWith('/scripts/intermission.md'))).toBe(true)
+      expect(fetchedUrls.some((u) => u.includes('intermission.en.md'))).toBe(false)
     })
   })
 

@@ -61,3 +61,28 @@ export function scriptsDirFor(
 export function usesLatinTextRules(lang: string | null | undefined): boolean {
   return typeof lang === 'string' && lang !== '' && lang !== 'ja'
 }
+
+/** 言語コードを主サブタグへ正規化する（小文字化し `-`/`_` 以降を落とす）。空なら null */
+function primaryLangSubtag(lang: string | null | undefined): string | null {
+  if (typeof lang !== 'string') return null
+  const primary = lang.trim().toLowerCase().split(/[-_]/)[0]
+  return primary !== '' ? primary : null
+}
+
+/**
+ * intermission.md の取得候補（`assets/` 相対パス）を優先順に返す (#1258)。
+ *
+ * 脚本言語がプロジェクトの `fallbackLang` と異なるときは言語別ファイル
+ * `scripts/intermission.{lang}.md` を先に試し、無ければ共通の `scripts/intermission.md`
+ * に落ちる。言語が未確定（null/空）または fallback と同一のときは共通版のみ。
+ * `fallbackLang` が null/空のときの既定は `'ja'`（プロジェクト宣言の慣例）。
+ */
+export function intermissionCandidatePaths(
+  lang: string | null | undefined,
+  fallbackLang: string | null | undefined
+): string[] {
+  const primary = primaryLangSubtag(lang)
+  const fallback = primaryLangSubtag(fallbackLang) ?? 'ja'
+  if (primary === null || primary === fallback) return ['scripts/intermission.md']
+  return [`scripts/intermission.${primary}.md`, 'scripts/intermission.md']
+}

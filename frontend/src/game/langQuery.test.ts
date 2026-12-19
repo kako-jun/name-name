@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { parseLangQuery, resolveProjectLang, scriptsDirFor, usesLatinTextRules } from './langQuery'
+import {
+  intermissionCandidatePaths,
+  parseLangQuery,
+  resolveProjectLang,
+  scriptsDirFor,
+  usesLatinTextRules,
+} from './langQuery'
 
 const PROJECT = {
   scriptsDirs: { ja: 'content/scripts/ja', en: 'content/scripts/en/' },
@@ -33,6 +39,46 @@ describe('resolveProjectLang / scriptsDirFor (#1247)', () => {
     expect(scriptsDirFor(PROJECT, 'en')).toBe('content/scripts/en')
     expect(scriptsDirFor(PROJECT, 'zz')).toBeNull()
     expect(scriptsDirFor(PROJECT, null)).toBeNull()
+  })
+})
+
+describe('intermissionCandidatePaths (#1258)', () => {
+  it('fallback と異なる言語は言語別ファイルが先頭の2候補', () => {
+    expect(intermissionCandidatePaths('en', 'ja')).toEqual([
+      'scripts/intermission.en.md',
+      'scripts/intermission.md',
+    ])
+  })
+  it('fallback と同一の言語は共通版のみ', () => {
+    expect(intermissionCandidatePaths('ja', 'ja')).toEqual(['scripts/intermission.md'])
+  })
+  it('言語が null/空なら共通版のみ', () => {
+    expect(intermissionCandidatePaths(null, 'ja')).toEqual(['scripts/intermission.md'])
+    expect(intermissionCandidatePaths('', 'ja')).toEqual(['scripts/intermission.md'])
+    expect(intermissionCandidatePaths(undefined, undefined)).toEqual(['scripts/intermission.md'])
+  })
+  it('言語は主サブタグへ正規化される（en-US → en）', () => {
+    expect(intermissionCandidatePaths('en-US', 'ja')).toEqual([
+      'scripts/intermission.en.md',
+      'scripts/intermission.md',
+    ])
+    expect(intermissionCandidatePaths('EN_us', 'ja')).toEqual([
+      'scripts/intermission.en.md',
+      'scripts/intermission.md',
+    ])
+  })
+  it('fallback が en で言語が ja なら intermission.ja.md が先頭の2候補', () => {
+    expect(intermissionCandidatePaths('ja', 'en')).toEqual([
+      'scripts/intermission.ja.md',
+      'scripts/intermission.md',
+    ])
+  })
+  it('fallback が null/空なら既定の ja と比較する', () => {
+    expect(intermissionCandidatePaths('en', null)).toEqual([
+      'scripts/intermission.en.md',
+      'scripts/intermission.md',
+    ])
+    expect(intermissionCandidatePaths('ja', null)).toEqual(['scripts/intermission.md'])
   })
 })
 

@@ -13,7 +13,12 @@ import { ApiError, createApiClient, type ProjectInfo, type ScriptInfo } from '..
 import { clearReadProgress, hasAnyReadProgress } from '../game/readProgress'
 import { useT } from '../i18n/useT'
 import { createTranslator } from '../i18n'
-import { parseLangQuery, resolveProjectLang, scriptsDirFor } from '../game/langQuery'
+import {
+  intermissionCandidatePaths,
+  parseLangQuery,
+  resolveProjectLang,
+  scriptsDirFor,
+} from '../game/langQuery'
 import { parseSceneQuery } from '../game/sceneQuery'
 import { parseThemeQuery } from '../game/themeQuery'
 import { parseDebugQuery } from '../game/debugQuery'
@@ -718,14 +723,22 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
   // 受けて黙ってスキップする（PixiJS `endingOverlay` の "to be continued..." 表示 (#630) に
   // フォールバック。完全後方互換・オプトイン。新規追加の worker 側 mimeMap 'md' エントリで
   // text として取得できる）。
+  // 取得先は脚本言語に追随する (#1258): `intermissionCandidatePaths` の候補を順に試し、
+  // 最初に成功した候補だけを parse する。言語別ファイルが無いプロジェクトは共通版に落ち、
+  // 全候補が失敗すれば従来どおり黙ってスキップする。
   useEffect(() => {
     let cancelled = false
     setIntermissionScene(null)
     ;(async () => {
       try {
-        const res = await fetch(`${assetBaseUrl}/scripts/intermission.md`)
-        if (!res.ok) return // 404 等 = 未配置。エラー扱いにしない。
-        const markdown = await res.text()
+        let markdown: string | null = null
+        for (const candidate of intermissionCandidatePaths(contentLang, uiFallbackLang)) {
+          const res = await fetch(`${assetBaseUrl}/${candidate}`)
+          if (!res.ok) continue // 404 等 = その候補は未配置。次の候補へ。
+          markdown = await res.text()
+          break
+        }
+        if (markdown === null) return // 全候補未配置。エラー扱いにしない。
         const parsed = await parseMarkdown(markdown)
         if (cancelled) return
         const events = flattenDocumentEvents(parsed)
@@ -748,7 +761,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
     return () => {
       cancelled = true
     }
-  }, [assetBaseUrl])
+  }, [assetBaseUrl, contentLang, uiFallbackLang])
 
   const title = projectInfo?.title || projectName
 
