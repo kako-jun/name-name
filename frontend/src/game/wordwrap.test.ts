@@ -139,3 +139,67 @@ describe('wordwrap', () => {
     expect(result).toEqual(['AAA', '「BC'])
   })
 })
+
+describe('wrapTextWithMeasure wordBreak (#1255 ラテン文字系の単語境界折り返し)', () => {
+  const en =
+    'All the way up to the ceiling, that high up. Now forms, and light, all of it comes toward my eyes.'
+
+  it('単語の途中で割らず、直前の空白位置で折り返す', () => {
+    const result = wrapTextWithMeasure(en, 20, len, { wordBreak: true })
+    expect(result).toEqual([
+      'All the way up to ',
+      'the ceiling, that ',
+      'high up. Now forms, ',
+      'and light, all of it ',
+      'comes toward my ',
+      'eyes.',
+    ])
+    // どの行も単語の途中から始まらない（行頭は単語の先頭か文頭）
+    for (const line of result.slice(1)) {
+      expect(line.startsWith(' ')).toBe(false)
+    }
+    // 文字は落とさない（連結すると原文に戻る）
+    expect(result.join('')).toBe(en)
+  })
+
+  it('wordBreak 未指定（日本語規則）では従来どおり文字位置で割る（非回帰）', () => {
+    const result = wrapTextWithMeasure(en, 20, len)
+    expect(result[0]).toBe('All the way up to th')
+    expect(result[1]).toBe('e ceiling, that high')
+  })
+
+  it('空白そのものが溢れたら空白を行末に残して折り返す（次行は空白で始めない）', () => {
+    const result = wrapTextWithMeasure('aaa bbb', 3, len, { wordBreak: true })
+    expect(result).toEqual(['aaa ', 'bbb'])
+    expect(result.join('')).toBe('aaa bbb')
+  })
+
+  it('1 行に収まらない長い単語は最終手段として文字位置で割る', () => {
+    const result = wrapTextWithMeasure('abcdefghij', 4, len, { wordBreak: true })
+    expect(result).toEqual(['abcd', 'efgh', 'ij'])
+  })
+
+  it('単語を繰り越した先で再び溢れたら文字位置で割る', () => {
+    const result = wrapTextWithMeasure('a bcdefgh', 5, len, { wordBreak: true })
+    expect(result).toEqual(['a ', 'bcdef', 'gh'])
+    expect(result.join('')).toBe('a bcdefgh')
+  })
+
+  it('繰り越し断片が幅を超える場合は文字折り返しに倒す（幅超過行を作らない）', () => {
+    // 'W' だけ幅 4 の疑似プロポーショナル計測
+    const measure = (s: string) => [...s].reduce((acc, c) => acc + (c === 'W' ? 4 : 1), 0)
+    const result = wrapTextWithMeasure('a bW', 4, measure, { wordBreak: true })
+    expect(result).toEqual(['a b', 'W'])
+  })
+
+  it('空白の無い日本語文は wordBreak でも従来と同一（禁則含む）', () => {
+    const ja = 'あいうえお。かきくけこ'
+    expect(wrapTextWithMeasure(ja, 4, len, { wordBreak: true })).toEqual(
+      wrapTextWithMeasure(ja, 4, len)
+    )
+    const ja2 = 'AAAA」ってBBBB'
+    expect(wrapTextWithMeasure(ja2, 4, len, { wordBreak: true })).toEqual(
+      wrapTextWithMeasure(ja2, 4, len)
+    )
+  })
+})

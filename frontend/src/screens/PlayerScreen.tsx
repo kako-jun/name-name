@@ -29,6 +29,7 @@ import {
 import {
   basename,
   buildSceneIndex,
+  buildSceneLangIndex,
   flattenDocumentScenes,
   resolveMissingSceneAcrossDocs,
   withInheritedEventImageTransition,
@@ -169,6 +170,10 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
   // NovelPlayer が再マウントされる際、渡す props はこの state のスナップショットに
   // なるため、遅延ロード分を反映し忘れると新レンダラーが現在ルートを見失う。
   const [allScenes, setAllScenes] = useState<EventScene[]>([])
+  // シーン ID → そのシーンが属する脚本ファイルの言語 (#1255)。本文のテキスト規則
+  // （折り返し・文分割）はエントリ言語ではなくシーンの言語で決まるため、allScenes と
+  // 同じタイミングで再構築して NovelPlayer へ渡す。
+  const [sceneLangs, setSceneLangs] = useState<Record<string, string>>({})
   const [projectInfo, setProjectInfo] = useState<ProjectInfo | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -357,6 +362,18 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           // 並行してもここで setAllScenes する値は常に非減少（ref はロード済み doc を
           // 削除しないため、後から解決したものほど同等以上に完全）。
           setAllScenes(scenes)
+          setSceneLangs(
+            buildSceneLangIndex(
+              entryPathRef.current,
+              sortedPlayablePathsRef.current,
+              loadedDocsRef.current,
+              new Map(
+                [...scriptInfoByPathRef.current].map(
+                  (entry): [string, string | null | undefined] => [entry[0], entry[1].lang]
+                )
+              )
+            )
+          )
           setLoadDebugInfo((prev) => [
             ...prev.filter((line) => !line.startsWith('lazy loaded docs:')),
             `lazy loaded docs: ${loadedDocsRef.current.size}/${sortedPlayablePathsRef.current.length}`,
@@ -498,6 +515,9 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           loadedDocsRef.current.set(singlePath, entryDoc)
           setDoc(entryDoc)
           setAllScenes(entryScenes)
+          if (actualLang) {
+            setSceneLangs(Object.fromEntries(entryScenes.map((sc) => [sc.id, actualLang])))
+          }
           // #386: listScripts 不能時はクロスファイル解決ができないため、entry 自身の
           // シーンに含まれる場合だけ resolve する（無ければエントリ開始にフォールバック）。
           const resolvedStartSceneId =
@@ -604,6 +624,16 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
         warnDuplicateSceneIds(scenes)
         if (cancelled) return
         setAllScenes(scenes)
+        setSceneLangs(
+          buildSceneLangIndex(
+            entryPath,
+            sortedPaths,
+            loadedDocsRef.current,
+            new Map(
+              scripts.map((info): [string, string | null | undefined] => [info.path, info.lang])
+            )
+          )
+        )
         setLoadDebugInfo([
           `entry: ${entryPath}`,
           `scripts listed: ${scripts.length}`,
@@ -1015,6 +1045,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
             // ※ scenes= は使わない（setScenes は再生を scenes[0] だけに差し替えてしまう）。
             events={novelEvents}
             jumpSceneIndex={allScenes}
+            sceneLangs={sceneLangs}
             onResolveMissingScene={resolveMissingScene}
             // #386: `?scene=<sceneId>` ディープリンク。事前解決できた場合のみ渡し、
             // NovelPlayer マウント時に startFrom で該当シーンから開始する。

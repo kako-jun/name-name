@@ -3,6 +3,7 @@ import type { EventDocument, EventScene } from '../types'
 import {
   resolveMissingSceneAcrossDocs,
   buildSceneIndex,
+  buildSceneLangIndex,
   inferScriptPathsForSceneId,
   withInheritedEventImageTransition,
 } from './crossFileScenes'
@@ -11,6 +12,42 @@ const sc = (id: string): EventScene => ({ id, title: id, view: 'TopDown', events
 const doc = (...ids: string[]): EventDocument => ({
   engine: 'name-name',
   chapters: [{ number: 1, title: 'c', hidden: false, default_bgm: null, scenes: ids.map(sc) }],
+})
+
+describe('buildSceneLangIndex (#1255)', () => {
+  it('各 MD の言語をその MD の全シーンへ写す（エントリ ja / 章 en の混在）', () => {
+    const docs = new Map([
+      ['ja/script.md', doc('hub')],
+      ['en/main/act1-01.md', doc('act1-01')],
+      ['ja/main/act1-02.md', doc('act1-02')],
+    ])
+    const langs = new Map<string, string>([
+      ['ja/script.md', 'ja'],
+      ['en/main/act1-01.md', 'en'],
+      ['ja/main/act1-02.md', 'ja'],
+    ])
+    const index = buildSceneLangIndex(
+      'ja/script.md',
+      ['en/main/act1-01.md', 'ja/main/act1-02.md', 'ja/script.md'],
+      docs,
+      langs
+    )
+    expect(index).toEqual({ hub: 'ja', 'act1-01': 'en', 'act1-02': 'ja' })
+  })
+
+  it('言語が無い MD のシーンは載せない（フォールバックは呼び出し側）', () => {
+    const docs = new Map([['x.md', doc('X')]])
+    expect(buildSceneLangIndex('x.md', ['x.md'], docs, new Map())).toEqual({})
+  })
+
+  it('未ロードの MD は飛ばす', () => {
+    const docs = new Map([['a.md', doc('A')]])
+    const langs = new Map<string, string>([
+      ['a.md', 'en'],
+      ['b.md', 'en'],
+    ])
+    expect(buildSceneLangIndex('a.md', ['a.md', 'b.md'], docs, langs)).toEqual({ A: 'en' })
+  })
 })
 
 describe('buildSceneIndex', () => {

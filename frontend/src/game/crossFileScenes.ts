@@ -66,6 +66,37 @@ export function buildSceneIndex(
 }
 
 /**
+ * シーン ID → そのシーンが属する脚本ファイルの言語 (#1255)。
+ *
+ * `buildSceneIndex` と同じ走査順（エントリ先行・先勝ち）で、各 MD の言語
+ * （`langByPath`: API の ScriptInfo.lang）をその MD の全シーンへ写す。
+ * エントリ（ハブ）が日本語でも、英語の章ファイルのシーンは 'en' になる —
+ * 本文のテキスト規則（折り返し・文分割）はこの「シーンの言語」で決める。
+ * 言語が無い MD のシーンは載せない（呼び出し側でエントリ言語へフォールバック）。
+ */
+export function buildSceneLangIndex(
+  entryPath: string | null,
+  sortedPaths: string[],
+  docs: Map<string, EventDocument>,
+  langByPath: ReadonlyMap<string, string | null | undefined>
+): Record<string, string> {
+  const index: Record<string, string> = {}
+  const visit = (path: string) => {
+    const doc = docs.get(path)
+    const lang = langByPath.get(path)
+    if (!doc || !lang) return
+    for (const scene of flattenDocumentScenes(doc)) {
+      if (!(scene.id in index)) index[scene.id] = lang
+    }
+  }
+  if (entryPath) visit(entryPath)
+  for (const path of sortedPaths) {
+    if (path !== entryPath) visit(path)
+  }
+  return index
+}
+
+/**
  * #556: `routeNN/NN-slug.md` 命名規則（Gymnasia等）の候補パス suffix を返す。
  * sceneId が `r{route番号}-{slug}` 形式（例: `r09-01-eyes-in-the-dark`）のときだけ
  * `route{route番号}/{slug}.md`（例: `route09/01-eyes-in-the-dark.md`）を返す。

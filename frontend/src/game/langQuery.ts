@@ -49,3 +49,15 @@ export function scriptsDirFor(
   const dir = project?.scriptsDirs?.[lang]
   return dir ? dir.replace(/^\/+|\/+$/g, '') : null
 }
+
+/**
+ * その言語の本文にラテン文字系のテキスト規則を使うか (#1255)。
+ *
+ * ラテン規則 = 折り返しは単語境界（空白）優先（`wordwrap` の `wordBreak`）、文分割は
+ * ピリオド `.` も文末に数える（`splitIntoSentences` の `latin`）。`ja` と未指定
+ * （null/undefined）は日本語規則 = 従来動作。en など ja 以外の宣言言語はラテン規則。
+ * 判定は脚本言語に対してのみ行い、本文の内容では判定しない（混植でも脚本言語に従う）。
+ */
+export function usesLatinTextRules(lang: string | null | undefined): boolean {
+  return typeof lang === 'string' && lang !== '' && lang !== 'ja'
+}

@@ -3908,3 +3908,76 @@ describe('saveSlotToGameState / gameStateToSaveSlot: floor (#706 第2弾)', () =
     }
   })
 })
+
+describe('splitIntoSentences latin (#1255 ラテン文字系の文分割)', () => {
+  const P1 =
+    '……This place, is…… Oh. I can see. I…… I’m seeing. All the way up to the ceiling, that high up. ……All this time, I had only ever touched the world with my fingers, the soles of my feet, and the temperature of the air. Now forms, and light, all of it comes toward my eyes. ……Amazing. ……Almost a little frightening.'
+
+  it('ピリオドで文を割る（act1-01 英訳の第1段落が文単位になる）', () => {
+    expect(splitIntoSentences(P1, { latin: true })).toEqual([
+      '……This place, is…… Oh.',
+      ' I can see.',
+      ' I…… I’m seeing.',
+      ' All the way up to the ceiling, that high up.',
+      ' ……All this time, I had only ever touched the world with my fingers, the soles of my feet, and the temperature of the air.',
+      ' Now forms, and light, all of it comes toward my eyes.',
+      ' ……Amazing.',
+      ' ……Almost a little frightening.',
+    ])
+  })
+
+  it('latin 未指定（日本語規則）では同じ英文がピリオドで割れない（非回帰）', () => {
+    expect(splitIntoSentences(P1)).toEqual([P1])
+    expect(splitIntoSentences(P1, {})).toEqual([P1])
+    expect(splitIntoSentences(P1, { latin: false })).toEqual([P1])
+  })
+
+  it('数字の間のピリオド（小数点）では割らない', () => {
+    expect(splitIntoSentences('It is 3.5 times larger. Really.', { latin: true })).toEqual([
+      'It is 3.5 times larger.',
+      ' Really.',
+    ])
+  })
+
+  it('略語の内部・直後の小文字では割らない（e.g.）', () => {
+    expect(splitIntoSentences('Use a tool, e.g. the hammer. Then stop.', { latin: true })).toEqual([
+      'Use a tool, e.g. the hammer.',
+      ' Then stop.',
+    ])
+  })
+
+  it('連続ピリオド（省略符）は小文字が続いても 1 つの文末として割る', () => {
+    expect(splitIntoSentences('Wait... what was that? Nothing.', { latin: true })).toEqual([
+      'Wait...',
+      ' what was that?',
+      ' Nothing.',
+    ])
+  })
+
+  it('文末直後の閉じ引用符・閉じ括弧は同じ文に含める', () => {
+    expect(
+      splitIntoSentences('She said "Stop." Then she left (quietly). End.', { latin: true })
+    ).toEqual(['She said "Stop."', ' Then she left (quietly).', ' End.'])
+  })
+
+  it('感嘆符・疑問符は従来どおり割り、直後の ASCII 閉じ引用符も取り込む', () => {
+    expect(splitIntoSentences('Really?! "Yes!" he cried. Done.', { latin: true })).toEqual([
+      'Really?',
+      '!',
+      ' "Yes!"',
+      ' he cried.',
+      ' Done.',
+    ])
+  })
+
+  it('文末記号のない末尾断片も 1 文として返す', () => {
+    expect(splitIntoSentences('One. Two', { latin: true })).toEqual(['One.', ' Two'])
+  })
+
+  it('latin でも日本語の句点分割はそのまま効く', () => {
+    expect(splitIntoSentences('一文目。二文目。', { latin: true })).toEqual([
+      '一文目。',
+      '二文目。',
+    ])
+  })
+})
