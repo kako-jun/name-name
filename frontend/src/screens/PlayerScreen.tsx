@@ -13,7 +13,12 @@ import { ApiError, createApiClient, type ProjectInfo, type ScriptInfo } from '..
 import { clearReadProgress, hasAnyReadProgress } from '../game/readProgress'
 import { useT } from '../i18n/useT'
 import { createTranslator } from '../i18n'
-import { parseLangQuery, resolveProjectLang, scriptsDirFor } from '../game/langQuery'
+import {
+  intermissionCandidatePaths,
+  parseLangQuery,
+  resolveProjectLang,
+  scriptsDirFor,
+} from '../game/langQuery'
 import { parseSceneQuery } from '../game/sceneQuery'
 import { parseThemeQuery } from '../game/themeQuery'
 import { parseDebugQuery } from '../game/debugQuery'
@@ -714,18 +719,53 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
   const assetBaseUrl = `${apiBaseUrl}/api/projects/${projectName}/assets/raw`
 
   // intermission.md 専用シーン (#404) の取得・parse。title.png（TitleOverlay）と同じ assets/raw
-  // 経路・同じタイミング（assetBaseUrl 確定後）で試みる。配置していないプロジェクトは 404 を
-  // 受けて黙ってスキップする（PixiJS `endingOverlay` の "to be continued..." 表示 (#630) に
-  // フォールバック。完全後方互換・オプトイン。新規追加の worker 側 mimeMap 'md' エントリで
-  // text として取得できる）。
+  // 経路で試みる。配置していないプロジェクトは 404 を受けて黙ってスキップする（PixiJS
+  // `endingOverlay` の "to be continued..." 表示 (#630) にフォールバック。完全後方互換・
+  // オプトイン。新規追加の worker 側 mimeMap 'md' エントリで text として取得できる）。
+  // 取得先は脚本言語に追随する (#1258): `intermissionCandidatePaths` の候補を順に試し、
+  // 最初に成功した候補だけを parse する。言語別ファイルが無いプロジェクトは共通版に落ち、
+  // 全候補が失敗すれば従来どおり黙ってスキップする。
+  // 取得は言語確定後に1回だけ (#1258 レビュー S1): contentLang / uiFallbackLang は脚本ロード
+  // 中に段階的に確定するため、それらを直接の依存にするとマウント直後（両方 null）を含め
+  // 最大3回 fetch してしまう。ロード完了までは開始せず（言語 state はロード effect の
+  // setLoading(false) と同一バッチで確定済み）、依存は候補リストの同一性（候補文字列キーで
+  // memo 化）にするため、候補が変わらない言語 state の変化では再実行しない。言語別ファイル
+  // を持たないプロジェクトでは従来どおり共通版を1回だけ fetch する。
+  const intermissionCandidatesKey = intermissionCandidatePaths(contentLang, uiFallbackLang).join(
+    '\n'
+  )
+  const intermissionCandidates = useMemo(
+    () => intermissionCandidatesKey.split('\n'),
+    [intermissionCandidatesKey]
+  )
   useEffect(() => {
     let cancelled = false
     setIntermissionScene(null)
+    if (loading) {
+      // 言語未確定の間は fetch を開始しない（上の S1 コメント参照）。
+      return () => {
+        cancelled = true
+      }
+    }
     ;(async () => {
       try {
-        const res = await fetch(`${assetBaseUrl}/scripts/intermission.md`)
-        if (!res.ok) return // 404 等 = 未配置。エラー扱いにしない。
-        const markdown = await res.text()
+        let markdown: string | null = null
+        for (const candidate of intermissionCandidates) {
+          if (cancelled) return
+          let text: string | null = null
+          try {
+            const res = await fetch(`${assetBaseUrl}/${candidate}`)
+            if (res.ok) text = await res.text()
+          } catch {
+            // ネットワーク例外は「その候補は使えない」として次候補へ進む (#1258 レビュー N2)。
+            text = null
+          }
+          if (cancelled) return
+          if (text === null) continue // 404 等・例外 = その候補は未配置/取得不能。次の候補へ。
+          markdown = text
+          break
+        }
+        if (markdown === null) return // 全候補失敗。404 全滅と同じくエラー扱いにしない（無言スキップ）。
         const parsed = await parseMarkdown(markdown)
         if (cancelled) return
         const events = flattenDocumentEvents(parsed)
@@ -737,8 +777,9 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           eventImageFadeMs: parsed.event_image_fade_ms ?? null,
         })
       } catch (err) {
-        // ネットワークエラー・parse 失敗のいずれも致命ではない。PixiJS `endingOverlay` の表示に
-        // フォールバックするだけなので、warn に留めてゲーム自体は続行する。
+        // ここに来るのは parse 失敗のみ（取得失敗は候補ループ内で次候補/無言スキップに処理済み）。
+        // parse 失敗時に次候補へは進まない。致命ではないので、PixiJS `endingOverlay` の表示に
+        // フォールバックするだけとして warn に留め、ゲーム自体は続行する。
         console.warn(
           'PlayerScreen: intermission.md の取得/解析に失敗しました（"to be continued..." の PixiJS 表示にフォールバック）:',
           err
@@ -748,7 +789,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
     return () => {
       cancelled = true
     }
-  }, [assetBaseUrl])
+  }, [assetBaseUrl, intermissionCandidates, loading])
 
   const title = projectInfo?.title || projectName
 
