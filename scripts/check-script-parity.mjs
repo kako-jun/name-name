@@ -41,7 +41,16 @@ function eventSkeleton(event) {
   if (kind === 'RpgEvent') {
     return { kind, value: {
       name: value.name,
-      commands: value.commands.filter((command) => !['Dialog', 'Narration'].includes(command.type)),
+      commands: value.commands
+        .filter((command) => !['Dialog', 'Narration'].includes(command.type))
+        .map((command) => {
+          if (command.type !== 'Emotion') return command
+          // A nested Emotion command addresses a character by display name,
+          // exactly like the top-level Emotion event: drop the name and
+          // keep the effect parameters (kind, duration).
+          const { target, ...effect } = command
+          return { type: 'Emotion', ...effect }
+        }),
     } }
   }
   if (['Telop', 'Label', 'TitleShow', 'DialogBorderless'].includes(kind)) {

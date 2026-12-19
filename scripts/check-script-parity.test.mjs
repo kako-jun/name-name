@@ -72,10 +72,12 @@ test('ExpressionChange character display names may be translated while expressio
 })
 
 test('Animate targets are display names while motion parameters must match', () => {
-  const jaAnim = `${prefix}## start: Start\n[アニメ: target=セオ, x=+500, duration=3000]\n`
-  const enAnim = `${prefix}## start: Start\n[アニメ: target=Theo, x=+500, duration=3000]\n`
+  const jaAnim = `${prefix}## start: Start\n[アニメ: target=セオ, x=+500, rotation=360, scale=1.5, duration=3000]\n`
+  const enAnim = `${prefix}## start: Start\n[アニメ: target=Theo, x=+500, rotation=360, scale=1.5, duration=3000]\n`
   assert.deepEqual(scriptSkeleton(jaAnim), scriptSkeleton(enAnim))
   assert.notDeepEqual(scriptSkeleton(jaAnim), scriptSkeleton(enAnim.replace('x=+500', 'x=+200')))
+  assert.notDeepEqual(scriptSkeleton(jaAnim), scriptSkeleton(enAnim.replace('rotation=360', 'rotation=180')))
+  assert.notDeepEqual(scriptSkeleton(jaAnim), scriptSkeleton(enAnim.replace('scale=1.5', 'scale=2')))
   assert.notDeepEqual(scriptSkeleton(jaAnim), scriptSkeleton(enAnim.replace('duration=3000', 'duration=2000')))
 })
 
@@ -146,6 +148,14 @@ test('RpgEvent prose may be translated and resegmented while command structure s
   assert.deepEqual(scriptSkeleton(jaEvent), scriptSkeleton(enEvent))
   assert.notDeepEqual(scriptSkeleton(jaEvent), scriptSkeleton(enEvent.replace('[待機: 500]', '[待機: 700]')))
   assert.notDeepEqual(scriptSkeleton(jaEvent), scriptSkeleton(enEvent.replace('[待機: 500]', '[フィールド終了]')))
+})
+
+test('nested Emotion commands inside RpgEvent treat targets as display names', () => {
+  const jaNested = `${prefix}## map: Map\n[イベント greeting]\n[感情: セオ, ？, 持続=1200]\n[待機: 500]\n[/イベント]\n`
+  const enNested = `${prefix}## map: Map\n[イベント greeting]\n[感情: Theo, ？, 持続=1200]\n[待機: 500]\n[/イベント]\n`
+  assert.deepEqual(scriptSkeleton(jaNested), scriptSkeleton(enNested))
+  assert.notDeepEqual(scriptSkeleton(jaNested), scriptSkeleton(enNested.replace('？', '！')))
+  assert.notDeepEqual(scriptSkeleton(jaNested), scriptSkeleton(enNested.replace('持続=1200', '持続=600')))
 })
 
 test('top-level control order matters even when the controls are otherwise identical', () => {

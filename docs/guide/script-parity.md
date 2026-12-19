@@ -4,7 +4,7 @@
 
 比較するのは章番号・順序・既定 BGM、シーン ID・順序・表示モード、制御イベントの種類・引数・順序、選択肢の個数・順序・ジャンプ先・条件。日本語ファイルは対応する英語ファイルが無くても解析し、空またはシーンを持たない文書を拒否する。シーン題名、選択肢ラベル、会話と地の文の文数・分割は訳文に合わせて変えてよい。`[イベント]` 内の会話・地の文も同じ扱いにし、待機・場面移動など制御コマンドの順序と引数は比較する。本文に付く明示的な声・表示指定は比較する。
 
-キャラの表示名は話者名と同じ性質のラベルとして扱い、構造比較の対象から外す。対象は会話の話者名に加え、`[登場:]`（Enter）・`[退場:]`（Exit）・表情変更（ExpressionChange）の `character` と、`[アニメ:]`（Animate）・`[スポットライト:]`（Spotlight）・`[感情:]`（Emotion）の `target` である。表示名以外の舞台指定は従来どおり比較する: 登場の expression / position / fit / enter_direction / depth、退場の fade_ms / exit_direction、表情変更の expression、アニメの移動量・所要時間・イージング、スポットライトの color / radius、感情の kind / duration_ms が異なれば不一致になる。
+キャラの表示名は話者名と同じ性質のラベルとして扱い、構造比較の対象から外す。対象は会話の話者名に加え、`[登場:]`（Enter）・`[退場:]`（Exit）・表情変更（ExpressionChange）の `character` と、`[アニメ:]`（Animate）・`[スポットライト:]`（Spotlight）・`[感情:]`（Emotion）の `target` である。表示名以外の舞台指定は従来どおり比較する: 登場の expression / position / fit / enter_direction / depth、退場の fade_ms / exit_direction、表情変更の expression、アニメの移動量・回転・拡縮・所要時間・イージング、スポットライトの color / radius、感情の kind / duration_ms が異なれば不一致になる。`[イベント]`（RpgEvent）内にネストした `[感情:]` コマンドの対象名も同じ扱いで外す。
 
 ## 作品側の運用: キャラ名を訳すとき
 
