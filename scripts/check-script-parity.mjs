@@ -15,6 +15,13 @@ function eventSkeleton(event) {
     const active = Object.fromEntries(Object.entries(directives).filter(([, v]) => v != null && v !== false))
     return Object.keys(active).length ? { kind: `${kind}Directive`, value: active } : null
   }
+  if (kind === 'Enter' || kind === 'Exit' || kind === 'ExpressionChange') {
+    // Character display names are the same kind of label as Dialog speaker
+    // names: they can be translated. The staging attributes (expression,
+    // position, fit, directions, depth, fade) still have to match.
+    const { character, ...staging } = value
+    return { kind, value: staging }
+  }
   if (kind === 'Choice') {
     return { kind, value: {
       columns: value.columns ?? 1,

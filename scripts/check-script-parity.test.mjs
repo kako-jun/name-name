@@ -42,6 +42,29 @@ test('a missing translation file is allowed for fallback', () => {
   }
 })
 
+test('Enter character display names may be translated while staging must match', () => {
+  const jaEnter = `${prefix}## start: Start\n[登場: セオ (theo/notice, 左)]\n`
+  const enEnter = `${prefix}## start: Start\n[登場: Theo (theo/notice, 左)]\n`
+  assert.deepEqual(scriptSkeleton(jaEnter), scriptSkeleton(enEnter))
+  assert.notDeepEqual(scriptSkeleton(jaEnter), scriptSkeleton(enEnter.replace('theo/notice', 'theo/smile')))
+  assert.notDeepEqual(scriptSkeleton(jaEnter), scriptSkeleton(enEnter.replace('左', '右')))
+})
+
+test('Exit character display names may be translated while fade and direction must match', () => {
+  const jaExit = `${prefix}## start: Start\n[退場: セオ, フェード=500, 下手へ]\n`
+  const enExit = `${prefix}## start: Start\n[退場: Theo, フェード=500, 下手へ]\n`
+  assert.deepEqual(scriptSkeleton(jaExit), scriptSkeleton(enExit))
+  assert.notDeepEqual(scriptSkeleton(jaExit), scriptSkeleton(enExit.replace('フェード=500', 'フェード=700')))
+  assert.notDeepEqual(scriptSkeleton(jaExit), scriptSkeleton(enExit.replace('下手へ', '上手へ')))
+})
+
+test('ExpressionChange character display names may be translated while expression must match', () => {
+  const jaExpr = `${prefix}## start: Start\n**セオ** → angry:\n`
+  const enExpr = `${prefix}## start: Start\n**Theo** → angry:\n`
+  assert.deepEqual(scriptSkeleton(jaExpr), scriptSkeleton(enExpr))
+  assert.notDeepEqual(scriptSkeleton(jaExpr), scriptSkeleton(enExpr.replace('angry', 'sad')))
+})
+
 test('chapter default BGM is a control setting', () => {
   assert.notDeepEqual(scriptSkeleton(ja), scriptSkeleton(en.replace('chapter: 1', 'chapter: 1\ndefault_bgm: other.ogg')))
 })
