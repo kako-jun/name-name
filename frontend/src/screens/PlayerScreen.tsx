@@ -725,33 +725,52 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
   // 取得先は脚本言語に追随する (#1258): `intermissionCandidatePaths` の候補を順に試し、
   // 最初に成功した候補だけを parse する。言語別ファイルが無いプロジェクトは共通版に落ち、
   // 全候補が失敗すれば従来どおり黙ってスキップする。
-  // 取得は言語確定後に1回だけ (#1258 レビュー S1): contentLang / uiFallbackLang は脚本ロード
-  // 中に段階的に確定するため、それらを直接の依存にするとマウント直後（両方 null）を含め
-  // 最大3回 fetch してしまう。ロード完了までは開始せず（言語 state はロード effect の
-  // setLoading(false) と同一バッチで確定済み）、依存は候補リストの同一性（候補文字列キーで
-  // memo 化）にするため、候補が変わらない言語 state の変化では再実行しない。言語別ファイル
-  // を持たないプロジェクトでは従来どおり共通版を1回だけ fetch する。
-  const intermissionCandidatesKey = intermissionCandidatePaths(contentLang, uiFallbackLang).join(
-    '\n'
-  )
-  const intermissionCandidates = useMemo(
-    () => intermissionCandidatesKey.split('\n'),
-    [intermissionCandidatesKey]
-  )
+  // 取得はマウント時から開始し、重複は候補キーで抑える (#1260): contentLang /
+  // uiFallbackLang は脚本ロード中に段階的に確定するため、言語 state の変化で effect が
+  // 再実行されても、候補リストが同じなら再 fetch しないよう、取得が最後まで到達した
+  // （成功・全候補失敗・parse 失敗のいずれか）候補キーを ref に記録して dedupe する
+  // （進行中の同一キー実行の扱いは intermissionRunRef 側のコメント参照）。
+  // 日本語プロジェクトでは共通版 fetch は1回だけ、英語プロジェクトではマウント時
+  // （言語未確定→共通版）と contentLang 確定時（英語版候補）の最大2回になる。
+  // **取得開始を脚本ロード完了後まで遅らせてはいけない**: #1258 レビュー S1 で入れた
+  // loading ゲート（ロード完了まで開始しない）は、タブローが NovelPlayer 初期化時に
+  // renderer へ届かなくなる回帰を招いたことが #1260 の A/B 検証で確認された
+  // （ゲート有りでは fetch は発生するのにタブローが再生されず、フォールバックの
+  // 中央 "to be continued..." 表示になる）。開始タイミングを遅らせる最適化は再導入禁止。
+  // 実行状態（候補キー・キャンセル・完了）を ref で共有する。完了判定は下記のとおり
+  // 「cancelled チェックを通過した地点」でのみ立てる（キャンセルされた実行は完了にしない）。
+  // 進行中の同一キー実行も dedupe 対象に含める: 言語 state の変化による effect 再実行は
+  // 先行 cleanup で進行中実行へ cancelled を立てるが、cleanup と再実行は同一コミット内で
+  // 同期的に続くため、再実行側が同じキーなら cancelled を取り消して（revive）そのまま
+  // 続行させる。完了済みキーだけの dedupe では、言語確定が fetch 完了より先に来た場合に
+  // 進行中実行が打ち切られて再 fetch され「共通版は1回だけ」が守れないための措置。
+  // 同一キーの再実行では setIntermissionScene(null) もしない（完了済みシーンを消して
+  // 取り直しもしない、にならないようにする）。キーが変わった場合だけ null リセットし、
+  // 先行実行は revive されず cancelled のまま打ち切られる（#404-6 の stale 防止）。
+  const intermissionRunRef = useRef<{
+    key: string
+    cancelled: boolean
+    completed: boolean
+  } | null>(null)
   useEffect(() => {
-    let cancelled = false
-    setIntermissionScene(null)
-    if (loading) {
-      // 言語未確定の間は fetch を開始しない（上の S1 コメント参照）。
+    const candidates = intermissionCandidatePaths(contentLang, uiFallbackLang)
+    const candidatesKey = `${assetBaseUrl}|${candidates.join('\n')}`
+    const existing = intermissionRunRef.current
+    if (existing && existing.key === candidatesKey) {
+      // 完了済み or 進行中（cleanup で cancelled が立った直後でも revive して続行）。
+      existing.cancelled = false
       return () => {
-        cancelled = true
+        existing.cancelled = true
       }
     }
+    setIntermissionScene(null)
+    const run = { key: candidatesKey, cancelled: false, completed: false }
+    intermissionRunRef.current = run
     ;(async () => {
       try {
         let markdown: string | null = null
-        for (const candidate of intermissionCandidates) {
-          if (cancelled) return
+        for (const candidate of candidates) {
+          if (run.cancelled) return
           let text: string | null = null
           try {
             const res = await fetch(`${assetBaseUrl}/${candidate}`)
@@ -760,23 +779,34 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
             // ネットワーク例外は「その候補は使えない」として次候補へ進む (#1258 レビュー N2)。
             text = null
           }
-          if (cancelled) return
+          if (run.cancelled) return
           if (text === null) continue // 404 等・例外 = その候補は未配置/取得不能。次の候補へ。
           markdown = text
           break
         }
-        if (markdown === null) return // 全候補失敗。404 全滅と同じくエラー扱いにしない（無言スキップ）。
+        if (markdown === null) {
+          // 全候補失敗。404 全滅と同じくエラー扱いにしない（無言スキップ）。
+          if (run.cancelled) return
+          run.completed = true
+          return
+        }
         const parsed = await parseMarkdown(markdown)
-        if (cancelled) return
+        if (run.cancelled) return
         const events = flattenDocumentEvents(parsed)
-        if (events.length === 0) return
+        if (events.length === 0) {
+          run.completed = true
+          return
+        }
         setIntermissionScene({
           events,
           backgroundFadeMs: parsed.background_fade_ms ?? null,
           characterFadeMs: parsed.character_fade_ms ?? null,
           eventImageFadeMs: parsed.event_image_fade_ms ?? null,
         })
+        run.completed = true
       } catch (err) {
+        if (run.cancelled) return
+        run.completed = true
         // ここに来るのは parse 失敗のみ（取得失敗は候補ループ内で次候補/無言スキップに処理済み）。
         // parse 失敗時に次候補へは進まない。致命ではないので、PixiJS `endingOverlay` の表示に
         // フォールバックするだけとして warn に留め、ゲーム自体は続行する。
@@ -787,9 +817,9 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
       }
     })()
     return () => {
-      cancelled = true
+      run.cancelled = true
     }
-  }, [assetBaseUrl, intermissionCandidates, loading])
+  }, [assetBaseUrl, contentLang, uiFallbackLang])
 
   const title = projectInfo?.title || projectName
 
