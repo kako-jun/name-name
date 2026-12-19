@@ -1811,6 +1811,9 @@ export function resolveSceneTitle(
 const SENTENCE_TERMINATORS = '。！？!?'
 // 文末記号の直後に同じ文へ取り込む閉じ括弧・閉じ引用符・読点
 const SENTENCE_TRAILERS = '」』】〕〗〙）］｝〉》”’｠、，'
+// ラテン文字系（#1255）で追加でトレーラとして取り込む ASCII の閉じ引用符・閉じ括弧。
+// 文末記号の直後でのみ吸収するので、単語中のアポストロフィ（don't 等）には触れない。
+const SENTENCE_TRAILERS_LATIN_EXTRA = `")]'`
 // 先頭ダッシュ (#374) を導く「括りの終わり」の閉じ括弧・閉じ引用符。SENTENCE_TRAILERS から
 // 読点 `、，` を除いた集合（読点は句の途中なので `--` は文中扱いのまま）。SENTENCE_TRAILERS に
 // 閉じ括弧を足せば自動追従する。
@@ -1839,6 +1842,10 @@ function isMidlineRule(ch: string): boolean {
  * 文末記号を持たない末尾の断片も 1 文として返す。改行（`\n`）は文の途中の改行として温存し、
  * 文境界とはしない（wordwrap が別途処理する）。
  *
+ * `options.latin`（#1255、脚本言語が ja 以外のときだけ渡す）ではピリオド `.` も文末に加わる
+ * （ガードの詳細は `SplitSentencesOptions` と `isLatinPeriodEnd` を参照）。日本語規則
+ * （既定）では `.` で割らない従来動作を一切変えない。
+ *
  * `──` の帰属は直前の「括りの終わり」の有無で決まる (#374)。括りの終わり＝文末記号（`。！？!?`）
  * または閉じ括弧/閉じ引用符（`」』）…`。読点 `、` は含めない＝句の途中）:
  *  - **括りの終わりの直後の `──`（`。──` / `」──` 等）**＝「次のかたまりを導く先頭ダッシュ」。括りの
@@ -1863,18 +1870,34 @@ function isMidlineRule(ch: string): boolean {
  *   常に untrimmed の `current` にする。
  *
  * @param text 本文（イベントの text 行を連結したもの。ルビ記法は stripRubyMarkup 済みを渡す想定）
+ * @param options `latin: true` のときラテン文字系の文末規則（#1255、脚本言語が ja 以外のとき
+ *   だけ呼び出し側が渡す）: ピリオド `.` を文末に加える（下記ガード付き）。既定は日本語規則で
+ *   従来どおり（`.` では割らない）。
  * @returns 文の配列（空要素は含まない）
  */
-export function splitIntoSentences(text: string): string[] {
+export interface SplitSentencesOptions {
+  /**
+   * ラテン文字系の文分割 (#1255)。`.` を文末記号に加え、ASCII の閉じ引用符・閉じ括弧も
+   * トレーラとして取り込む。`.` のガード: 数字の間（`3.5`）は割らない／直後が空白か末尾で
+   * ない場合は割らない（`e.g.` の内部の点）／空白の次の実文字が小文字なら単独の `.` では
+   * 割らない（`e.g. the` のような略語直後）。`...` のような連続ピリオドは 1 つの文末として
+   * 小文字ガードなしで割る（省略符の後は小文字で続くことがあるため）。
+   */
+  latin?: boolean
+}
+
+export function splitIntoSentences(text: string, options?: SplitSentencesOptions): string[] {
   // 外周だけ 1 回 trim する。文中・文境界の空白/改行は以降一切トリムしない (#362)。
   const outerTrimmed = text.trim()
   const sentences: string[] = []
   const chars = Array.from(outerTrimmed)
   const n = chars.length
   let current = ''
+  const latin = options?.latin === true
 
   const isTerminator = (ch: string) => SENTENCE_TERMINATORS.includes(ch)
-  const isTrailer = (ch: string) => SENTENCE_TRAILERS.includes(ch)
+  const isTrailer = (ch: string) =>
+    SENTENCE_TRAILERS.includes(ch) || (latin && SENTENCE_TRAILERS_LATIN_EXTRA.includes(ch))
 
   // 判定には trim() した値を使うが、push する値は untrimmed の current にする (#362)。
   // 文と文の境界にある空白・改行を落とさないため。
@@ -1906,7 +1929,8 @@ export function splitIntoSentences(text: string): string[] {
   // 吸収する向き（`。──`）は #374 で廃止し、先頭ダッシュ分岐で処理する。
   const absorbRuleTrail = (i: number): number => {
     i = absorbTrailers(i)
-    if (i + 1 < n && isTerminator(chars[i + 1])) {
+    // ラテン規則では `──.` のピリオドも文末として取り込む (#1255)。
+    if (i + 1 < n && (isTerminator(chars[i + 1]) || (latin && chars[i + 1] === '.'))) {
       i++
       current += chars[i]
       i = absorbTrailers(i)
@@ -1921,7 +1945,38 @@ export function splitIntoSentences(text: string): string[] {
     let p = runStart - 1
     while (p >= 0 && /\s/.test(chars[p])) p--
     if (p < 0) return false
-    return isTerminator(chars[p]) || CLOSING_BRACKETS.includes(chars[p])
+    // ラテン規則ではピリオドと ASCII 閉じ括弧・閉じ引用符も「括りの終わり」に数える (#1255)。
+    return (
+      isTerminator(chars[p]) ||
+      CLOSING_BRACKETS.includes(chars[p]) ||
+      (latin && (chars[p] === '.' || SENTENCE_TRAILERS_LATIN_EXTRA.includes(chars[p])))
+    )
+  }
+
+  // ラテン規則のピリオド文末判定 (#1255)。index i の `.`（連続する `.` の run を含む）が
+  // 文末かどうかを、run の直後（トレーラ吸収後）の文脈だけで決める純粋述語。
+  //  - 数字の間（`3.5`）は割らない
+  //  - run の直後（トレーラを除く）が空白でも末尾でもなければ割らない（`e.g.` の内部の点）
+  //  - 空白の次の実文字が小文字なら、単独の `.` では割らない（略語の直後 `e.g. the`）。
+  //    2 連以上の run（省略符 `...`）は小文字でも割る。
+  const isLatinPeriodEnd = (i: number): boolean => {
+    // run の終端（最後の `.` の index）
+    let runEnd = i
+    while (runEnd + 1 < n && chars[runEnd + 1] === '.') runEnd++
+    const runLength = runEnd - i + 1
+    // トレーラを飛ばした先の index
+    let j = runEnd
+    while (j + 1 < n && isTrailer(chars[j + 1])) j++
+    const next = j + 1 < n ? chars[j + 1] : null
+    // 数字の間は小数点（run 直後が数字）
+    if (i > 0 && /\d/.test(chars[i - 1]) && next !== null && /\d/.test(next)) return false
+    // 直後が空白でも末尾でもない（単語内部の点）
+    if (next !== null && !/\s/.test(next)) return false
+    // 空白の次の実文字
+    let k = j + 1
+    while (k < n && /\s/.test(chars[k])) k++
+    if (k < n && runLength === 1 && /[a-z]/.test(chars[k])) return false
+    return true
   }
 
   for (let i = 0; i < n; i++) {
@@ -1953,6 +2008,17 @@ export function splitIntoSentences(text: string): string[] {
       // 文末記号: 直後のトレーラを吸収して停止する。直後の `──` は吸収しない (#374)。
       // 文末記号どうし（`？！`）は間に `──` を挟まない限り別停止のまま（#283 回帰固定）。
       current += ch
+      i = absorbTrailers(i)
+      flush()
+    } else if (latin && ch === '.' && isLatinPeriodEnd(i)) {
+      // ラテン文末ピリオド (#1255): `.` の run と直後のトレーラを取り込んで停止する。
+      // run の途中の `.` は次のイテレーションで再判定されるが、run 先頭で確定すれば
+      // ここで run ごと進める（各 `.` が個別に文末判定されることはない）。
+      current += ch
+      while (i + 1 < n && chars[i + 1] === '.') {
+        i++
+        current += chars[i]
+      }
       i = absorbTrailers(i)
       flush()
     } else {

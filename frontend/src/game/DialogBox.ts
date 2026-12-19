@@ -1174,7 +1174,7 @@ export class DialogBox extends Container {
       this.ffCursorElapsed = 0
       lines = this.ffPages[0]
     } else {
-      lines = wordwrap(plainText, maxTextWidth, font)
+      lines = wordwrap(plainText, maxTextWidth, font, this.wrapOptions())
     }
     this.typewriter = startTypewriter(lines.join('\n'))
     this.setVisibleDialogText('')
@@ -1246,7 +1246,7 @@ export class DialogBox extends Container {
     const maxTextWidth = this.maxTextWidth()
     const runs = parseRubyText(cumulativeText)
     const plainText = stripRubyMarkup(cumulativeText)
-    const lines = wordwrap(plainText, maxTextWidth, font)
+    const lines = wordwrap(plainText, maxTextWidth, font, this.wrapOptions())
     const fullText = lines.join('\n')
     // 既出 plain 文字数を plainText 長にクランプし、wordwrap の \n を跨いだ wrapped 上の
     // インデックス（fromCount）へ変換する。plain 長さ ≠ wrapped 長さ なので純関数で吸収する。
@@ -1331,7 +1331,7 @@ export class DialogBox extends Container {
   private ffLayout(plainText: string): string[][] {
     const font = `${this.fontSize}px ${this.fontFamily}`
     const width = Math.max(1, this.maxTextWidth() - ffCursorReserve(this.fontSize))
-    const lines = wrapParagraphs(plainText, (p) => wordwrap(p, width, font))
+    const lines = wrapParagraphs(plainText, (p) => wordwrap(p, width, font, this.wrapOptions()))
     // 名前を窓内に出しているときは、その 1 行ぶん本文の行数が減る
     const usable = this.boxH - (this.ffNameLine ? this.lineHeight() : 0)
     return paginateLines(lines, ffLinesPerPage(usable, this.padding, this.lineHeight()))
@@ -1483,6 +1483,30 @@ export class DialogBox extends Container {
     return this.bodyTextColor
   }
 
+  /**
+   * ラテン文字系の単語境界折り返しを使うか (#1255)。
+   *
+   * 脚本言語が ja 以外のときだけ NovelRenderer（`setUiLang` 経由）が true にする。
+   * 本文の全 wordwrap 呼び出しに `wordBreak` として渡す。既定 false = 日本語規則
+   * （従来どおり）で、日本語脚本の折り返しは一切変わらない。表示中のテキストへの
+   * 追従は呼び出し側の再描画に任せる（`setFontFamily` 等と同じく、次回表示から効く）。
+   */
+  private wordBreakEnabled = false
+
+  setWordBreakEnabled(enabled: boolean): void {
+    this.wordBreakEnabled = enabled
+  }
+
+  /** 現在の単語境界折り返し設定 (#1255)。テスト・配線検証用。 */
+  getWordBreakEnabled(): boolean {
+    return this.wordBreakEnabled
+  }
+
+  /** この DialogBox の折り返し規則オプション（全 wordwrap 呼び出し共通、#1255）。 */
+  private wrapOptions(): { wordBreak: boolean } {
+    return { wordBreak: this.wordBreakEnabled }
+  }
+
   setBorderless(borderless: boolean): void {
     if (this.borderless === borderless) return
     this.borderless = borderless
@@ -1545,7 +1569,7 @@ export class DialogBox extends Container {
    */
   measureLineCount(plainText: string): number {
     const font = `${this.fontSize}px ${this.fontFamily}`
-    return wordwrap(plainText, this.maxTextWidth(), font).length
+    return wordwrap(plainText, this.maxTextWidth(), font, this.wrapOptions()).length
   }
 
   /**
@@ -1605,7 +1629,7 @@ export class DialogBox extends Container {
       const maxTextWidth = this.maxTextWidth()
       const runs = parseRubyText(this.currentText)
       const plainText = stripRubyMarkup(this.currentText)
-      const lines = wordwrap(plainText, maxTextWidth, font)
+      const lines = wordwrap(plainText, maxTextWidth, font, this.wrapOptions())
       const fullText = lines.join('\n')
       const visiblePlainLength = this.visibleDialogText(this.typewriter).replace(/\n/g, '').length
       this.typewriter = startTypewriterFrom(
@@ -1706,7 +1730,7 @@ export class DialogBox extends Container {
       const maxTextWidth = this.maxTextWidth()
       const runs = parseRubyText(this.currentText)
       const plainText = stripRubyMarkup(this.currentText)
-      const lines = wordwrap(plainText, maxTextWidth, font)
+      const lines = wordwrap(plainText, maxTextWidth, font, this.wrapOptions())
       const fullText = lines.join('\n')
       this.typewriter = startTypewriter(fullText)
       this.rubyPlacements = computeRubyPlacements(runs, lines)

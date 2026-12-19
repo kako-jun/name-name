@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseLangQuery, resolveProjectLang, scriptsDirFor } from './langQuery'
+import { parseLangQuery, resolveProjectLang, scriptsDirFor, usesLatinTextRules } from './langQuery'
 
 const PROJECT = {
   scriptsDirs: { ja: 'content/scripts/ja', en: 'content/scripts/en/' },
@@ -33,5 +33,16 @@ describe('resolveProjectLang / scriptsDirFor (#1247)', () => {
     expect(scriptsDirFor(PROJECT, 'en')).toBe('content/scripts/en')
     expect(scriptsDirFor(PROJECT, 'zz')).toBeNull()
     expect(scriptsDirFor(PROJECT, null)).toBeNull()
+  })
+})
+
+describe('usesLatinTextRules (#1255)', () => {
+  it('ja 以外の宣言言語はラテン規則、ja と未指定は日本語規則', () => {
+    expect(usesLatinTextRules('en')).toBe(true)
+    expect(usesLatinTextRules('fr')).toBe(true)
+    expect(usesLatinTextRules('ja')).toBe(false)
+    expect(usesLatinTextRules(null)).toBe(false)
+    expect(usesLatinTextRules(undefined)).toBe(false)
+    expect(usesLatinTextRules('')).toBe(false)
   })
 })

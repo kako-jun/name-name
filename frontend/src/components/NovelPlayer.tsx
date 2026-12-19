@@ -113,6 +113,9 @@ interface NovelPlayerProps {
    * `scenes` が指定されている場合は従来どおり `scenes` 優先（後方互換）。
    */
   jumpSceneIndex?: EventScene[]
+  /** シーン ID → そのシーンが属する脚本ファイルの言語 (#1255)。本文のテキスト規則
+   * （折り返し・文分割）をシーンの言語で決めるための索引。PlayerScreen が渡す。 */
+  sceneLangs?: Record<string, string> | null
   /** 未ロード sceneId を必要時に追加解決する hook (#314)。 */
   onResolveMissingScene?: (sceneId: string) => Promise<EventScene[] | null>
   /**
@@ -302,6 +305,7 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
     events,
     scenes,
     jumpSceneIndex,
+    sceneLangs,
     onResolveMissingScene,
     initialSceneId,
     confinedSceneIds,
@@ -751,6 +755,8 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
       renderer.setCharacterHeightRatio(characterHeightRatio ?? null)
       // UI 文言の言語 (#1251)。タイトル画面（show 時に文言を引く）より前に設定する。
       renderer.setUiLang(uiLang, uiFallbackLang)
+      // シーンごとの脚本言語の索引 (#1255)。本文テキスト規則のシーン優先キー。
+      renderer.setSceneLangs(sceneLangs)
       // キャラごとの立ち絵目標表示高さ比率 override (#364)。characterHeightRatio と同じく
       // setEvents/setScenes（＝最初の立ち絵 show）より前に設定し、初回描画から per-character の
       // 目標高さでスケールする（身長差のあるキャストで共通 ratio が身長差を潰すのを防ぐ）。
@@ -963,6 +969,11 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
   useEffect(() => {
     rendererRef.current?.setUiLang(uiLang, uiFallbackLang)
   }, [uiLang, uiFallbackLang])
+
+  // sceneLangs が変化したときに renderer に反映 (#1255、遅延ロードで索引が育つ)
+  useEffect(() => {
+    rendererRef.current?.setSceneLangs(sceneLangs)
+  }, [sceneLangs])
 
   // characterHeightRatio が変化したときに renderer に反映 (#360)
   useEffect(() => {

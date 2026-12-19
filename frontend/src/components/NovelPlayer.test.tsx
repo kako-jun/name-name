@@ -102,6 +102,7 @@ const {
     setPixelArt = vi.fn()
     setCharacterYRatio = vi.fn()
     setUiLang = vi.fn()
+    setSceneLangs = vi.fn()
     setCharacterHeightRatio = vi.fn()
     setCharacterHeightRatios = vi.fn()
     setCharacterScale = vi.fn()

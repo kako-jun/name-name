@@ -56,6 +56,7 @@ import { dispatchDirective, type DirectiveContext } from './directives'
 import { SaveController } from './SaveController'
 import { SaveLoadOverlay } from './SaveLoadOverlay'
 import { createTranslator } from '../i18n'
+import { usesLatinTextRules } from './langQuery'
 import { BacklogOverlay } from './BacklogOverlay'
 import { EndingOverlay } from './EndingOverlay'
 import { ToastOverlay } from './ToastOverlay'
@@ -414,6 +415,54 @@ export class NovelRenderer {
    *   - adv: markdown 行単位の `text[]` を捨て、`getAdvSentencePages` が `splitIntoSentences` で
    *     割った 1 文＝1 ページに切り替える。 */
   private sentencePerPage: boolean = false
+
+  /** 脚本の言語 (#1255)。`setUiLang` で受けた「実際に読み込んだエントリ脚本の言語」を保持し、
+   *  本文のテキスト規則（ラテン文字系なら単語境界折り返し + ピリオド文末）の
+   *  フォールバックを決める。null（未設定）は日本語規則 = 従来動作。 */
+  private contentLang: string | null = null
+
+  /** シーン ID → そのシーンが属する脚本ファイルの言語 (#1255)。`setSceneLangs` で受ける。
+   *  エントリ（ハブ）が日本語でも英語の章だけ英語で読む作品があるため、テキスト規則は
+   *  エントリ言語ではなく「いま再生位置にあるシーンの言語」を優先する。索引に無い
+   *  シーンは `contentLang`（エントリ言語）へフォールバックする。 */
+  private sceneLangs: ReadonlyMap<string, string> = new Map()
+
+  /** DialogBox へ適用済みのテキスト規則（true = ラテン規則）。render() 冒頭の同期と
+   *  `setUiLang` / `setSceneLangs` の事前同期が、変化したときだけ追従するために持つ。 */
+  private appliedTextRulesLatin = false
+
+  /**
+   * いま再生位置にあるシーンの言語でテキスト規則がラテン系か (#1255)。
+   * シーンの言語（`sceneLangs`）を優先し、無ければエントリ言語（`contentLang`）。
+   */
+  private textRulesLatin(): boolean {
+    const sceneId = this.getPlayheadSceneId()
+    const lang = (sceneId ? this.sceneLangs.get(sceneId) : undefined) ?? this.contentLang
+    return usesLatinTextRules(lang)
+  }
+
+  /**
+   * シーン ID → 脚本ファイルの言語の索引を受け取る (#1255)。
+   *
+   * 遅延ロードで索引が育つたびに PlayerScreen から呼ばれる。再生位置のシーンの
+   * 規則が変わったら、表示中イベントを新しい規則で組み直す（render() 冒頭の同期が
+   * 本筋で、ここは索引到着直後に 1 フレーム早く追従するための事前同期）。
+   */
+  setSceneLangs(langs: Record<string, string> | null | undefined): void {
+    const before = this.textRulesLatin()
+    this.sceneLangs = new Map(Object.entries(langs ?? {}))
+    if (this.textRulesLatin() === before) return
+    this.cursor.invalidatePages()
+    this.clampTextIndexToPageCount()
+    if (this.initialized && this.cursor.eventIndex < this.cursor.resolvedEvents.length) {
+      this.render()
+    }
+  }
+
+  /** フォントロード完了後の再レイアウトを済ませた family (#1255)。render() が毎回
+   *  ensureFontLoaded を購読するため、ロード完了のたびに再描画が連鎖しないよう、
+   *  family が変わったときの初回完了でだけ改頁キャッシュ破棄 + 再描画を行う。 */
+  private fontLoadRelayoutFamily: string | null = null
 
   /** 背景クロスフェード・退場（終劇）フェード時間（ms）(#407)。frontmatter `background_fade_ms:` の値。
    *  `character_fade_ms`（立ち絵）と対称の per-game 数値設定。背景の表示（イン）・切り替え
@@ -2577,6 +2626,24 @@ export class NovelRenderer {
    */
   setUiLang(lang: string | null | undefined, fallbackLang?: string | null): void {
     const t = createTranslator(lang, fallbackLang)
+    // 本文のテキスト規則 (#1255): エントリ脚本の言語が ja 以外ならラテン規則
+    // （単語境界折り返し・ピリオド文末）。これはフォールバックで、シーンごとの言語が
+    // 索引（setSceneLangs）にあればそちらが優先される（textRulesLatin）。折り返しは
+    // DialogBox のフラグへ寄せ、render() 冒頭でも再生位置に合わせて同期する。
+    // 規則が実際に切り替わったら改頁単位が変わるため、setSentencePerPage と同じく
+    // 派生キャッシュを破棄して表示中イベントを組み直す（初期化前はキャッシュ破棄のみ）。
+    const latinBefore = usesLatinTextRules(this.contentLang)
+    this.contentLang = lang ?? null
+    const latinNow = usesLatinTextRules(this.contentLang)
+    this.dialogBox.setWordBreakEnabled(latinNow)
+    this.appliedTextRulesLatin = latinNow
+    if (latinBefore !== latinNow) {
+      this.cursor.invalidatePages()
+      this.clampTextIndexToPageCount()
+      if (this.initialized && this.cursor.eventIndex < this.cursor.resolvedEvents.length) {
+        this.render()
+      }
+    }
     this.titleScreenOverlay.setTranslator(t)
     this.save.setTranslator(t)
     this.saveLoadOverlay.setTranslator(t)
@@ -4707,7 +4774,7 @@ export class NovelRenderer {
     // するが、ノベルでは元の手動改行ではなく wordwrap に委ねるため空白に正規化する）。
     const joined = textEvt.text.join('\n').replace(/\n+/g, ' ')
     const plain = stripRubyMarkup(joined)
-    const sentences = splitIntoSentences(plain)
+    const sentences = splitIntoSentences(plain, { latin: this.textRulesLatin() })
     let pages: NovelPage[]
     if (sentences.length === 0) {
       pages = [{ text: '', sentences: [], lineCount: 0 }]
@@ -4765,7 +4832,7 @@ export class NovelRenderer {
       if (group.length === 0) return
       const joined = group.join('\n').replace(/\n+/g, ' ')
       const plain = stripRubyMarkup(joined)
-      const sentences = splitIntoSentences(plain)
+      const sentences = splitIntoSentences(plain, { latin: this.textRulesLatin() })
       pages.push(...mapSentencesToRubyPreservedText(joined, sentences))
       group = []
     }
@@ -4797,6 +4864,15 @@ export class NovelRenderer {
    */
   private render(): void {
     if (!this.initialized) return
+    // 本文テキスト規則の同期 (#1255): 再生位置のシーンの言語が切り替わっていたら、
+    // この描画パスの折り返し・改頁が新しい規則で計算されるよう、先にフラグと
+    // 改頁キャッシュを揃える（textIndex のクランプは下流の既存ガードに任せる）。
+    const latin = this.textRulesLatin()
+    if (latin !== this.appliedTextRulesLatin) {
+      this.appliedTextRulesLatin = latin
+      this.dialogBox.setWordBreakEnabled(latin)
+      this.cursor.invalidatePages()
+    }
     if (this.cursor.eventIndex >= this.cursor.resolvedEvents.length) {
       // 空イベント列・終端へ切り替わった後に、直前の本文吹き出しだけが残るのを防ぐ。
       this.dialogBox.clearText()
@@ -4948,6 +5024,21 @@ export class NovelRenderer {
         // 文字列比較なので A → A → A の連続は弾かれない（同 family 適用は no-op で害なし）。
         if (this.currentResolvedFontFamily !== resolvedFontFamily) return
         this.dialogBox.setFontFamily(resolvedFontFamily)
+        // 初回表示の計測ずれ是正 (#1255): この family のロード完了が初めてなら、表示中の
+        // イベントを正しい文字幅で組み直す。初回表示はロード完了前に Canvas measureText で
+        // 折り返し・改頁・カーソル位置を計算するため、フォント (ラテン文字サブセット含む)
+        // が届く前の fallback 計測が最初のイベントにだけ残り、改行位置とカーソルがずれていた。
+        // ffWindow にはロード後の再レイアウト (ffRelayout) があるが novel/adv には無かった。
+        // 改頁キャッシュを破棄して再描画する (setSentencePerPage と同じパターン)。
+        // family ごとに 1 回だけに制限するのは、render() が毎回この Promise を購読するため
+        // (再描画 → 再購読 → 再描画の連鎖防止)。2 回目以降の完了は計測が既に正しい。
+        if (this.fontLoadRelayoutFamily === resolvedFontFamily) return
+        this.fontLoadRelayoutFamily = resolvedFontFamily
+        this.cursor.invalidatePages()
+        this.clampTextIndexToPageCount()
+        if (this.initialized && this.cursor.eventIndex < this.cursor.resolvedEvents.length) {
+          this.render()
+        }
       })
       .catch((err) => {
         console.warn('[name-name] フォントロードに失敗', resolvedFontFamily, err)
