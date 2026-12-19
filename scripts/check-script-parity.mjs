@@ -22,6 +22,13 @@ function eventSkeleton(event) {
     const { character, ...staging } = value
     return { kind, value: staging }
   }
+  if (kind === 'Animate' || kind === 'Spotlight' || kind === 'Emotion') {
+    // These events also address a character by display name, in `target`:
+    // the name can be translated, while the effect parameters (motion,
+    // duration, easing, color, radius, emotion kind) still have to match.
+    const { target, ...effect } = value
+    return { kind, value: effect }
+  }
   if (kind === 'Choice') {
     return { kind, value: {
       columns: value.columns ?? 1,

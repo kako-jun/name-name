@@ -48,6 +48,12 @@ test('Enter character display names may be translated while staging must match',
   assert.deepEqual(scriptSkeleton(jaEnter), scriptSkeleton(enEnter))
   assert.notDeepEqual(scriptSkeleton(jaEnter), scriptSkeleton(enEnter.replace('theo/notice', 'theo/smile')))
   assert.notDeepEqual(scriptSkeleton(jaEnter), scriptSkeleton(enEnter.replace('左', '右')))
+  const jaFull = `${prefix}## start: Start\n[登場: セオ (theo/notice, 左, フィット, depth: 2), 上手から]\n`
+  const enFull = `${prefix}## start: Start\n[登場: Theo (theo/notice, 左, フィット, depth: 2), 上手から]\n`
+  assert.deepEqual(scriptSkeleton(jaFull), scriptSkeleton(enFull))
+  assert.notDeepEqual(scriptSkeleton(jaFull), scriptSkeleton(enFull.replace(', フィット', '')))
+  assert.notDeepEqual(scriptSkeleton(jaFull), scriptSkeleton(enFull.replace('depth: 2', 'depth: 3')))
+  assert.notDeepEqual(scriptSkeleton(jaFull), scriptSkeleton(enFull.replace('上手から', '下手から')))
 })
 
 test('Exit character display names may be translated while fade and direction must match', () => {
@@ -63,6 +69,30 @@ test('ExpressionChange character display names may be translated while expressio
   const enExpr = `${prefix}## start: Start\n**Theo** → angry:\n`
   assert.deepEqual(scriptSkeleton(jaExpr), scriptSkeleton(enExpr))
   assert.notDeepEqual(scriptSkeleton(jaExpr), scriptSkeleton(enExpr.replace('angry', 'sad')))
+})
+
+test('Animate targets are display names while motion parameters must match', () => {
+  const jaAnim = `${prefix}## start: Start\n[アニメ: target=セオ, x=+500, duration=3000]\n`
+  const enAnim = `${prefix}## start: Start\n[アニメ: target=Theo, x=+500, duration=3000]\n`
+  assert.deepEqual(scriptSkeleton(jaAnim), scriptSkeleton(enAnim))
+  assert.notDeepEqual(scriptSkeleton(jaAnim), scriptSkeleton(enAnim.replace('x=+500', 'x=+200')))
+  assert.notDeepEqual(scriptSkeleton(jaAnim), scriptSkeleton(enAnim.replace('duration=3000', 'duration=2000')))
+})
+
+test('Spotlight targets are display names while color and radius must match', () => {
+  const jaSpot = `${prefix}## start: Start\n[スポットライト: 対象=セオ, color=#ffffff, radius=0.2]\n`
+  const enSpot = `${prefix}## start: Start\n[スポットライト: 対象=Theo, color=#ffffff, radius=0.2]\n`
+  assert.deepEqual(scriptSkeleton(jaSpot), scriptSkeleton(enSpot))
+  assert.notDeepEqual(scriptSkeleton(jaSpot), scriptSkeleton(enSpot.replace('#ffffff', '#000000')))
+  assert.notDeepEqual(scriptSkeleton(jaSpot), scriptSkeleton(enSpot.replace('radius=0.2', 'radius=0.5')))
+})
+
+test('Emotion targets are display names while kind and duration must match', () => {
+  const jaEmotion = `${prefix}## start: Start\n[感情: セオ, ？, 持続=1200]\n`
+  const enEmotion = `${prefix}## start: Start\n[感情: Theo, ？, 持続=1200]\n`
+  assert.deepEqual(scriptSkeleton(jaEmotion), scriptSkeleton(enEmotion))
+  assert.notDeepEqual(scriptSkeleton(jaEmotion), scriptSkeleton(enEmotion.replace('？', '！')))
+  assert.notDeepEqual(scriptSkeleton(jaEmotion), scriptSkeleton(enEmotion.replace('持続=1200', '持続=600')))
 })
 
 test('chapter default BGM is a control setting', () => {
