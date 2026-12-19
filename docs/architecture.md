@@ -279,8 +279,8 @@ HTML リンクで行う設計）。`PlayerScreen` の `findConfinedSceneIds(targ
 `endStory()` の見た目は2段構え（#404）。**`assets/scripts/intermission.md` をプロジェクトが
 配置していれば**（`PlayerScreen` が `assets/raw` 経由で取得・parse し `NovelRenderer.
 setIntermissionScene(events, {backgroundFadeMs, characterFadeMs, eventImageFadeMs})` に渡す。取得は `title.png` と
-同じ経路・タイミング）。取得先は脚本言語に追随する（#1258）: 脚本言語（主サブタグへ正規化）が
-`fallbackLang` と異なるときは `assets/scripts/intermission.{lang}.md` を先に試し、無ければ共通の
+同じ経路で、脚本ロード完了後に言語確定済みの候補で1回だけ試みる）。取得先は脚本言語に追随する（#1258）: 脚本言語（主サブタグへ正規化）が
+`fallbackLang`（こちらも主サブタグへ正規化して比較する。未宣言時の既定は `'ja'`）と異なるときは `assets/scripts/intermission.{lang}.md` を先に試し、無ければ共通の
 `intermission.md` に落ちる。言語が fallback と同一・未確定のときは共通版のみを試す。`endStory()` は**既存の専用消去コード**（`fadeOutBackgroundEntries()` +
 `characterLayer.clearForSceneTransition()`）だけをそのまま使い、通常のシーン遷移機構
 （`resetAndStartEvents`/`jumpToScene`。背景を `finishBackgroundCrossfadeInstant()` で瞬間消去する

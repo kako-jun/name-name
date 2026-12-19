@@ -67,6 +67,10 @@ describe('intermissionCandidatePaths (#1258)', () => {
       'scripts/intermission.md',
     ])
   })
+  it('fallback 側も主サブタグへ正規化される（en × en-US → 共通版のみ）', () => {
+    expect(intermissionCandidatePaths('en', 'en-US')).toEqual(['scripts/intermission.md'])
+    expect(intermissionCandidatePaths('en-US', 'en')).toEqual(['scripts/intermission.md'])
+  })
   it('fallback が en で言語が ja なら intermission.ja.md が先頭の2候補', () => {
     expect(intermissionCandidatePaths('ja', 'en')).toEqual([
       'scripts/intermission.ja.md',

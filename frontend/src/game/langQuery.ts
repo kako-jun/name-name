@@ -75,7 +75,8 @@ function primaryLangSubtag(lang: string | null | undefined): string | null {
  * 脚本言語がプロジェクトの `fallbackLang` と異なるときは言語別ファイル
  * `scripts/intermission.{lang}.md` を先に試し、無ければ共通の `scripts/intermission.md`
  * に落ちる。言語が未確定（null/空）または fallback と同一のときは共通版のみ。
- * `fallbackLang` が null/空のときの既定は `'ja'`（プロジェクト宣言の慣例）。
+ * 比較は両側とも主サブタグへ正規化して行う。`fallbackLang` が null/空のときの
+ * 既定は `'ja'`（プロジェクト宣言の慣例）。
  */
 export function intermissionCandidatePaths(
   lang: string | null | undefined,

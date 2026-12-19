@@ -3460,11 +3460,13 @@ describe('PlayerScreen', () => {
       expect(intermissionWarns.length).toBe(0)
     })
 
-    it('#404-3: fetch がネットワーク例外で reject すると、console.warn が1回呼ばれゲーム自体は続行する', async () => {
+    it('#404-3: fetch がネットワーク例外で reject すると、次候補へ進み全候補失敗時は無言スキップ（warn なし）でゲーム自体は続行する（#1258 レビュー N2 で改訂）', async () => {
       setupEntryProject('friday-1930')
       parseMarkdownMock.mockResolvedValue(entryDoc())
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      let fetchCount = 0
       mockIntermissionFetch(async () => {
+        fetchCount += 1
         throw new Error('network down')
       })
 
@@ -3473,12 +3475,15 @@ describe('PlayerScreen', () => {
       )
       await waitForNovelPlayer() // ゲーム自体は続行し NovelPlayer が描画される
 
+      // 候補は共通版のみ。reject は「その候補は使えない」として処理され、fetch は1回だけ走る。
       await waitFor(() => {
-        const intermissionWarns = warnSpy.mock.calls.filter((call) =>
-          String(call[0]).includes('intermission.md')
-        )
-        expect(intermissionWarns.length).toBe(1)
+        expect(fetchCount).toBe(1)
       })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      const intermissionWarns = warnSpy.mock.calls.filter((call) =>
+        String(call[0]).includes('intermission.md')
+      )
+      expect(intermissionWarns.length).toBe(0)
       expect(lastNovelPlayerProps().intermissionEvents).toBeNull()
     })
 
@@ -3749,8 +3754,120 @@ describe('PlayerScreen', () => {
           { Narration: { text: ['つづく'] } },
         ])
       })
-      expect(fetchedUrls.some((u) => u.endsWith('/scripts/intermission.md'))).toBe(true)
+      // 言語確定後に1回だけ（#1258 レビュー S1）: 共通版の fetch はちょうど1回で、
+      // 言語別ファイルへの fetch は発生しない。
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(fetchedUrls.filter((u) => u.endsWith('/scripts/intermission.md')).length).toBe(1)
       expect(fetchedUrls.some((u) => u.includes('intermission.en.md'))).toBe(false)
+      window.history.pushState({}, '', '/')
+    })
+
+    it('#1258-4: 言語宣言の無いプロジェクトでは共通版 intermission.md の fetch がちょうど1回（従来どおり）', async () => {
+      setupEntryProject('friday-1930')
+      parseMarkdownMock.mockImplementation(async (md: string) => {
+        if (md === INTERMISSION_MD) {
+          return {
+            engine: 'name-name',
+            chapters: [
+              {
+                number: 1,
+                title: 'im',
+                hidden: false,
+                default_bgm: null,
+                scenes: [
+                  {
+                    id: 'im',
+                    title: 'im',
+                    view: 'TopDown',
+                    events: [{ Narration: { text: ['つづく'] } }],
+                  },
+                ],
+              },
+            ],
+          }
+        }
+        return entryDoc()
+      })
+      const fetchedUrls: string[] = []
+      mockIntermissionFetch(async (url) => {
+        fetchedUrls.push(url)
+        return { ok: true, status: 200, text: async () => INTERMISSION_MD } as Response
+      })
+
+      render(
+        <PlayerScreen projectName="friday-1930" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitForNovelPlayer()
+      await waitFor(() => {
+        expect(lastNovelPlayerProps().intermissionEvents).toEqual([
+          { Narration: { text: ['つづく'] } },
+        ])
+      })
+      // 言語 state の段階的確定で effect が再実行されても、候補が同一なら再 fetch しない。
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(fetchedUrls).toEqual([expect.stringMatching(/\/scripts\/intermission\.md$/)])
+    })
+
+    it('#1258-5: intermission.en.md の fetch が reject しても共通の intermission.md へフォールバックする（N2）', async () => {
+      window.history.pushState({}, '', '?lang=en')
+      setupLangProject('en')
+      mockIntermissionParse()
+      mockIntermissionFetch(async (url) => {
+        if (url.endsWith('/scripts/intermission.en.md')) {
+          throw new Error('network down')
+        }
+        if (url.endsWith('/scripts/intermission.md')) {
+          return { ok: true, status: 200, text: async () => INTERMISSION_MD } as Response
+        }
+        return { ok: false, status: 404 } as Response
+      })
+
+      render(
+        <PlayerScreen projectName="theo-hayami" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitForNovelPlayer()
+      await waitFor(() => {
+        expect(lastNovelPlayerProps().intermissionEvents).toEqual([
+          { Narration: { text: ['つづく'] } },
+        ])
+      })
+      window.history.pushState({}, '', '/')
+    })
+
+    it('#1258-6: intermission.en.md の parse 失敗時は次候補へ進まず warn が1回呼ばれ、共通版は fetch しない（N2）', async () => {
+      window.history.pushState({}, '', '?lang=en')
+      setupLangProject('en')
+      parseMarkdownMock.mockImplementation(async (md: string) => {
+        if (md === INTERMISSION_EN_MD) throw new Error('parse error: 不正な md')
+        return entryDoc()
+      })
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const fetchedUrls: string[] = []
+      mockIntermissionFetch(async (url) => {
+        fetchedUrls.push(url)
+        if (url.endsWith('/scripts/intermission.en.md')) {
+          return { ok: true, status: 200, text: async () => INTERMISSION_EN_MD } as Response
+        }
+        if (url.endsWith('/scripts/intermission.md')) {
+          return { ok: true, status: 200, text: async () => INTERMISSION_MD } as Response
+        }
+        return { ok: false, status: 404 } as Response
+      })
+
+      render(
+        <PlayerScreen projectName="theo-hayami" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitForNovelPlayer()
+      await waitFor(() => {
+        const intermissionWarns = warnSpy.mock.calls.filter((call) =>
+          String(call[0]).includes('intermission.md')
+        )
+        expect(intermissionWarns.length).toBe(1)
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(fetchedUrls.some((u) => u.endsWith('/scripts/intermission.md'))).toBe(false)
+      expect(lastNovelPlayerProps().intermissionEvents).toBeNull()
+      window.history.pushState({}, '', '/')
     })
   })
 
