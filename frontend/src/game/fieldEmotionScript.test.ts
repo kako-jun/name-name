@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parseMarkdown } from '../wasm/parser'
 import type { Event } from '../types'
-import { EMOTION_MAX_DURATION_MS } from './fieldEmotion'
+import { EMOTION_MAX_DURATION_MS, isEmotionTarget } from './fieldEmotion'
 import {
   loadEmotionSheets,
   mergeEmotionSheets,
@@ -236,5 +236,55 @@ describe('loadEmotionSheets (#946: fetch → parse → merge・失敗時)', () =
     )
     expect(Object.keys(r ?? {})).toEqual(['good'])
     expect(warn.mock.calls[0][0]).toContain('emotionsUrl')
+  })
+})
+
+describe('resolveEmotion の仲間 (#1269)', () => {
+  it('出ている仲間の名前は member:<id>（同行者の名前より優先）', () => {
+    const { emotions } = parseFieldEmotionsText(SHEETS)
+    const r = resolveEmotion(
+      { target: 'ミナ', kind: 'びっくり' },
+      { emotions, companionName: 'ミナ', members: [{ id: 'mina', name: 'ミナ' }] }
+    )
+    expect(r.command?.target).toBe('member:mina')
+    expect(isEmotionTarget('member:mina')).toBe(true)
+    expect(isEmotionTarget('member:')).toBe(false)
+  })
+})
+
+describe('[感情:] の仲間の指し方（#1269）', () => {
+  const resolve = (target: string, over: object = {}) =>
+    resolveEmotion(
+      { target, kind: '!' },
+      {
+        emotions: { '!': {} as never },
+        protagonist: 'カコ',
+        protagonistId: 'hero',
+        members: [{ id: 'mina', name: 'ミナ' }],
+        npcBeforeProtagonist: true,
+        ...over,
+      }
+    ).command?.target
+
+  it('仲間も操作キャラも味方の id で指せる', () => {
+    expect(resolve('mina')).toBe('member:mina')
+    expect(resolve('hero')).toBe('player')
+  })
+
+  it('同じ名前の NPC がいれば、仲間・操作キャラより NPC', () => {
+    const npcs = [
+      { id: 'n1', name: 'ミナ' },
+      { id: 'n2', name: 'カコ' },
+    ]
+    expect(resolve('ミナ', { npcs })).toBe('npc:n1')
+    expect(resolve('カコ', { npcs })).toBe('npc:n2')
+    expect(resolve('主人公', { npcs })).toBe('player')
+  })
+
+  it('見下ろし型（指定なし）は操作キャラの名前が同名の NPC より先', () => {
+    const npcs = [{ id: 'n2', name: 'カコ' }]
+    expect(resolve('カコ', { npcs, npcBeforeProtagonist: undefined, members: undefined })).toBe(
+      'player'
+    )
   })
 })

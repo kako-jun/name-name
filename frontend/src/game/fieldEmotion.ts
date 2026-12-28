@@ -16,8 +16,10 @@ export type FixedEmotionTarget = (typeof EMOTION_TARGETS)[number]
 
 /** NPC の対象キーの接頭辞（#946）。NPC は `npc:<id>`（id は設定の NPC の id） */
 export const EMOTION_NPC_PREFIX = 'npc:'
-/** 出す先の人物: 主人公 / 同行者 / NPC (`npc:<id>`) */
-export type EmotionTarget = FixedEmotionTarget | `npc:${string}`
+/** イベントで出ている仲間の対象キーの接頭辞 (#1269)。`member:<味方の id>` */
+export const EMOTION_MEMBER_PREFIX = 'member:'
+/** 出す先の人物: 主人公 / 同行者 / NPC (`npc:<id>`) / 仲間 (`member:<id>`) */
+export type EmotionTarget = FixedEmotionTarget | `npc:${string}` | `member:${string}`
 
 /** NPC の id から対象キーを作る */
 export function npcEmotionTarget(id: string): EmotionTarget {
@@ -28,7 +30,9 @@ export function npcEmotionTarget(id: string): EmotionTarget {
 export function isEmotionTarget(target: string): target is EmotionTarget {
   return (
     (EMOTION_TARGETS as readonly string[]).includes(target) ||
-    (target.startsWith(EMOTION_NPC_PREFIX) && target.length > EMOTION_NPC_PREFIX.length)
+    [EMOTION_NPC_PREFIX, EMOTION_MEMBER_PREFIX].some(
+      (p) => target.startsWith(p) && target.length > p.length
+    )
   )
 }
 
@@ -279,15 +283,20 @@ export function startEmotion(
   return { ...state, [target]: active }
 }
 
+/** 場面に紐づく対象（NPC・イベントの仲間）か。場面が変わったら消す */
+export function isSceneEmotionTarget(target: string): boolean {
+  return target.startsWith(EMOTION_NPC_PREFIX) || target.startsWith(EMOTION_MEMBER_PREFIX)
+}
+
 /**
  * NPC (`npc:<id>`) の吹き出しだけ消す（シーン遷移用）。NPC はシーンごとに別の人物なので、遷移後に同じ id の別シーンの NPC へ
  * 乗り移らないようにする。主人公・同行者の吹き出しは持ち越す。消すものが無ければ state をそのまま返す
  */
 export function clearNpcEmotions(state: EmotionState): EmotionState {
   const keys = Object.keys(state) as EmotionTarget[]
-  if (!keys.some((k) => k.startsWith(EMOTION_NPC_PREFIX))) return state
+  if (!keys.some(isSceneEmotionTarget)) return state
   const next: EmotionState = {}
-  for (const k of keys) if (!k.startsWith(EMOTION_NPC_PREFIX)) next[k] = state[k]
+  for (const k of keys) if (!isSceneEmotionTarget(k)) next[k] = state[k]
   return next
 }
 

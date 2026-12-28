@@ -24,6 +24,13 @@ pub enum EventCommand {
     },
     /// 指定 ms 待機する。`[待機: 500]`
     Wait { ms: u32 },
+    /// 一枚絵フィールドの仲間を同時に歩かせる (#1269)。`[仲間移動: ミナ → @600,420 向き=右、タオ → @700,420]`。
+    /// まだ出ていない仲間は主人公に重なった位置から出る。全員が着くまで待つ。
+    PartyMove { members: Vec<PartyPosition> },
+    /// 仲間を歩かせず立ち位置に置く (#1269)。`[仲間配置: …]`（場面転換型のイベント。分離・合流しない）。
+    PartyPlace { members: Vec<PartyPosition> },
+    /// 出ている仲間が主人公へ歩いて重なり、消える (#1269)。`[仲間合流]`。着くまで待つ。
+    PartyMerge,
     /// 台詞を表示する。既存 Dialog イベントに対応。
     Dialog {
         character: Option<String>,
@@ -60,6 +67,21 @@ pub enum EventCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         direction: Option<Direction>,
     },
+}
+
+/// `[仲間移動:]` `[仲間配置:]` の 1 人分 (#1269)。`名前 → @x,y 速度=N 向き=D`。座標は背景ピクセル。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(target_arch = "wasm32", derive(Tsify))]
+#[cfg_attr(target_arch = "wasm32", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct PartyPosition {
+    pub name: String,
+    pub x: u32,
+    pub y: u32,
+    /// `[NPC移動:]` と同じ単位。既定 3。`[仲間配置:]` では使わない。
+    #[serde(default = "default_npc_move_speed")]
+    pub speed: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<Direction>,
 }
 
 fn default_npc_move_speed() -> u32 {

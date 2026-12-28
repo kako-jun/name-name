@@ -1994,6 +1994,15 @@ fn emit_events(out: &mut String, events: &[Event], default_transition: EventImag
                         EventCommand::Wait { ms } => {
                             out.push_str(&format!("[待機: {ms}]\n"));
                         }
+                        EventCommand::PartyMove { members } => {
+                            out.push_str(&format!("[仲間移動: {}]\n", party_list(members, true)));
+                        }
+                        EventCommand::PartyPlace { members } => {
+                            out.push_str(&format!("[仲間配置: {}]\n", party_list(members, false)));
+                        }
+                        EventCommand::PartyMerge => {
+                            out.push_str("[仲間合流]\n");
+                        }
                         EventCommand::Dialog { character, text } => {
                             if let Some(ch) = character {
                                 out.push_str(&format!("**{ch}**:\n"));
@@ -2562,6 +2571,25 @@ fn tile_char(t: u8) -> char {
         3 => 'W',
         _ => 'G',
     }
+}
+
+/// `[仲間移動:]` `[仲間配置:]` の中身 (#1269)。
+fn party_list(members: &[PartyPosition], with_speed: bool) -> String {
+    members
+        .iter()
+        .map(|m| {
+            let mut s = format!("{} → @{},{}", m.name, m.x, m.y);
+            // `[仲間配置:]` は速度を使わないので、書いてあった（既定 3 でない）ときだけ残す
+            if with_speed || m.speed != 3 {
+                s.push_str(&format!(" 速度={}", m.speed));
+            }
+            if let Some(d) = m.direction {
+                s.push_str(&format!(" 向き={}", direction_ja(d)));
+            }
+            s
+        })
+        .collect::<Vec<_>>()
+        .join("、")
 }
 
 fn direction_ja(d: Direction) -> &'static str {
