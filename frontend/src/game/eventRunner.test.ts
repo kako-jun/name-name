@@ -342,4 +342,48 @@ describe('Shop (#1085)', () => {
       r.destroy()
     }
   )
+
+  it.each(['destroy', 'run'] as const)(
+    'NPC 移動の待ちの間の %s のあと、移動が終わっても古い続きは動かない（世代ガード）',
+    async (how) => {
+      const dialogBox = makeDialogBox()
+      let arrive: () => void = () => {}
+      const mover: NpcMover = {
+        moveNpcTo: vi.fn(() => new Promise<void>((res) => (arrive = res))),
+      }
+      const r = new EventRunner(dialogBox as unknown as DialogBox, mover)
+      r.run([
+        { type: 'NpcMove', npc: 'A', x: 1, y: 1 },
+        { type: 'Dialog', character: 'A', text: ['着いた'] },
+      ])
+      if (how === 'destroy') r.destroy()
+      else r.run([{ type: 'Wait', ms: 100000 }])
+      arrive()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(dialogBox.show).not.toHaveBeenCalled()
+      r.destroy()
+    }
+  )
+
+  it('Wait の待ちの間に destroy すると、時間が過ぎても古い続きは動かない（世代ガード）', async () => {
+    vi.useFakeTimers()
+    try {
+      const dialogBox = makeDialogBox()
+      const r = new EventRunner(dialogBox as unknown as DialogBox, makeNpcMover())
+      r.run([
+        { type: 'Wait', ms: 100 },
+        { type: 'Dialog', character: 'A', text: ['あと'] },
+      ])
+      r.destroy()
+      // 新しい run が始まっても、古い Wait のタイマーで新しいキューは進まない
+      r.run([{ type: 'Wait', ms: 100000 }])
+      vi.advanceTimersByTime(200)
+      await vi.runAllTimersAsync()
+      expect(dialogBox.show).not.toHaveBeenCalled()
+      r.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

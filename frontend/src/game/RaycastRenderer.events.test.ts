@@ -52,7 +52,12 @@ interface Internals {
   playerY: number
   playerAngle: number
   keys: Set<string>
-  npcs: { data: UiNpcData; x: number; y: number }[]
+  npcs: { data: UiNpcData; x: number; y: number; direction: string }[]
+  menuOverlay: {
+    isShowing(): boolean
+    showMenu: ReturnType<typeof vi.fn>
+    hideMenu: ReturnType<typeof vi.fn>
+  } | null
   battleScreen: {
     engine: {
       getState(): { phase: string }
@@ -65,6 +70,10 @@ interface Internals {
   snapStep(forward: number): void
   updateMovement(dt: number): void
   handleKeyDown(e: KeyboardEvent): void
+  handleMenuSelect(id: string): void
+  handleTap(): void
+  handleSwipe(d: 'up' | 'down' | 'left' | 'right'): void
+  load(p: RPGProject): void
   startScriptedBattle(id: string): Promise<BattleResult | null>
 }
 
@@ -213,7 +222,7 @@ describe('RaycastRenderer: NPC scene のイベント実行 (#1080)', () => {
     expect(i.playerY).toBe(y0 + 1)
   })
 
-  it('NpcMove コマンドで NPC の論理座標が目標タイルへ動く', async () => {
+  it('NpcMove コマンドで NPC の論理座標が目標タイルへ動き、向きも変わる', async () => {
     const { i } = makeRenderer({
       npcs: [npcData({ scene: 'walk' })],
       rpgEvents: [
@@ -228,16 +237,84 @@ describe('RaycastRenderer: NPC scene のイベント実行 (#1080)', () => {
     })
     i.tryTalk()
     // 移動完了まで待つ（rAF 駆動。speed=100 なので 2 タイルでも短時間）
-    const deadline = Date.now() + 3000
-    while (i.npcs[0].y !== 2.5 && Date.now() < deadline) {
-      await new Promise((res) => setTimeout(res, 20))
-    }
+    await vi.waitFor(() => expect(i.npcs[0].y).toBe(2.5), { timeout: 3000, interval: 10 })
     expect(i.npcs[0].x).toBe(1.5)
-    expect(i.npcs[0].y).toBe(2.5)
+    // 下方向へ歩いたので向きも down（TopDown の moveNpcTo と同じ）
+    expect(i.npcs[0].direction).toBe('down')
     // 移動が終わるとイベントが次へ進む
     expect(i.dialogBox!.shown).toEqual([{ name: '', text: 'うごいた' }])
     i.handleKeyDown(enter())
     expect(i.inputLocked).toBe(false)
+  })
+
+  it('イベント実行中はタップ送りだけが効き、スワイプ移動・メニュー選択はブロックされる', async () => {
+    const { i } = makeRenderer({
+      npcs: [npcData({ scene: 'greet' })],
+      rpgEvents: [
+        {
+          name: 'greet',
+          commands: [
+            { type: 'Dialog', character: 'ガイド', text: ['ようこそ'] },
+            { type: 'Wait', ms: 30 },
+            { type: 'Narration', text: ['おわり'] },
+          ],
+        },
+      ],
+    })
+    i.menuOverlay = { isShowing: () => false, showMenu: vi.fn(), hideMenu: vi.fn() }
+    i.tryTalk()
+    expect(i.inputLocked).toBe(true)
+
+    // タップは EventRunner.advance() として効く（Dialog → Wait へ）
+    i.handleTap()
+    // Wait の間はダイアログが無いが、スワイプ移動はブロックされる
+    const x0 = i.playerX
+    i.handleSwipe('up')
+    expect(i.playerX).toBe(x0)
+    // メニュー選択（しらべる＝テスト戦闘）もブロックされる: TouchMenuOverlay 自身の
+    // pointertap から届く経路なので handleTap のガードを通らない
+    i.handleMenuSelect('examine')
+    expect(i.battleScreen).toBeNull()
+    i.handleMenuSelect('talk')
+    expect(i.dialogBox!.shown).toHaveLength(1)
+    // メニューを開くタップもブロックされる
+    i.handleTap()
+    expect(i.menuOverlay.showMenu).not.toHaveBeenCalled()
+
+    // Wait が終わると Narration が出て、送るとロックが解ける
+    await vi.waitFor(() => expect(i.dialogBox!.shown).toHaveLength(2), {
+      timeout: 3000,
+      interval: 10,
+    })
+    i.handleKeyDown(enter())
+    expect(i.inputLocked).toBe(false)
+    // 終わればメニューも開ける
+    i.handleTap()
+    expect(i.menuOverlay.showMenu).toHaveBeenCalled()
+  })
+
+  it('イベント実行中に load() すると、前のマップのイベントは新しいマップへ漏れない', () => {
+    const { r, i } = makeRenderer({
+      npcs: [npcData({ scene: 'greet' })],
+      rpgEvents: [
+        {
+          name: 'greet',
+          commands: [
+            { type: 'Dialog', character: 'ガイド', text: ['ようこそ'] },
+            { type: 'Narration', text: ['つづき'] },
+          ],
+        },
+      ],
+    })
+    i.tryTalk()
+    expect(i.eventRunner?.isRunning).toBe(true)
+
+    r.load(project())
+    expect(i.eventRunner?.isRunning).toBe(false)
+    expect(i.inputLocked).toBe(false)
+    // 旧イベントの続きは Enter でも進まない
+    i.handleKeyDown(enter())
+    expect(i.dialogBox!.shown).toHaveLength(1)
   })
 })
 
@@ -311,6 +388,61 @@ describe('RaycastRenderer: トリガー発火 (#1080 / #198)', () => {
   })
 })
 
+describe('RaycastRenderer: エンカウントした歩の踏み込みトリガーの後回し (#1080 / #198)', () => {
+  const encounterProject = (): Partial<RPGProject> => ({
+    player: { x: 1, y: 0, direction: 'right' },
+    map: {
+      width: 3,
+      height: 3,
+      tileSize: 32,
+      tiles: [
+        [0, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0],
+      ],
+      encounterRate: 1,
+      encounterGroups: ['slime'],
+    },
+    monsters: {
+      slime: { id: 'slime', name: 'スライム', hp: 5, atk: 0, def: 0, agi: 1, exp: 1, gold: 1 },
+    } as RPGProject['monsters'],
+    party: {
+      hero: { id: 'hero', name: 'ぼく', hp: 30, mp: 0, atk: 99, def: 2, agi: 5 },
+    } as RPGProject['party'],
+    partyOrder: ['hero'],
+    triggers: [{ x: 2, y: 0, auto: false, scene: 'trap', once: false }],
+    rpgEvents: [{ name: 'trap', commands: [{ type: 'Narration', text: ['踏んだ'] }] }],
+  })
+
+  it('戦闘が終わってから発火する（勝利）', () => {
+    const { i } = makeRenderer(encounterProject())
+    i.snapStep(1)
+    // 踏んだ歩で戦闘が始まり、トリガーはまだ発火していない
+    expect(i.battleScreen).not.toBeNull()
+    expect(i.dialogBox!.shown).toHaveLength(0)
+
+    i.battleScreen!.engine.selectAttack() // atk 99 で一撃
+    expect(i.battleScreen!.engine.getState().phase).toBe('victory')
+    i.battleScreen!.opts.onClose('victory', i.battleScreen!.engine.getResult()!)
+
+    // 戦闘終了後に後回しのトリガーが発火する
+    expect(i.dialogBox!.shown).toEqual([{ name: '', text: '踏んだ' }])
+    expect(i.inputLocked).toBe(true)
+    i.handleKeyDown(enter())
+    expect(i.inputLocked).toBe(false)
+  })
+
+  it('全滅（defeat）では発火しない', () => {
+    const { i } = makeRenderer(encounterProject())
+    i.snapStep(1)
+    expect(i.battleScreen).not.toBeNull()
+    i.battleScreen!.opts.onClose('defeat', null as unknown as BattleResult)
+    expect(i.battleScreen).toBeNull()
+    expect(i.dialogBox!.shown).toHaveLength(0)
+    expect(i.inputLocked).toBe(false)
+  })
+})
+
 describe('RaycastRenderer: 脚本制御の戦闘 (#1080 / #741)', () => {
   const battleProject = (): Partial<RPGProject> => ({
     npcs: [npcData({ scene: 'fight' })],
@@ -318,7 +450,7 @@ describe('RaycastRenderer: 脚本制御の戦闘 (#1080 / #741)', () => {
       boss: { id: 'boss', name: 'ボス', hp: 5, atk: 0, def: 0, agi: 1, exp: 3, gold: 2 },
     } as RPGProject['monsters'],
     party: {
-      hero: { id: 'hero', name: 'ぼく', level: 1, hp: 30, mp: 0, atk: 99, def_value: 0, agi: 5 },
+      hero: { id: 'hero', name: 'ぼく', hp: 30, mp: 0, atk: 99, def: 2, agi: 5 },
     } as RPGProject['party'],
     partyOrder: ['hero'],
     battleLayout: 'side',

@@ -142,15 +142,19 @@ export class EventRunner {
     }
 
     if (cmd.type === 'NpcMove') {
+      // 世代ガード（Battle / SceneMove と同じ）: destroy / 次の run を跨いだ古い解決で
+      // 新しいキューの step() を進めてしまわないようにする
+      const gen = this.generation
       this.npcMover.moveNpcTo(cmd.npc, cmd.x, cmd.y, cmd.speed ?? 3).then(() => {
-        if (this.running) this.step()
+        if (gen === this.generation && this.running) this.step()
       })
       return
     }
 
     if (cmd.type === 'Wait') {
+      const gen = this.generation
       setTimeout(() => {
-        if (this.running) this.step()
+        if (gen === this.generation && this.running) this.step()
       }, cmd.ms)
       return
     }

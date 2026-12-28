@@ -83,6 +83,8 @@ interface NPCRuntime {
   data: UiNpcData
   x: number // tile-grid center (x + 0.5)
   y: number
+  /** 現在の向き。初期値は data.direction、NpcMove で更新される（スプライトの行選択に使う） */
+  direction: DirectionLabel
   container: Container
   /** billboard sprite。初期状態は `Texture.WHITE` を `data.color` で tint した単色矩形。
    *  スプライトがロードされたら texture を差し替え、tint はフォグ用途に再利用する */
@@ -421,7 +423,10 @@ export class RaycastRenderer {
     // 戦闘中に再 load されたら戦闘画面を畳む（古い onClosed が新しいマップの状態を上書きしないよう強制終了）
     this.closeBattle()
     this.dialogBox?.hide()
-    // イベント状態のリセット（TopDown の load と同じ: ロックを解き、保留中の踏み込みトリガーを捨てる）
+    // 実行中のイベントはここで捨てる（前のマップのキューが新しいマップで進まないように。
+    // EventRunner.destroy() はキューと完了コールバックを落とすだけで、実行器自体は再利用できる）
+    this.eventRunner?.destroy()
+    // イベント状態のリセット（ロックを解き、保留中の踏み込みトリガーを捨てる）
     this.inputLocked = false
     this.deferredStepTrigger = null
     this.gameData = gameData
@@ -521,7 +526,7 @@ export class RaycastRenderer {
    * NPC イベントの実行器を作る (#1080)。実行そのものは TopDown と共有の EventRunner が担い、
    * ここはレイキャスト側の口（NPC 移動・脚本戦闘）をつなぐだけ。
    * `[感情:]` はレイキャストに吹き出し層が無いため host を渡さない（EventRunner が読み飛ばす）。
-   * `[場面移動:]` も TopDown と同様に host 未配線（警告して次へ進む）。
+   * `[場面移動:]`・`[買い物:]`・仲間系コマンドも TopDown と同様に host 未配線（警告して次へ進む）。
    */
   private createEventRunner(dialogBox: DialogBox, npcMover: NpcMover): EventRunner {
     return new EventRunner(dialogBox, npcMover, {
@@ -548,7 +553,7 @@ export class RaycastRenderer {
    */
   private checkStepTriggers(x: number, y: number): void {
     const triggers = this.gameData?.triggers
-    if (!triggers || !this.getEventRunner()) return
+    if (!triggers) return
     for (const trigger of triggers) {
       if (trigger.auto) continue
       if (trigger.x !== x || trigger.y !== y) continue
@@ -565,7 +570,7 @@ export class RaycastRenderer {
    */
   private fireAutoTriggers(): void {
     const triggers = this.gameData?.triggers
-    if (!triggers || !this.getEventRunner()) return
+    if (!triggers) return
     for (const trigger of triggers) {
       if (!trigger.auto) continue
       this.fireTrigger(trigger)
@@ -592,6 +597,8 @@ export class RaycastRenderer {
       // 「run が呼ばれたが onComplete が未発火」状態でもフラグが重複発火を防ぐ（TopDown と同方針）。
       localStorage.setItem(key, '1')
     }
+    // 開いたままのメニューがイベントを跨がないよう閉じる（選択側でも実行中ガードを掛けている）
+    this.menuOverlay?.hideMenu()
     this.inputLocked = true
     runner.run(event.commands, () => {
       this.inputLocked = false
@@ -621,6 +628,11 @@ export class RaycastRenderer {
         }
         const dx = Math.sign(targetX - npc.x)
         const dy = Math.sign(targetY - npc.y)
+        // 向き更新（TopDown の moveNpcTo と同じ: 横方向を優先する else-if 順）
+        if (dx === 1) npc.direction = 'right'
+        else if (dx === -1) npc.direction = 'left'
+        else if (dy === 1) npc.direction = 'down'
+        else if (dy === -1) npc.direction = 'up'
         const fromX = npc.x
         const fromY = npc.y
         // 残りが 1 タイル未満なら中心へ吸着させる（中断で中途半端な位置に残っても次回で整う）
@@ -705,6 +717,7 @@ export class RaycastRenderer {
         data,
         x: data.x + 0.5,
         y: data.y + 0.5,
+        direction: data.direction ?? 'down',
         container,
         sprite,
         mask,
@@ -731,7 +744,7 @@ export class RaycastRenderer {
     if (!sheet) return
     npc.sheet = sheet
     // 単色から実スプライトに差し替え。tint はフォグ適用用に再利用する（白で初期化）
-    npc.sprite.texture = sheet.textures[directionToRow(npc.data.direction)][0]
+    npc.sprite.texture = sheet.textures[directionToRow(npc.direction)][0]
     npc.sprite.tint = 0xffffff
   }
 
@@ -942,6 +955,8 @@ export class RaycastRenderer {
           // run() の直前に書き込むことで重複発火を安全に防ぐ（fireTrigger と同方針）
           localStorage.setItem(key, '1')
         }
+        // 開いたままのメニューがイベントを跨がないよう閉じる（fireTrigger と同じ）
+        this.menuOverlay?.hideMenu()
         this.inputLocked = true
         // ダイアログ表示中と同じく、押されたままの移動キーは閉じた瞬間の暴発を防ぐため一括クリア
         this.keys.clear()
@@ -1310,6 +1325,11 @@ export class RaycastRenderer {
    * 未実装コマンドは console.info で識別ログのみ。
    */
   private handleMenuSelect = (rawId: string): void => {
+    // メニューの選択は TouchMenuOverlay 自身の pointertap から届くため、handleTap / handleSwipe の
+    // ガードを通らない。イベント実行中・戦闘中はここでも止める（「しらべる」のテスト戦闘が
+    // イベントの最中に開いてしまう経路を塞ぐ。#1080 レビュー指摘）
+    if (this.battleBusy) return
+    if (this.inputLocked && this.eventRunner?.isRunning) return
     this.menuOverlay?.hideMenu()
     // S3 防御層: 同一ジェスチャ内の漏れ tap で直後の handleTap が走らないよう、suppression を再延長する。
     // DialogBox.isJustShown は時刻ベースの保険、こちらは「同じ tap シーケンスは確実に弾く」ための一次防衛。
@@ -2185,7 +2205,7 @@ export class RaycastRenderer {
       if (!sheet) continue
       if (sheet.frames < 2) continue
       const frame = Math.floor((nowMs + npc.phaseOffset) / NPC_ANIM_PERIOD_MS) % sheet.frames
-      const row = directionToRow(npc.data.direction)
+      const row = directionToRow(npc.direction)
       npc.sprite.texture = sheet.textures[row][frame]
     }
   }
