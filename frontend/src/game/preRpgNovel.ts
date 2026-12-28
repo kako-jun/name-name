@@ -35,6 +35,8 @@ const NON_PLAYABLE_KINDS: ReadonlySet<string> = new Set([
   'FieldMap',
   'FieldEdge',
   'FieldWarp',
+  'FieldShake',
+  'FieldScroll',
   'FieldAssist',
   'FieldSettings',
   'FieldWalkSprite',
