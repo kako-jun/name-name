@@ -59,6 +59,8 @@ const element = (
 let disposers: Array<ReturnType<typeof vi.fn>>
 beforeEach(() => {
   disposers = []
+  readRepoSave.mockReset()
+  readRepoSave.mockResolvedValue('{}')
   loadFieldConfigMock.mockReset()
   loadFieldConfigMock.mockResolvedValue(okResult())
   loadFieldSoundsMock.mockReset()
@@ -293,16 +295,44 @@ describe('FieldPlayer', () => {
     expect(second.repoSave).toBeUndefined()
   })
 
-  it('?save= の再開点が無ければ、起動したうえでエラーを出す (#1265)', async () => {
-    window.history.replaceState(null, '', '/play/demo?save=nothing')
-    readRepoSave.mockRejectedValueOnce({ status: 404 })
+  it('?save= の再開の通知（一部を反映できない等）を画面に出す (#1265)', async () => {
+    window.history.replaceState(null, '', '/play/demo?save=point')
+    startFieldGameMock.mockImplementation((o: StartFieldGameOptions) => {
+      o.onResumeNotice?.('セーブの一部を反映できませんでした')
+      return Promise.resolve(vi.fn())
+    })
     render(element)
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      '再開点（nothing）がありません'
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'セーブの一部を反映できませんでした'
     )
-    expect(startFieldGameMock).toHaveBeenCalledTimes(1)
   })
 
+  it('?resume= には通知の受け口を渡さない（/play の従来どおり） (#1265)', async () => {
+    window.history.replaceState(null, '', '/play/demo?resume=0')
+    render(element)
+    await waitFor(() => expect(startFieldGameMock).toHaveBeenCalledTimes(1))
+    const opts = startFieldGameMock.mock.calls[0][0] as StartFieldGameOptions
+    expect(opts.onResumeNotice).toBeUndefined()
+  })
+
+  it('再開点の取得中にアンマウントしたら startFieldGame を呼ばない (#1265)', async () => {
+    window.history.replaceState(null, '', '/play/demo?save=point')
+    let resolve: (text: string) => void = () => {}
+    readRepoSave.mockImplementationOnce(
+      () =>
+        new Promise<string>((r) => {
+          resolve = r
+        })
+    )
+    const { unmount } = render(element)
+    await waitFor(() => expect(readRepoSave).toHaveBeenCalledWith('point'))
+    unmount()
+    await act(async () => {
+      resolve('{}')
+    })
+    expect(loadFieldConfigMock).not.toHaveBeenCalled()
+    expect(startFieldGameMock).not.toHaveBeenCalled()
+  })
   it('onLoadRequest で前回を dispose して ?resume=<slot> の復元経路で作り直す(URL は書き換えない)', async () => {
     render(element)
     await waitFor(() => expect(startFieldGameMock).toHaveBeenCalledTimes(1))

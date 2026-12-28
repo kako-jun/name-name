@@ -101,6 +101,16 @@ export function resumeFromRepoSave(
   return resumeFromSlotData(save.data, save.id, config)
 }
 
+/** 起動時の再開元を選ぶ。`?save=`（`repoSave`。読めなくても）があればそれを使い、`?resume=`（localStorage）には落ちない */
+export function selectResume(
+  search: string,
+  repoSave: RepoSave | undefined,
+  config: Pick<FieldConfig, 'party' | 'items' | 'flags' | 'monsters' | 'scenes'>,
+  saves: SaveManager
+): ResumeLoad {
+  return repoSave ? resumeFromRepoSave(repoSave, config) : loadResume(search, config, saves)
+}
+
 /** そのスロットが「ロード」できるか（`loadResume` と同じ条件）。ノベルのセーブ・壊れたセーブ・パーティが設定に居ないセーブは false */
 export function isLoadableSlot(
   data: SaveSlotData | null,

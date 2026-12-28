@@ -2,7 +2,7 @@ import { loadFieldSounds, type FieldSound } from '../field/fieldSounds'
 import { useEffect, useRef, useState } from 'react'
 import { loadFieldConfig, type FieldEntry, type FieldSourceDoc } from '../field/fieldConfigFromDocs'
 import { savedFormsOf } from '../field/characterForms'
-import { resumeFromRepoSave, savedFormsFromResume, withResumeSlot } from '../field/fieldResume'
+import { savedFormsFromResume, withResumeSlot } from '../field/fieldResume'
 import { loadRepoSave } from '../field/repoSave'
 import { parseDebugTiltOff } from '../field/fieldPlayDeps'
 import { startFieldGame } from '../field/startFieldGame'
@@ -123,7 +123,15 @@ function FieldPlayer({
           mount: stage,
           docKey,
           search,
-          ...(repoSave ? { repoSave } : {}),
+          // 再開点 (#1265) を反映できないときは画面にも出す
+          ...(repoSave
+            ? {
+                repoSave,
+                onResumeNotice: (message: string) => {
+                  if (!disposed && gen === generation) setError(message)
+                },
+              }
+            : {}),
           containHost: stage,
           scriptEvents: result.value.npcEvents,
           battleScripts: result.value.battleScripts,
@@ -140,10 +148,6 @@ function FieldPlayer({
         }
         stop = dispose
         setLoading(false)
-        // 再開点 (#1265) が読めない・壊れているときは画面にも出す(startFieldGame は開始位置から始めている)
-        const failed = repoSave ? resumeFromRepoSave(repoSave, config) : null
-        if (failed?.kind === 'error')
-          setError(`セーブから再開できません（設定の開始位置から始めます）\n${failed.message}`)
       } catch (e) {
         if (disposed || gen !== generation) return
         console.error('[field] 起動に失敗しました', e)
