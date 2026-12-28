@@ -223,6 +223,48 @@ describe('BattleScreen 召喚獣の登場', () => {
     expect(I(loading.s).summonPlate!.visible).toBe(false)
   })
 
+  /** 絵の読み込みが終わっていない状態で呼び、出そろった時刻まで進める（味方は低い位置。札の分を空けるかが y に出る） */
+  function loadingSummon() {
+    const made = setup()
+    const { s, engine } = made
+    for (const v of P(s).partyViews) v.slotRef = { ...v.slotRef, y: 400 }
+    ;(s as unknown as { summonLoading: Set<string> }).summonLoading.add('slow.webp')
+    engine.selectSummon(call({ ...cue, image: 'slow.webp' }))
+    sync(s)
+    run(s, SHOWN_MS + 50)
+    return made
+  }
+  const spot = (s: BattleScreen) => (s as unknown as { summonSpot: { y: number } }).summonSpot
+
+  it('読み込みに失敗した絵の代わりに、名前の札が見える (#1268)', () => {
+    const { s, engine } = setup()
+    I(s).summonTextures.set('broken.webp', null)
+    engine.selectSummon(call({ ...cue, image: 'broken.webp' }))
+    sync(s)
+    run(s, SHOWN_MS + 50)
+    expect(I(s).summonPlate!.visible).toBe(true)
+    expect(I(s).summonPlate!.text).toBe('うみの主')
+  })
+
+  it('読み込み中は、札の分を空けずに位置を決める (#1268)', () => {
+    const { s } = loadingSummon()
+    expect(spot(s).y).toBe(I(s).summonFloorY)
+  })
+
+  it('読み込み中のあと成功すれば絵だけ、失敗すれば札を出す (#1268)', () => {
+    const ok = loadingSummon().s
+    I(ok).summonTextures.set('slow.webp', picture(64, 64))
+    run(ok, 16)
+    expect(I(ok).summonSprite!.visible).toBe(true)
+    expect(I(ok).summonPlate!.visible).toBe(false)
+
+    const ng = loadingSummon().s
+    I(ng).summonTextures.set('slow.webp', null)
+    run(ng, 16)
+    expect(I(ng).summonPlate!.visible).toBe(true)
+    expect(spot(ng).y).toBeLessThan(I(ng).summonFloorY)
+  })
+
   it('絵のある召喚のあとの絵の無い召喚では、札を出し直して前の絵は隠す (#1268)', () => {
     const made = setupPair()
     const s = summoned(made, picture(64, 64))

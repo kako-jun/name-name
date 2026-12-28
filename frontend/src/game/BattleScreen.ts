@@ -3675,12 +3675,14 @@ export class BattleScreen extends Container {
     } else {
       if (this.summonSprite) this.summonSprite.visible = false
       // 絵の代わりの札。絵が無い／読めないと分かっているときだけ出す（読み込み中に一瞬出さない）
-      plate.visible = !path || tex === null
+      const loading = !!path && tex === undefined
+      plate.visible = !loading
       plate.text = cue.name
       const fontSize = Math.max(18, Math.round(h * 0.05))
       plate.style.fontSize = fontSize
-      // 札の下端が下の窓に隠れないよう、上端を札の高さぶん上に抑える（高さは字の大きさと縁取りから見積もる。測ると描画環境に依る）
-      baseY = Math.min(own.y, floor - Math.ceil(fontSize * 1.5) - 4)
+      // 札の下端が下の窓に隠れないよう、上端を札の高さぶん上に抑える（高さは字の大きさと縁取りから見積もる。測ると描画環境に依る）。
+      // 読み込み中は札を出さないので空けない（詠唱エフェクトは絵の場合と同じく中心に出す）
+      if (!loading) baseY = Math.min(own.y, floor - Math.ceil(fontSize * 1.5) - 4)
       // 札も画面の左右からはみ出させない（幅は字数から見積もる）
       const plateHalf = Math.min(w / 2, (fontSize * [...cue.name].length) / 2 + SUMMON_MARGIN)
       plate.position.set(Math.max(plateHalf, Math.min(w - plateHalf, baseX + lungeX)), baseY)
