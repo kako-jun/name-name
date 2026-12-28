@@ -41,6 +41,7 @@ const okResult = (warnings: string[] = []): FieldBuildResult =>
 
 const loadAllDocs = vi.fn(() => Promise.resolve([]))
 const resolveScene = vi.fn(() => Promise.resolve(null))
+const readRepoSave = vi.fn((_id: string) => Promise.resolve('{}'))
 const entry = { sceneId: 'scene-a', x: 1, y: 2, facing: 'down' } as const
 const element = (
   <FieldPlayer
@@ -50,6 +51,7 @@ const element = (
     assetBaseUrl="http://api.test/api/projects/demo/assets/raw"
     loadAllDocs={loadAllDocs}
     resolveScene={resolveScene}
+    readRepoSave={readRepoSave}
   />
 )
 
@@ -268,6 +270,37 @@ describe('FieldPlayer', () => {
     render(element)
     await screen.findByRole('alert')
     expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('?save= はリポの再開点を読んで startFieldGame に渡し、localStorage に書かない (#1265)', async () => {
+    window.history.replaceState(null, '', '/play/demo?save=playroom_walk')
+    readRepoSave.mockResolvedValueOnce(
+      JSON.stringify({ rpg: { party: [{ id: 'C001', form: 'child' }] } })
+    )
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    render(element)
+    await waitFor(() => expect(startFieldGameMock).toHaveBeenCalledTimes(1))
+    expect(readRepoSave).toHaveBeenCalledWith('playroom_walk')
+    expect(loadFieldConfigMock.mock.calls[0][0]).toMatchObject({ savedForms: { C001: 'child' } })
+    const opts = startFieldGameMock.mock.calls[0][0] as StartFieldGameOptions
+    expect(opts.repoSave?.id).toBe('playroom_walk')
+    expect(setItem).not.toHaveBeenCalled()
+    // メニューの「ロード」はスロットから。再開点は引き継がない
+    await act(async () => opts.onLoadRequest?.(1))
+    await waitFor(() => expect(startFieldGameMock).toHaveBeenCalledTimes(2))
+    const second = startFieldGameMock.mock.calls[1][0] as StartFieldGameOptions
+    expect(second.search).toBe('?resume=1')
+    expect(second.repoSave).toBeUndefined()
+  })
+
+  it('?save= の再開点が無ければ、起動したうえでエラーを出す (#1265)', async () => {
+    window.history.replaceState(null, '', '/play/demo?save=nothing')
+    readRepoSave.mockRejectedValueOnce({ status: 404 })
+    render(element)
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      '再開点（nothing）がありません'
+    )
+    expect(startFieldGameMock).toHaveBeenCalledTimes(1)
   })
 
   it('onLoadRequest で前回を dispose して ?resume=<slot> の復元経路で作り直す(URL は書き換えない)', async () => {

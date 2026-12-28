@@ -1,6 +1,6 @@
 ---
 name: resume-demo
-description: 状態を用意して起動する。セーブ JSON を localStorage に入れ /play/sit-by-me?resume=0（旧経路は field.html?resume=0&config=<世界設定のURL>）で任意の局面（パーティ・所持品・現在地・戦闘中）から再開して確認する。デモ・不具合再現・機能の実機確認に使う
+description: 状態を用意して起動する。/play/sit-by-me?save=<再開点ID> でリポの再開点から、または localStorage に入れたセーブから ?resume=0（旧経路は field.html?resume=0&config=<世界設定のURL>）で任意の局面（パーティ・所持品・現在地・戦闘中）から再開して確認する。デモ・不具合再現・機能の実機確認に使う
 ---
 
 任意の局面をセーブ JSON として先に用意し、そこから再開して確認する。専用のサンプルマップや `?fixture=dummy` の入口は無い（#1051 で廃止）。現行の読み先は `/play/sit-by-me`（#1144）で、入口は sit-by-me の `play/README.md`（再開点の一覧・手順）、サンプルMAPの仕様の入口は同 `docs/demo/README.md`。
@@ -10,8 +10,8 @@ description: 状態を用意して起動する。セーブ JSON を localStorage
 ## 手順
 
 1. セーブ JSON を用意する（形式は `frontend/src/game/rpgSave.ts` の `RpgSaveState`。書き方と例は正本の「セーブの書き方」）
-2. localStorage のキー `name-name-save-sit-by-me-<slot>`（現行）に入れる。sit-by-me の再開点は `play/saves/<再開点ID>.save.json`
-3. `/play/sit-by-me?resume=0`（slot 0。`1` / `2` / `quick` も可）で開く。**旧経路**: キー `name-name-save-field-<slot>` ＋ `field.html?resume=0&config=<世界設定のURL>`（`?config=` は必須で同梱の既定設定は無い。寺町の世界設定は現在無いので、そのままでは動かない）
+2. リポにある再開点（`play/saves/<再開点ID>.save.json`）は `/play/sit-by-me?save=<再開点ID>` で開くだけ（localStorage に入れない）
+3. 手元で作ったセーブは localStorage のキー `name-name-save-sit-by-me-<slot>` に入れて `/play/sit-by-me?resume=0`（slot 0。`1` / `2` / `quick` も可）で開く。**旧経路**: キー `name-name-save-field-<slot>` ＋ `field.html?resume=0&config=<世界設定のURL>`（`?config=` は必須で同梱の既定設定は無い。寺町の世界設定は現在無いので、そのままでは動かない）
 4. `window.field.rpg()` で今の局面をセーブ形式で読み、意図どおりか確認する（`saveRpg(slot)` で書き戻せる）
 
 ## 自動操作の注意

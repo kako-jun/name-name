@@ -2,19 +2,28 @@
 
 任意の局面（パーティ・所持品・装備・所持金・フィールドの現在地・戦闘中の状態）を**セーブデータとして先に用意し、そこから再開して起動する**ための手順。デモ・不具合の再現・見た目の確認は、すべてこの一通りで行う（専用のサンプルマップや状態の作り方は持たない。#1021）。
 
-- デモはマップ以外 sit-by-me の実ゲームと同じ内容。台帳に定義が無い機能はデモを作らず、自動テスト（ハーネス・vitest）で確認する。確認は、sit-by-me の `/play/sit-by-me`（#1144。name-name の worker が sit-by-me の `play/` を読む）に、再開点のセーブを入れて `?resume=` で開く 1 本が現行の経路。入口は sit-by-me の [`play/README.md`](https://github.com/kako-jun/sit-by-me/blob/main/play/README.md)（台帳から生成。再開点の一覧と手順の正本）、サンプルのマップ（`sample_field`）の仕様の入口は sit-by-me の [`docs/demo/README.md`](https://github.com/kako-jun/sit-by-me/blob/main/docs/demo/README.md)。本ガイドの `field.html?resume=0&config=<URL>` と `teramachi-bathhouse-battle.save.json` は**旧経路**（`?config=` で世界設定を渡す形。同梱の設定は #1066 で削除済みで、寺町の世界設定は現在どこにも無いので、そのままでは動かない）。セーブの書式・持ち越しの規則・未対応事項は、どちらの経路でも同じ
+- デモはマップ以外 sit-by-me の実ゲームと同じ内容。台帳に定義が無い機能はデモを作らず、自動テスト（ハーネス・vitest）で確認する。確認は、sit-by-me の `/play/sit-by-me`（#1144。name-name の worker が sit-by-me の `play/` を読む）を、`?save=<再開点ID>` で開く 1 本が現行の経路。入口は sit-by-me の [`play/README.md`](https://github.com/kako-jun/sit-by-me/blob/main/play/README.md)（台帳から生成。再開点の一覧と手順の正本）、サンプルのマップ（`sample_field`）の仕様の入口は sit-by-me の [`docs/demo/README.md`](https://github.com/kako-jun/sit-by-me/blob/main/docs/demo/README.md)。本ガイドの `field.html?resume=0&config=<URL>` と `teramachi-bathhouse-battle.save.json` は**旧経路**（`?config=` で世界設定を渡す形。同梱の設定は #1066 で削除済みで、寺町の世界設定は現在どこにも無いので、そのままでは動かない）。セーブの書式・持ち越しの規則・未対応事項は、どちらの経路でも同じ
 - フィールドメニューの「ロード」（セーブの隣。#1131）は、内部で同じ `?resume=<スロット>` の入口に乗る（field.html はその付いた URL にリロードする）。`?resume=` は開発者向けの裏技のまま残る。メニューの「セーブ」で書いたスロットを「ロード」で読み戻す往復が、手で確かめる一番短い手順（`window.field.rpg()` で保存位置に戻ったことを見る）
 - 従来のデモの入口（`?fixture=dummy`）は無い
-- 状態の与え方は **localStorage のセーブ（JSON）を先に作ってから、`?resume=` で開く** の一通り
+- 状態の与え方は **セーブ（JSON）を先に作ってから、そこから再開して開く** の一通り。読み元は、ゲームのリポの再開点（`?save=`）か、localStorage のスロット（`?resume=`）
 - セーブ形式が正（`frontend/src/game/rpgSave.ts` の `RpgSaveState`）。`startFrom({ rpg })` も同じ形式を受ける（[デバッガガイド](./debugger.md) / [ADR 0002 §6](../adr/0002-deterministic-state-and-debuggability.md)）
 - 再開できるのは一枚絵フィールド（`field.html`）。ノベル側（`NovelRenderer`）は `rpg` を解釈せず持ち回すだけ
 
 ## 手順（`/play/sit-by-me`。現行）
 
-1. sit-by-me の `play/saves/<再開点ID>.save.json`（一覧は `play/README.md`）を選ぶ
-2. `/play/sit-by-me` を開くのと同じオリジンのコンソールで、キー `name-name-save-sit-by-me-0`（`name-name-save-<プロジェクト名>-<スロット>`。`PlayerScreen` が `docKey` にプロジェクト名を渡す）に `localStorage.setItem` する
-3. `/play/sit-by-me?resume=0` を開く（スロットは `0`〜`2`・`quick`）。再開の仕組みは下の旧経路と同じ（`fieldResume.ts`）
-4. `window.field.rpg()` などでの確認、失敗時の扱いは旧経路の 4・5 と同じ
+1. sit-by-me の再開点（`play/saves/<再開点ID>.save.json`。一覧は `play/README.md`）を選ぶ
+2. `/play/sit-by-me?save=<再開点ID>` を開く（例: `?save=playroom_walk`）。スマホでもこの URL を開くだけでよく、コンソール操作は要らない
+3. `window.field.rpg()` などでの確認は旧経路の 4 と同じ
+
+`?save=` の規則（#1265。`field/repoSave.ts`）:
+
+- 読み元は、脚本の置き場所（`scriptsDirs` の `fallbackLang` のもの）の 1 つ上の `saves/<ID>.save.json`（`play/ja` なら `play/saves/`）。脚本と同じ Worker の contents API で、公開ブランチ（`main`）から取得する
+- 復元・検証は `?resume=` と同じ（`fieldResume.ts`）。localStorage のセーブスロットは読み書きしない。両方指定したら `?save=` が優先
+- ID は英数字・`_`・`-`（64 文字まで）。不正な ID・無い再開点・壊れたセーブは、理由を画面に出して設定の開始位置から始める
+- メニューの「ロード」は従来どおり localStorage のスロットから読む（URL は書き換えないので、ページを再読み込みすると再開点からに戻る）
+- 一枚絵フィールド作品だけで効く
+
+手元で書き換えたセーブを試すときは、localStorage のキー `name-name-save-sit-by-me-<スロット>`（`name-name-save-<プロジェクト名>-<スロット>`。`0`〜`2`・`quick`）に `setItem` して `?resume=<スロット>` で開く。
 
 ## 手順（旧経路。`field.html?resume=0&config=`）
 

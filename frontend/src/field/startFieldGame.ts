@@ -162,6 +162,7 @@ import {
   itemsWithCounts,
   itemNamesFromConfig,
   loadResume,
+  resumeFromRepoSave,
   mergeFlags,
   planResumeBattle,
   planScriptedResumeStart,
@@ -170,6 +171,7 @@ import {
   resumeBattleEngineOptions,
 } from './fieldResume'
 import { SaveManager } from '../game/SaveManager'
+import type { RepoSave } from './repoSave'
 import {
   FieldMenuScreen,
   MENU_FONT_FAMILY,
@@ -302,6 +304,8 @@ export interface StartFieldGameOptions {
   docKey: string
   /** `?resume=` を読む URL の search 部 */
   search: string
+  /** `?save=` で読んだリポの再開点 (#1265)。あれば `?resume=`（localStorage）より優先する */
+  repoSave?: RepoSave
   /** 論理サイズ固定の戦闘が class を付ける要素（既定 document.body。field.html の CSS が body.battle-contain を見る） */
   containHost?: HTMLElement
   /**
@@ -457,7 +461,10 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     if (hud) hud.info.textContent = text
   }
   // セーブからの途中再開 (#1021)。`?resume=<0|1|2|quick>`。状態は localStorage のセーブ（`SaveSlotData.rpg`）で与える
-  const resume = loadResume(search, config, new SaveManager(docKey))
+  // `?save=` (#1265) はリポの再開点。復元・検証は同じ
+  const resume = opts.repoSave
+    ? resumeFromRepoSave(opts.repoSave, config)
+    : loadResume(search, config, new SaveManager(docKey))
   const resumed = resume.kind === 'ok' ? resume.resolved : null
   if (resume.kind === 'error')
     setResumeNotice(`セーブから再開できません（設定の開始位置から始めます）\n${resume.message}`)
