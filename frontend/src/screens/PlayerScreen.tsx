@@ -6,6 +6,7 @@ import type { Event, EventDocument, EventScene } from '../types'
 import type { RPGProject } from '../types/rpg'
 import { parseMarkdown } from '../wasm/parser'
 import { findRpgSceneIndex, rpgProjectFromDoc } from '../game/rpgProjectFromDoc'
+import { collectPreRpgNovelEvents, hasPlayableNovelEvent } from '../game/preRpgNovel'
 import { fieldEntryOfDoc } from '../field/fieldEntryOfDoc'
 import { docsOf } from '../field/fieldPlayDeps'
 import { repoSavePath } from '../field/repoSave'
@@ -683,13 +684,33 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
 
   // RPG シーン（最初の RPG シーンのみ採用 — 編集と違いプレイヤーは選択 UI を出さない）。
   // #284 S1: RPG 判定は **エントリ doc 限定**。サブ MD に RPG シーンがあっても拾わない（未対応）。
+  const rpgScenePos = useMemo(() => (doc ? findRpgSceneIndex(doc) : null), [doc])
   const rpgProject: RPGProject | null = useMemo(() => {
-    if (!doc) return null
-    const found = findRpgSceneIndex(doc)
-    if (!found) return null
-    const sceneId = doc.chapters[found.chapterIndex]?.scenes[found.sceneIndex]?.id ?? undefined
+    if (!doc || !rpgScenePos) return null
+    const sceneId =
+      doc.chapters[rpgScenePos.chapterIndex]?.scenes[rpgScenePos.sceneIndex]?.id ?? undefined
     return rpgProjectFromDoc(doc, sceneId, projectName)
-  }, [doc, projectName])
+  }, [doc, rpgScenePos, projectName])
+
+  // RPG シーンより前のノベルパート (#1277、#1070 の片道ハンドオフ)。
+  // 再生可能なノベルイベントが RPG シーンより前にあれば、まず NovelPlayer で
+  // その部分だけを再生し、終劇したら RPGPlayer へ切り替える。deep-link
+  // (?scene=) / debug 起点では従来どおり即 RPGPlayer。RPG シーン後のノベル
+  // シーン（エンディング等）への復帰は #1070 本体で扱う（本対応の対象外）。
+  const preRpgEvents = useMemo(
+    () => (doc && rpgScenePos ? collectPreRpgNovelEvents(doc, rpgScenePos) : []),
+    [doc, rpgScenePos]
+  )
+  const [preRpgDone, setPreRpgDone] = useState(false)
+  useEffect(() => {
+    setPreRpgDone(false)
+  }, [doc])
+  const showPreRpgNovel =
+    rpgProject !== null &&
+    !preRpgDone &&
+    startSceneId === null &&
+    !hasDebugStart &&
+    hasPlayableNovelEvent(preRpgEvents)
 
   // 一枚絵フィールド作品 (#1135): エントリ md の最初の再生イベントが `[フィールド: …]`。
   // RPG(rpgProject)を先に評価する(RpgMap と Field が同居する md は RPG のまま。同居は #1070)
@@ -990,16 +1011,17 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
               {t('screen.notReadyBody')}
             </p>
           </div>
-        ) : rpgProject !== null ? (
+        ) : rpgProject !== null && !showPreRpgNovel ? (
           // RPG シーンを含むプロジェクトは RPGPlayer を優先する。
-          // ノベル+RPG の遷移制御は #1070 で扱う。
+          // ただし RPG シーンより前に再生可能なノベルパートがある場合は
+          // 先に NovelPlayer で再生する (#1277)。ノベル+RPG の双方向遷移は #1070。
           <RPGPlayer
             gameData={rpgProject}
             view={rpgProject.view}
             assetBaseUrl={assetBaseUrl}
             dialogStyle={doc?.dialog_style ?? null}
           />
-        ) : fieldEntry !== null && entryPathRef.current !== null ? (
+        ) : fieldEntry !== null && entryPathRef.current !== null && !showPreRpgNovel ? (
           // エントリ md が `[フィールド: …]` で始まる作品は FieldPlayer (#1135)。
           <FieldPlayer
             entry={fieldEntry}
@@ -1127,7 +1149,14 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
             // 全 MD 横断で埋めることでクロスファイルのシーンジャンプ（→ シーンID）・
             // セーブ復元・debug startFrom を解決する（再生ストリームは置換しない）。
             // ※ scenes= は使わない（setScenes は再生を scenes[0] だけに差し替えてしまう）。
-            events={novelEvents}
+            events={showPreRpgNovel ? preRpgEvents : novelEvents}
+            onStoryEndedChange={
+              showPreRpgNovel
+                ? (ended) => {
+                    if (ended) setPreRpgDone(true)
+                  }
+                : undefined
+            }
             jumpSceneIndex={allScenes}
             sceneLangs={sceneLangs}
             onResolveMissingScene={resolveMissingScene}
