@@ -171,7 +171,7 @@ describe('supportedCommands / resolveNpcCommands', () => {
     expect(resolveNpcCommands('onlyWait', events, warn)).toBeUndefined()
     expect(resolveNpcCommands('moveWait', events, warn)).toBeUndefined()
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('実行できる台詞・場面移動・戦闘がありません')
+      expect.stringContaining('実行できる台詞・場面移動・戦闘・買い物がありません')
     )
   })
   it('Narration だけでも会話になる', () => {

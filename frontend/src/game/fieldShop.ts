@@ -5,7 +5,7 @@
  */
 import type { EventCommand } from '../types'
 import type { BattleItemEntry } from './battleMenu'
-import type { FieldScriptEvents } from './fieldScript'
+import { strippedShopEvents, type FieldScriptEvents } from './fieldScript'
 import type { FieldMenuItemDef } from './fieldMenu'
 import type { FieldUseOutcome, FieldUseRequest } from './FieldMenuScreen'
 import type { MenuEntry } from './fieldMenuScreens'
@@ -160,27 +160,29 @@ export function checkShopCommands(
   const out: FieldScriptEvents = new Map()
   for (const [name, commands] of events) {
     const where = `[field] [イベント ${name}] の [買い物:]`
-    out.set(
-      name,
-      commands.flatMap<EventCommand>((c) => {
-        if (c.type !== 'Shop') return [c]
-        if (!hasMenu) {
-          warnings.push(`${where} には [メニュー] が必要です（読み飛ばします）`)
-          return []
-        }
-        const known = c.items.filter((id) => {
-          const item = items.find((i) => i.id === id)
-          if (!item)
-            warnings.push(
-              `${where} の "${id}" は店で売れる [アイテム] にありません（並べません。刀・防具はアプリストアだけ）`
-            )
-          else if (item.price === undefined)
-            warnings.push(`${where} の "${id}" に 価格 がありません（買えません）`)
-          return !!item
-        })
-        return known.length > 0 ? [{ ...c, items: known }] : []
+    let stripped = false
+    const kept = commands.flatMap<EventCommand>((c) => {
+      if (c.type !== 'Shop') return [c]
+      if (!hasMenu) {
+        warnings.push(`${where} には [メニュー] が必要です（読み飛ばします）`)
+        stripped = true
+        return []
+      }
+      const known = c.items.filter((id) => {
+        const item = items.find((i) => i.id === id)
+        if (!item)
+          warnings.push(
+            `${where} の "${id}" は店で売れる [アイテム] にありません（並べません。刀・防具はアプリストアだけ）`
+          )
+        else if (item.price === undefined)
+          warnings.push(`${where} の "${id}" に 価格 がありません（買えません）`)
+        return !!item
       })
-    )
+      if (known.length === 0) stripped = true
+      return known.length > 0 ? [{ ...c, items: known }] : []
+    })
+    if (stripped) strippedShopEvents.add(kept)
+    out.set(name, kept)
   }
   return { events: out, warnings }
 }

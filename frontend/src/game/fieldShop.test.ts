@@ -6,7 +6,12 @@ import {
   SHOP_SCREEN_ID,
   type FieldShopDeps,
 } from './fieldShop'
-import { resolveNpcCommands, resolveTriggerCommands, type FieldScriptEvents } from './fieldScript'
+import {
+  resolveBattleNextCommands,
+  resolveNpcCommands,
+  resolveTriggerCommands,
+  type FieldScriptEvents,
+} from './fieldScript'
 import { itemsRaw } from '../field/fieldRawMaster'
 import { buildRpgSaveSlot, type RpgSaveState } from './rpgSave'
 import type { ItemDef } from '../types'
@@ -182,5 +187,26 @@ describe('createFieldShopController (#1085)', () => {
     await createFieldShopController({ ...deps, openScreen }).openShop(['x'])
     expect(openScreen).not.toHaveBeenCalled()
     warn.mockRestore()
+  })
+})
+
+describe('checkShopCommands: 戦闘の 次= の先 (#1085)', () => {
+  it.each([
+    ['全 id が無効', ['x'], true],
+    ['[メニュー] なし', ['a'], false],
+  ])('%s で買い物だけのイベントが空になっても分岐先として残る', (_, ids, hasMenu) => {
+    const source: FieldScriptEvents = new Map([['lose', [{ type: 'Shop' as const, items: ids }]]])
+    const { events } = checkShopCommands(source, [{ id: 'a', name: '品A', price: 1 }], hasMenu)
+    expect(resolveBattleNextCommands('lose', events, () => {})).toEqual([])
+    expect(resolveTriggerCommands('lose', events, () => {})).toBeUndefined()
+  })
+
+  it('買い物の警告文は「買い物」を挙げる', () => {
+    const warn = vi.fn()
+    const events: FieldScriptEvents = new Map([['e', []]])
+    resolveNpcCommands('e', events, warn)
+    resolveTriggerCommands('e', events, warn)
+    for (const [msg] of warn.mock.calls) expect(msg).toContain('買い物')
+    expect(resolveBattleNextCommands('e', events, () => {})).toBeUndefined()
   })
 })
