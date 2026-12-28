@@ -2733,3 +2733,29 @@ describe('parseConfig party[].levelUp (#206)', () => {
     expect(r.value.levelUp.hero.expTable).toEqual([30, 10, 10, 0])
   })
 })
+
+describe('イベントの仲間の歩行絵と操作キャラ (#1269)', () => {
+  const frames = ['1.png', '2.png', '3.png']
+  const walk = { sprites: { up: frames, down: frames, left: frames, right: frames } }
+  const party = (extra: Raw = {}) => [
+    { id: 'a', name: 'A', hp: 1, mp: 0, atk: 1, def: 1, agi: 1, character: 'C1' },
+    { id: 'b', name: 'B', hp: 1, mp: 0, atk: 1, def: 1, agi: 1, character: 'C2', ...extra },
+  ]
+
+  it('party[].walk は id 別の partyWalk になり、URL を解決する', () => {
+    const c = ok(mutated((r) => (r.party = party({ walk }))))
+    expect(Object.keys(c.partyWalk!)).toEqual(['b'])
+    expect(c.partyWalk!.b.sprites.down[0]).toBe('https://example.com/field/1.png')
+  })
+
+  it('操作キャラは player.character と同じ人物の味方。無ければ先頭', () => {
+    expect(ok(mutated((r) => (r.party = party()))).leaderId).toBe('a')
+    const c = ok(
+      mutated((r) => {
+        r.party = party()
+        r.player = { ...(r.player as Raw), character: 'C2' }
+      })
+    )
+    expect(c.leaderId).toBe('b')
+  })
+})

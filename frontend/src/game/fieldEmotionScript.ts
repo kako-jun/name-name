@@ -82,6 +82,8 @@ export interface EmotionResolveContext {
   companionName?: string | null
   /** いまのシーンにいる NPC（話者名 = `name`）。話者名が一致すれば `npc:<id>` を指す（同名は先勝ち）。#946 */
   npcs?: ReadonlyArray<{ id: string; name: string }>
+  /** イベントで出ている仲間 (#1269)。名前が一致すれば `member:<id>`（同行者の名前より優先） */
+  members?: ReadonlyArray<{ id: string; name: string }>
 }
 
 /** `Event.Emotion` の中身を解決する。解決できなければ警告つきで null（呼び出し側は無視する） */
@@ -96,6 +98,8 @@ export function resolveEmotion(
     (ctx.protagonist && ev.target === ctx.protagonist)
   )
     target = 'player'
+  else if (ctx.members?.some((m) => m.name === ev.target))
+    target = `member:${ctx.members.find((m) => m.name === ev.target)!.id}`
   else if (
     ev.target === EMOTION_COMPANION_TARGET ||
     (ctx.companionName && ev.target === ctx.companionName)

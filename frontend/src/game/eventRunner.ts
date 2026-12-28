@@ -5,7 +5,7 @@
  * DialogBox への委譲・NPC 移動・Wait を担当。
  * TopDownRenderer から呼ばれ、実行中は inputLocked = true を維持する。
  */
-import type { Direction, EventCommand } from '../types'
+import type { Direction, EventCommand, PartyPosition } from '../types'
 import type { DialogBox } from './DialogBox'
 import type { BattleResult } from './loot'
 
@@ -37,7 +37,25 @@ export interface EventEmotionHost {
  * 移動（暗転・読み込み・到着）が終わったら resolve する。ランナーはそれまでキューを止める
  */
 export interface EventSceneHost {
-  moveScene(scene: string, x?: number, y?: number, direction?: Direction): Promise<void>
+  /** `onArrive` は移動先へ切り替えた直後（暗転が明ける前）に呼ぶ。移動しないときは呼ばない */
+  moveScene(
+    scene: string,
+    x?: number,
+    y?: number,
+    direction?: Direction,
+    onArrive?: () => void
+  ): Promise<void>
+}
+
+/**
+ * 脚本の `[仲間移動:]` `[仲間配置:]` `[仲間合流]` (#1269) を実行するためのホスト側の口。渡さないときは警告して次へ進む。
+ * `finishParty` はイベントの終わりに呼び、出ている仲間を戻す（待つものが無ければ null）
+ */
+export interface EventPartyHost {
+  moveParty(members: readonly PartyPosition[]): Promise<void>
+  placeParty(members: readonly PartyPosition[]): void
+  mergeParty(): Promise<void>
+  finishParty(): Promise<void> | null
 }
 
 /**
@@ -61,6 +79,7 @@ export class EventRunner {
   private emotionHost: EventEmotionHost | undefined
   private sceneHost: EventSceneHost | undefined
   private shopHost: EventShopHost | undefined
+  private partyHost: EventPartyHost | undefined
   /** `run` ごとに進める世代。戦闘の待ちの間に `destroy` / 次の `run` があったら、古い待ちの続きを捨てる */
   private generation = 0
   private branchDepth = 0
@@ -71,7 +90,8 @@ export class EventRunner {
     battleHost?: EventBattleHost,
     emotionHost?: EventEmotionHost,
     sceneHost?: EventSceneHost,
-    shopHost?: EventShopHost
+    shopHost?: EventShopHost,
+    partyHost?: EventPartyHost
   ) {
     this.dialogBox = dialogBox
     this.npcMover = npcMover
@@ -79,6 +99,7 @@ export class EventRunner {
     this.emotionHost = emotionHost
     this.sceneHost = sceneHost
     this.shopHost = shopHost
+    this.partyHost = partyHost
   }
 
   get isRunning(): boolean {
@@ -111,10 +132,12 @@ export class EventRunner {
   private step(): void {
     const cmd = this.queue.shift()
     if (!cmd) {
-      this.running = false
-      const cb = this.onComplete
-      this.onComplete = undefined
-      cb?.()
+      this.finish()
+      return
+    }
+
+    if (cmd.type === 'PartyMove' || cmd.type === 'PartyPlace' || cmd.type === 'PartyMerge') {
+      this.runParty(cmd)
       return
     }
 
@@ -177,6 +200,60 @@ export class EventRunner {
     this.step()
   }
 
+  /** キューが尽きた。出ている仲間がいれば戻り切るまで実行中のままにする (#1269) */
+  private finish(): void {
+    const complete = (): void => {
+      this.running = false
+      const cb = this.onComplete
+      this.onComplete = undefined
+      cb?.()
+    }
+    const back = this.partyHost?.finishParty()
+    if (!back) {
+      complete()
+      return
+    }
+    this.waitFor(back, '仲間の合流', complete)
+  }
+
+  /** 非同期の命令を待ってから `next`。その間に `destroy` / 次の `run` があれば捨てる */
+  private waitFor(p: Promise<void>, label: string, next: () => void): void {
+    const gen = this.generation
+    const resume = (): void => {
+      if (gen === this.generation && this.running) next()
+    }
+    p.then(resume, (e: unknown) => {
+      console.warn(`[EventRunner] ${label}で例外`, e)
+      resume()
+    })
+  }
+
+  private runParty(
+    cmd: Extract<EventCommand, { type: 'PartyMove' | 'PartyPlace' | 'PartyMerge' }>
+  ): void {
+    const host = this.partyHost
+    if (!host) {
+      console.warn('[EventRunner] 仲間の命令を実行できない（ホストが仲間に対応していない）')
+      this.step()
+      return
+    }
+    if (cmd.type === 'PartyPlace') {
+      host.placeParty(cmd.members)
+      this.step()
+      return
+    }
+    const p = cmd.type === 'PartyMove' ? host.moveParty(cmd.members) : host.mergeParty()
+    this.waitFor(p, '仲間の移動', () => this.step())
+  }
+
+  /** `[場面移動:]` の直後に続く `[仲間配置:]` は、暗転が明ける前に置く (#1269) */
+  private placeAhead(): void {
+    while (this.queue[0]?.type === 'PartyPlace') {
+      const cmd = this.queue.shift() as Extract<EventCommand, { type: 'PartyPlace' }>
+      this.partyHost?.placeParty(cmd.members)
+    }
+  }
+
   /** `[場面移動:]` (#1072)。移動が終わるまでキューを止める。ホストが無い・例外は警告して次へ進む */
   private runSceneMove(cmd: Extract<EventCommand, { type: 'SceneMove' }>): void {
     const host = this.sceneHost
@@ -188,7 +265,13 @@ export class EventRunner {
       return
     }
     const gen = this.generation
-    host.moveScene(cmd.scene, cmd.x, cmd.y, cmd.direction).then(
+    const moved =
+      this.queue[0]?.type === 'PartyPlace'
+        ? host.moveScene(cmd.scene, cmd.x, cmd.y, cmd.direction, () => {
+            if (gen === this.generation && this.running) this.placeAhead()
+          })
+        : host.moveScene(cmd.scene, cmd.x, cmd.y, cmd.direction)
+    moved.then(
       () => {
         if (gen === this.generation && this.running) this.step()
       },

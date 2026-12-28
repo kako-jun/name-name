@@ -9,6 +9,7 @@ import { buildFieldComposite } from './fieldComposite'
 import { baseBackEdgeParams } from '../game/spriteStyle'
 import { createFieldStands, createNpcStand, type FieldAcrylicFigure } from './acrylicFigure'
 import { createFlagStore } from './flagStore'
+import { createFieldParty, partyNamesInEvents, type PartyActor } from './fieldParty'
 import { configureTrace, traceOn, traceRec } from '../trace/trace'
 import {
   WORLD_Z,
@@ -78,6 +79,7 @@ import {
 import { scrollOffset, shakeOffset } from '../game/fieldMotion'
 import { FieldEmotionLayer, type EmotionHeads } from '../game/FieldEmotionLayer'
 import {
+  EMOTION_MEMBER_PREFIX,
   EMOTION_NPC_PREFIX,
   EMOTION_TARGETS,
   isCompanionShown,
@@ -590,6 +592,28 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     battleScripts ??= loaded?.battleScripts
     return loaded?.events
   })
+  // イベントで分かれて歩く仲間の歩行絵 (#1269)。脚本に名前が出る味方だけ読む。読めない仲間は警告して出さない
+  const partyTex = new Map<string, Record<Facing, Texture[]>>()
+  const pParty = pScript
+    .then(async (events) => {
+      const names = partyNamesInEvents(events?.values() ?? [])
+      await Promise.all(
+        config.party.map(async (m) => {
+          const w = config.partyWalk?.[m.id]
+          if (!w || m.id === config.leaderId || !(names.has(m.name) || names.has(m.id))) return
+          try {
+            const tex = {} as Record<Facing, Texture[]>
+            for (const f of FACINGS) tex[f] = await loadFrames(w.sprites[f])
+            partyTex.set(m.id, tex)
+          } catch (e) {
+            console.warn(
+              `[field] 仲間 ${m.name} の歩行絵を読めません（この仲間は出しません）: ${e instanceof Error ? e.message : String(e)}`
+            )
+          }
+        })
+      )
+    })
+    .catch(() => {}) // 脚本の失敗は下の join が扱う
   // 開始場面（背景・当たり判定）
   const pScene = ensureScene(startSceneId)
   // 描画モジュール（PixiJS の WebGLRenderer ほか）の取得は、開始場面の大きさが分かる前から始める。
@@ -647,6 +671,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     pScript,
     pScene,
     pApp,
+    pParty,
   ])
   // 従来の読み込み順（歩行絵 → 同行者 → 感情吹き出し → 脚本 → 開始場面 → 描画器）で最初の失敗を投げる。
   // 失敗しても、すでに始めた他の読み込みと戦闘の先読みは止めない（結果は捨てるだけ。起動のやり直しは再読み込み）
@@ -764,6 +789,16 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
       if (n.stand) world.addChild(n.stand.display) // 絵の直前（同じ zIndex なら奥）
       world.addChild(n.sprite)
     }
+  // イベントの仲間 (#1269)。普段は隠しておく
+  const partySprites = [...partyTex.keys()].map((id) => {
+    const sprite = new Sprite(Texture.EMPTY)
+    sprite.anchor.set(0.5, 1)
+    sprite.visible = false
+    const stand = createNpcStand(config.spriteStyle, acrylicParams)
+    if (stand) world.addChild(stand.display)
+    world.addChild(sprite)
+    return { id, sprite, stand }
+  })
   // 会話窓 (#841)。TopDown と同じ DialogBox。画面の大きさに合わせた箱と文字（シーンの大きさが変わると redraw で追従）
   /** window_style を書いた作品 = 設計どおりの会話窓（上下の配置・窓内の名前・感情吹き出しを隠す）(#1153) */
   const designedDialog = config.battle.windowStyle !== undefined
@@ -1070,6 +1105,12 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     if (!emotionLayer || battle || battleTransition.active || menuBusy()) return false
     if (!isEmotionTarget(target)) return false
     // 同行者が出ていないときは出せない（見えないまま時間だけ進むのを防ぐ）
+    // 仲間はイベントで出ている間だけ (#1269)
+    if (
+      target.startsWith(EMOTION_MEMBER_PREFIX) &&
+      !party.actor(target.slice(EMOTION_MEMBER_PREFIX.length))
+    )
+      return false
     if (
       target === 'companion' &&
       !isCompanionShown(!!config.assist, !!config.companion, companionAlpha)
@@ -1099,6 +1140,44 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     }
     return npcMoves.start(npc, { x, y }, resolveNpcSpeed(speed) * config.encounter.stepDistance)
   }
+  // ---- イベントの仲間 (#1269) ----
+  const party = createFieldParty({
+    members: config.party.map((m) => ({ id: m.id, name: m.name })),
+    leaderId: config.leaderId,
+    hasWalk: (id) => partyTex.has(id),
+    hero: {
+      get x() {
+        return pos.x
+      },
+      set x(x: number) {
+        pos = { x, y: pos.y }
+      },
+      get y() {
+        return pos.y
+      },
+      set y(y: number) {
+        pos = { x: pos.x, y }
+      },
+      get facing() {
+        return facing4(facing)
+      },
+      set facing(f: Facing) {
+        // 同じ 4 方向なら斜めの向きを保つ
+        if (f !== facing4(facing)) facing = f
+      },
+    },
+    stepPx: config.encounter.stepDistance,
+    snapHero: (p) => snapToWalkable(scene.mask, p, 80),
+  })
+  /** 同行者と同じ人が仲間として出ている間は、同行者の絵を出さない（2 人に見えないように） */
+  const companionIsOut = (): boolean =>
+    party
+      .actors()
+      .some(
+        (a) =>
+          a.name === config.companion?.name ||
+          config.partyWalk?.[a.id]?.sprites.down[0] === config.companion?.sprites.down[0]
+      )
   // ---- 店 (#1085) ----
   const shopController = createFieldShopController({
     items: config.items,
@@ -1130,13 +1209,26 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
       createFieldEmotionHost(
         () => ({
           emotions: emotionSheets ?? {},
+          protagonist: config.party.find((m) => m.id === config.leaderId)?.name ?? null,
+          members: party.actors(),
           companionName: config.companion?.name ?? null,
           npcs: currentNpcs().map((n) => ({ id: n.id, name: n.def.name })),
         }),
         showEmotion
       ),
-      { moveScene: (to, x, y, dir) => moveSceneFromEvent(to, x, y, dir) },
-      { openShop: (ids) => shopController.openShop(ids) }
+      { moveScene: (to, x, y, dir, onArrive) => moveSceneFromEvent(to, x, y, dir, onArrive) },
+      { openShop: (ids) => shopController.openShop(ids) },
+      {
+        moveParty: (members) => party.move(members),
+        placeParty: (members) => party.place(members),
+        mergeParty: () => party.merge(),
+        finishParty: () => {
+          // 脚本で主人公を動かした先の踏み込みトリガーは、出て入り直すまで起こさない
+          if (party.takeHeroMoved())
+            insideTriggers = initialInside(pos, config.scenes[sceneId].triggers ?? [])
+          return party.finish()
+        },
+      }
     )
   )
   const startTalk = (npc: NpcRuntime): void => {
@@ -1434,6 +1526,8 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     switched: boolean
     /** ワープが終わった（到着して暗転が明けた、または中止した）とき。脚本の `[場面移動:]` (#1072) が待つ */
     onEnd?: () => void
+    /** 移動先へ切り替えた直後（暗転が明ける前）(#1269) */
+    onArrive?: () => void
   }
   let warpRun: WarpRun | null = null
   /** ワープを中止して元のシーンへ戻す（覆いの色も黒に戻す。flash の白が端リンクのフェードに残らないように） */
@@ -1456,7 +1550,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     return true
   }
   /** ワープの実行を始める（始められるかの判定は呼び出し側）。`startWarp` と脚本の `[場面移動:]` の共通部 */
-  const beginWarpRun = (warp: FieldWarp, onEnd?: () => void): void => {
+  const beginWarpRun = (warp: FieldWarp, onEnd?: () => void, onArrive?: () => void): void => {
     const run: WarpRun = {
       warp,
       t: 0,
@@ -1469,6 +1563,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
       ready: null,
       switched: false,
       onEnd,
+      onArrive,
     }
     run.next.then(
       (s) => {
@@ -1493,7 +1588,8 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     to: string,
     x?: number,
     y?: number,
-    dir?: Direction
+    dir?: Direction,
+    onArrive?: () => void
   ): Promise<void> => {
     if (!hasOwn(config.scenes, to)) {
       console.warn(`[field] [場面移動: ${to}] の場面がありません（移動しません）`)
@@ -1517,7 +1613,8 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
           effect: 'fade',
           timing: { ...WARP_DEFAULTS.fade },
         },
-        resolve
+        resolve,
+        onArrive
       )
     })
   }
@@ -1555,6 +1652,8 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
         movingMs = 0
         run.switched = true
         showError(null)
+        if (run.onArrive) run.onArrive()
+        else prestage()
       }
     }
     const smp = sampleWarp(timing, run.t)
@@ -1630,6 +1729,29 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     triggerQueue.push(...r.fired)
   }
 
+  /**
+   * 場面転換型のイベント (#1269): 入った場面の auto イベントが `[仲間配置:]` で始まるなら、暗転が明ける前に置く
+   * （イベントの実行でもう一度置いても同じ位置）
+   */
+  const prestage = (): void => {
+    if (isTalking()) return
+    const fired = autoTriggers({
+      sceneId,
+      triggers: config.scenes[sceneId].triggers ?? [],
+      onceFired,
+      resumedStart,
+    })
+    for (const t of fired) {
+      const commands = resolveTriggerCommands(t.event, scriptEvents, () => {})
+      if (!commands) continue
+      for (const c of commands) {
+        if (c.type !== 'PartyPlace') break
+        party.place(c.members)
+      }
+      return
+    }
+  }
+
   /** NPC の置き場所を警告済みのシーン（入るたびに繰り返さない） */
   const npcChecked = new Set<string>()
   // 場面のまわりの先読み (#1241)。場面に入るたび（起動・端の出口・ワープ）、その場面のエンカウントの戦闘の絵 → 隣の場面 → 隣のエンカウントの絵の順に読む
@@ -1649,6 +1771,8 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     traceRec('f.scene', { id: s.id, x: Math.round(pos.x), y: Math.round(pos.y) })
     // 場面が変わったら進行中の NPC 移動は打ち切る（resolve してイベントを止めたままにしない）
     npcMoves.clear()
+    // イベントの仲間は前の場面の座標なので消す (#1269)
+    party.clear()
     // 場面に入った: auto のトリガーを起こす印を立て、踏み込みの「円の中」を空にする (#1072)
     pendingAuto = true
     insideTriggers = new Set()
@@ -1690,6 +1814,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     fade.tint = 0x000000
   }
   applyScene(scene)
+  prestage()
   // セーブから再開した直後は、再開地点がすでに円の中でも踏み込みを起こさない（auto の抑止と揃える。出て入り直すと起こる） (#1072)
   if (resumed) insideTriggers = initialInside(pos, config.scenes[sceneId].triggers ?? [])
   fade.alpha = 0
@@ -2152,6 +2277,9 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
 
     clockMs += dt
     npcMoves.tick(dt)
+    party.tick(dt)
+    // イベントで主人公が歩いている間は歩行コマを進める (#1269)
+    if (isTalking()) movingMs = party.heroMoving() ? movingMs + dt : 0
     if (!warpRun && !transition) pumpTriggers()
     if (warpRun) {
       // ワープ中は入力・移動・エンカウントを止める（描画の時計だけ進む）
@@ -2212,6 +2340,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
               emotionLayer?.clearNpcs() // NPC の吹き出しはシーンごと
               applyScene(dst)
               pos = landing
+              prestage()
               // 端リンクで橙の上に着いたら、押されて渡る状態でラッチして続ける
               assistRt = arrival.runtime
               disarmed = back
@@ -2391,12 +2520,42 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
         x: n.x,
         y: n.y - n.textures[n.facing].height * n.sprite.scale.y,
       }
+    // イベントの仲間 (#1269)。足元 y で前後を決める（重なる位置では主人公の後ろ）
+    for (const m of partySprites) {
+      const a: PartyActor | undefined = party.actor(m.id)
+      m.sprite.visible = !!a
+      if (!a) {
+        if (m.stand) m.stand.display.visible = false
+        continue
+      }
+      const frame = fieldFrames(
+        a.moving,
+        a.movingMs,
+        config.player.frameMs,
+        config.partyWalk![m.id]
+      ).player
+      const mtex = partyTex.get(m.id)![a.facing][frame]
+      const ms = playerScale(
+        resolvePlayerHeight(config.scenes[sceneId].playerHeight, config.player.height),
+        mtex.height
+      )
+      m.sprite.texture = mtex
+      m.sprite.scale.set(ms, ms)
+      m.sprite.position.set(a.x, a.y)
+      m.sprite.zIndex = npcZ(a.y, pos.y, h)
+      if (m.stand) {
+        m.stand.display.zIndex = m.sprite.zIndex
+        m.stand.update(mtex, mtex.height * ms, false, a.x, a.y)
+      }
+      heads[`${EMOTION_MEMBER_PREFIX}${m.id}`] = { x: a.x, y: a.y - mtex.height * ms }
+    }
     // 同行者 (#862): 主人公の後ろ。ghost（半透明）はフラグで切り替わる
     const ctex = config.companion ? companionTex[facing4(facing)] : undefined
     if (
       config.assist &&
       config.companion &&
       ctex &&
+      !companionIsOut() &&
       isCompanionShown(!!config.assist, !!config.companion, companionAlpha)
     ) {
       const g = evalAssist(config.assist, flags).ghost
@@ -2474,6 +2633,14 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
       /** 感情吹き出しの層の置き先。ff の窓で会話中だけ 'stage'（窓の手前）、それ以外は 'world' (#840) */
       emotionHost: emotionHostOf(emotionLayerBox, emotionTop),
       npcs: currentNpcs().map((n) => ({ id: n.id, x: n.x, y: n.y, facing: n.facing })),
+      /** イベントで出ている仲間（検証用） */
+      party: party.actors().map((a) => ({
+        id: a.id,
+        x: a.x,
+        y: a.y,
+        facing: a.facing,
+        moving: a.moving,
+      })),
       /** 橙のラッチの状態（検証用） */
       assist: { latched: assistRt.latched, walked: assistRt.walked },
       companion: {
@@ -2592,6 +2759,8 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     battleTransition.cancel()
     playerStand?.destroy()
     companionStand?.destroy()
+    for (const m of partySprites) m.stand?.destroy()
+    party.clear()
     for (const list of sceneNpcs.values()) for (const n of list) n.stand?.destroy()
     window.removeEventListener('keydown', onMenuKey)
     window.removeEventListener('pointerdown', onPointerBegin, true)

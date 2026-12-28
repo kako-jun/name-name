@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parseMarkdown } from '../wasm/parser'
 import type { Event } from '../types'
-import { EMOTION_MAX_DURATION_MS } from './fieldEmotion'
+import { EMOTION_MAX_DURATION_MS, isEmotionTarget } from './fieldEmotion'
 import {
   loadEmotionSheets,
   mergeEmotionSheets,
@@ -236,5 +236,18 @@ describe('loadEmotionSheets (#946: fetch → parse → merge・失敗時)', () =
     )
     expect(Object.keys(r ?? {})).toEqual(['good'])
     expect(warn.mock.calls[0][0]).toContain('emotionsUrl')
+  })
+})
+
+describe('resolveEmotion の仲間 (#1269)', () => {
+  it('出ている仲間の名前は member:<id>（同行者の名前より優先）', () => {
+    const { emotions } = parseFieldEmotionsText(SHEETS)
+    const r = resolveEmotion(
+      { target: 'ミナ', kind: 'びっくり' },
+      { emotions, companionName: 'ミナ', members: [{ id: 'mina', name: 'ミナ' }] }
+    )
+    expect(r.command?.target).toBe('member:mina')
+    expect(isEmotionTarget('member:mina')).toBe(true)
+    expect(isEmotionTarget('member:')).toBe(false)
   })
 })

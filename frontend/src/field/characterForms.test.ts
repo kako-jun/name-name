@@ -561,3 +561,23 @@ describe('刀の指定（#1035。目録から導く）', () => {
       expect(derivePoses(m, ROOT, c, 'elementary')).toHaveProperty('swing-windup')
   })
 })
+
+describe('expandCharacterForms（イベントの仲間の歩行絵。#1269）', () => {
+  it('歩行絵のある形態の味方には party[].walk を入れる（手書きの walk は触らない）', () => {
+    const forms = manifest.characters['C9'].forms
+    const walkable = Object.keys(forms).find((f) => forms[f].walk)!
+    const hand = { sprites: {} }
+    const out = expandCharacterForms(
+      {
+        characterForms: { root: ROOT },
+        party: [
+          { id: 'a', character: 'C9', form: walkable },
+          { id: 'b', character: 'C9', form: walkable, walk: hand },
+        ],
+      },
+      manifest
+    ).raw as { party: { walk: { sprites: Record<string, string[]> } }[] }
+    expect(out.party[0].walk.sprites).toEqual(deriveWalkSprites(manifest, ROOT, 'C9', walkable))
+    expect(out.party[1].walk).toBe(hand)
+  })
+})

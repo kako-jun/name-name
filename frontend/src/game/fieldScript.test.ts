@@ -988,3 +988,12 @@ describe('戦闘結果のフラグ反映と 次= の分岐の結線 (#1077。sta
     warn.mockRestore()
   })
 })
+
+describe('仲間の命令 (#1269)', () => {
+  const move: EventCommand = { type: 'PartyMove', members: [{ name: 'ミナ', x: 1, y: 1 }] }
+  it('仲間の動きだけのイベントはトリガーから起こす。NPC の会話は固定 line のまま', () => {
+    const events = new Map([['e', [move]]])
+    expect(resolveTriggerCommands('e', events, () => {})).toEqual([move])
+    expect(resolveNpcCommands('e', events, () => {})).toBeUndefined()
+  })
+})

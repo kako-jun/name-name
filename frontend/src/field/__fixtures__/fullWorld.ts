@@ -273,6 +273,7 @@ export function handWrittenFullWorld(assetBaseUrl: string) {
         def: 5,
         agi: 9,
         poses: poses('C001', 'adult'),
+        walk: { sprites: walk('C001', 'adult', DIRS8), cycle: [0, 1, 2, 1], idleFrame: 1 },
       },
       {
         id: 'p2',
@@ -283,6 +284,7 @@ export function handWrittenFullWorld(assetBaseUrl: string) {
         def: 4,
         agi: 7,
         poses: poses('C003', 'adult'),
+        walk: { sprites: walk('C003', 'adult', DIRS8), cycle: [0, 1, 2, 1], idleFrame: 1 },
       },
     ],
     monsters: {

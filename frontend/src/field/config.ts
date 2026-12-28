@@ -131,6 +131,13 @@ export interface FieldCompanion {
   idleFrame?: number
 }
 
+/** イベントで分かれて歩く味方の歩行絵 (#1269)。`party[].walk`（人物の形態があれば自動で入る） */
+export interface FieldPartyWalk {
+  sprites: Record<Facing, [string, string, string]>
+  cycle?: number[]
+  idleFrame?: number
+}
+
 /**
  * 一枚絵フィールドの NPC (#841 段階1)。`scenes.<id>.npcs[]`。位置は足元（背景ピクセル）。
  * 見た目は `sprites`（4 方向 × 3 コマの歩行絵。立ち止まりは 1 コマ目）か `sprite`（単一画像）のどちらか。台詞は固定の 1 行
@@ -298,6 +305,10 @@ export interface FieldConfig {
   assist: AssistConfig | null
   /** 条件付き通行で現れる同行者 (#862)。省略 = 同行者は出さず、通れるだけ */
   companion: FieldCompanion | null
+  /** 味方の id → 歩行絵 (#1269) */
+  partyWalk?: Record<string, FieldPartyWalk>
+  /** 操作キャラの味方の id (#1269)。`player.character` と同じ人物の味方、無ければ先頭 */
+  leaderId?: string
   /** 感情吹き出し (#937)。`emotions`（種類名 → 絵の宣言）。見た目だけで歩行・戦闘には関与しない。不正な種類は警告して無視。未指定は undefined＝吹き出しなし */
   emotions?: EmotionSheets
   /**
@@ -926,6 +937,30 @@ export function parseConfig(
       if (lu.value) levelUp[partyIdAt(m, i)] = lu.value
     }
   }
+  const partyWalk: Record<string, FieldPartyWalk> = {}
+  const rawParty = Array.isArray(raw.party) ? raw.party : []
+  for (let i = 0; i < rawParty.length; i++) {
+    const m = rawParty[i]
+    if (!isObj(m) || m.walk === undefined) continue
+    const w = m.walk
+    if (!isObj(w) || !isObj(w.sprites)) return fail(`party[${i}].walk.sprites が必要です`)
+    const sprites = {} as FieldPartyWalk['sprites']
+    for (const f of FACINGS) {
+      const r = parseFrames(w.sprites[f], `party[${i}].walk.sprites.${f}`)
+      if (!r.ok) return r
+      sprites[f] = r.value
+    }
+    safeAssign(partyWalk, partyIdAt(m, i), {
+      sprites,
+      ...parseGait(w, `party[${i}].walk`, walkWarnings),
+    })
+  }
+  const playerCharacter = isObj(raw.player) ? raw.player.character : undefined
+  const leaderAt = rawParty.findIndex(
+    (m) => isObj(m) && typeof playerCharacter === 'string' && m.character === playerCharacter
+  )
+  const leaderId = leaderAt >= 0 ? partyIdAt(rawParty[leaderAt], leaderAt) : party[0]?.id
+
   const stonesParsed = parseMagicites(raw.magicites)
   if (!stonesParsed.ok) return fail(stonesParsed.error)
   const magiciteWarnings: string[] = []
@@ -1381,6 +1416,8 @@ export function parseConfig(
       flags,
       assist,
       companion,
+      partyWalk,
+      leaderId,
       ...(hasEmotions(em.emotions) ? { emotions: em.emotions } : {}),
       ...(emotionsSource ? { emotionsSource } : {}),
       ...(scriptUrl ? { scriptUrl } : {}),

@@ -1206,6 +1206,18 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                                 continue;
                             }
                         }
+                        // [仲間移動: …] [仲間配置: …] [仲間合流] (#1269)
+                        if let Some(cmd) = parse_party_command(cmd_line, pos as i64 + 1 + line_base)
+                        {
+                            flush_pending_dialog(
+                                &mut commands,
+                                &mut pending_dialog_char,
+                                &mut pending_dialog_lines,
+                            );
+                            commands.extend(cmd);
+                            pos += 1;
+                            continue;
+                        }
                         // [待機: N]
                         if let Some(rest) = cmd_line.strip_prefix("[待機:") {
                             if rest.ends_with(']') {
@@ -4435,6 +4447,9 @@ const KNOWN_DIRECTIVE_HEADS: &[&str] = &[
     "プレイヤー",
     "NPC",
     "NPC移動",
+    "仲間移動",
+    "仲間配置",
+    "仲間合流",
     "マップ",
     "壁高さ",
     "床高さ",
@@ -4498,8 +4513,13 @@ fn event_only_command(line: &str) -> Option<&'static str> {
     if line == "[フィールド終了]" {
         return Some("[フィールド終了]");
     }
+    if line == "[仲間合流]" {
+        return Some("[仲間合流]");
+    }
     [
         ("NPC移動", "[NPC移動:]"),
+        ("仲間移動", "[仲間移動:]"),
+        ("仲間配置", "[仲間配置:]"),
         ("戦闘", "[戦闘:]"),
         ("買い物", "[買い物:]"),
         ("ワープ", "[ワープ:]"),
@@ -5609,6 +5629,55 @@ fn parse_npc_move_command(s: &str) -> Option<EventCommand> {
         speed,
         direction,
     })
+}
+
+/// 仲間の命令 (#1269)。仲間の命令でない行は `None`、仲間の命令だが使える中身が無い行は `Some(None)`（警告して捨てる）。
+fn parse_party_command(line: &str, line_no: i64) -> Option<Option<EventCommand>> {
+    if line == "[仲間合流]" {
+        return Some(Some(EventCommand::PartyMerge));
+    }
+    let inner = line.strip_prefix('[')?.strip_suffix(']')?;
+    let (head, rest) = inner.split_once(':')?;
+    if head != "仲間移動" && head != "仲間配置" {
+        return None;
+    }
+    let mut members: Vec<PartyPosition> = Vec::new();
+    for entry in rest.split(['、', '/', '／']).map(str::trim) {
+        if entry.is_empty() {
+            continue;
+        }
+        match parse_npc_move_command(entry) {
+            Some(EventCommand::NpcMove {
+                npc,
+                x,
+                y,
+                speed,
+                direction,
+            }) => members.push(PartyPosition {
+                name: npc,
+                x,
+                y,
+                speed,
+                direction,
+            }),
+            _ => emit_warning(&format!(
+                "[name-name-parser] warning: {line_no} 行目の [{head}:] の指定は「名前 → @x,y」でないため読み捨てた: {}",
+                truncate_for_warning(entry)
+            )),
+        }
+    }
+    if members.is_empty() {
+        emit_warning(&format!(
+            "[name-name-parser] warning: {line_no} 行目の [{head}:] は使える指定が無いため捨てた: {}",
+            truncate_for_warning(line)
+        ));
+        return Some(None);
+    }
+    Some(Some(if head == "仲間移動" {
+        EventCommand::PartyMove { members }
+    } else {
+        EventCommand::PartyPlace { members }
+    }))
 }
 
 /// `[トリガー ...]` の `半径=` が 1 以上の整数でなければ、その値の文字列を返す (#1072)。
@@ -12666,5 +12735,103 @@ mod field_trigger_scene_move_tests {
             "{without}"
         );
         assert!(!without.contains("半径"), "{without}");
+    }
+}
+
+/// #1269: `[イベント]` 内の仲間の命令。
+#[cfg(test)]
+mod party_tests {
+    use crate::models::{Direction, Event, EventCommand, PartyPosition};
+
+    const HEAD: &str = "---\nengine: name-name\nchapter: 1\ntitle: \"t\"\n---\n\n## s: s\n\n";
+
+    fn commands_of(body: &str) -> Vec<EventCommand> {
+        let doc = super::parse(&format!("{HEAD}{body}"));
+        for ev in &doc.chapters[0].scenes[0].events {
+            if let Event::RpgEvent { commands, .. } = ev {
+                return commands.clone();
+            }
+        }
+        panic!("no event");
+    }
+
+    fn member(
+        name: &str,
+        x: u32,
+        y: u32,
+        speed: u32,
+        direction: Option<Direction>,
+    ) -> PartyPosition {
+        PartyPosition {
+            name: name.to_string(),
+            x,
+            y,
+            speed,
+            direction,
+        }
+    }
+
+    #[test]
+    fn party_commands_parse_and_flush_dialog() {
+        let cmds = commands_of(
+            "[イベント e]\n[仲間移動: ミナ → @600,420 向き=右、タオ → @700,420 速度=2 / レン → @1,2]\n**ミナ**:\nほら\n[仲間配置: ミナ → @5,6]\n[仲間合流]\n[/イベント]\n",
+        );
+        assert_eq!(
+            cmds,
+            vec![
+                EventCommand::PartyMove {
+                    members: vec![
+                        member("ミナ", 600, 420, 3, Some(Direction::Right)),
+                        member("タオ", 700, 420, 2, None),
+                        member("レン", 1, 2, 3, None),
+                    ]
+                },
+                EventCommand::Dialog {
+                    character: Some("ミナ".to_string()),
+                    text: vec!["ほら".to_string()]
+                },
+                EventCommand::PartyPlace {
+                    members: vec![member("ミナ", 5, 6, 3, None)]
+                },
+                EventCommand::PartyMerge,
+            ]
+        );
+    }
+
+    #[test]
+    fn broken_party_entries_are_dropped() {
+        let cmds = commands_of(
+            "[イベント e]\n[仲間移動: ミナ @1,2、タオ → @3,4]\n[仲間移動: ]\n[仲間配置: レン → 5,6]\n[/イベント]\n",
+        );
+        assert_eq!(
+            cmds,
+            vec![EventCommand::PartyMove {
+                members: vec![member("タオ", 3, 4, 3, None)]
+            }]
+        );
+    }
+
+    #[test]
+    fn party_commands_roundtrip() {
+        let src = format!(
+            "{HEAD}[イベント e]\n[仲間移動: ミナ → @600,420 速度=3 向き=右、タオ → @700,420 速度=2]\n[仲間配置: レン → @1,2 向き=上]\n[仲間合流]\n[/イベント]\n"
+        );
+        let doc = super::parse(&src);
+        let out = crate::emitter::emit(&doc);
+        assert!(
+            out.contains("[仲間移動: ミナ → @600,420 速度=3 向き=右、タオ → @700,420 速度=2]"),
+            "{out}"
+        );
+        assert!(out.contains("[仲間配置: レン → @1,2 向き=上]"), "{out}");
+        assert!(out.contains("[仲間合流]"), "{out}");
+        assert_eq!(super::parse(&out), doc);
+    }
+
+    #[test]
+    fn party_commands_outside_event_do_not_become_text() {
+        let doc = super::parse(&format!(
+            "{HEAD}[仲間移動: ミナ → @1,2]\n[仲間配置: ミナ → @1,2]\n[仲間合流]\n"
+        ));
+        assert!(doc.chapters[0].scenes[0].events.is_empty());
     }
 }

@@ -1467,12 +1467,27 @@ export interface EventRef {
 export type EditableDialogField = 'character' | 'expression' | 'text'
 export type EditableNarrationField = 'text'
 
+/** `[仲間移動:]` `[仲間配置:]` の 1 人分 (#1269)。parser の PartyPosition と同期する。座標は背景 px */
+export interface PartyPosition {
+  name: string
+  x: number
+  y: number
+  speed?: number
+  direction?: Direction
+}
+
 /**
  * RPG イベントコマンド (#197)。parser の EventCommand と同期する。
  */
 export type EventCommand =
   | { type: 'NpcMove'; npc: string; x: number; y: number; speed?: number; direction?: Direction }
   | { type: 'Wait'; ms: number }
+  /** 一枚絵フィールドの仲間を同時に歩かせる (#1269)。`[仲間移動: …]`。全員が着くまで待つ */
+  | { type: 'PartyMove'; members: PartyPosition[] }
+  /** 仲間を歩かせず置く (#1269)。`[仲間配置: …]`（場面転換型） */
+  | { type: 'PartyPlace'; members: PartyPosition[] }
+  /** 仲間が主人公へ歩いて重なり消える (#1269)。`[仲間合流]` */
+  | { type: 'PartyMerge' }
   | { type: 'Dialog'; character?: string; text: string[] }
   | { type: 'Narration'; text: string[] }
   /** 脚本制御の戦闘 (`[戦闘 id]`、#741) を始めて、終わるまで待つ。`[戦闘: id]` */

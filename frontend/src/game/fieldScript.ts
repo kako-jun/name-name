@@ -22,11 +22,19 @@ const SUPPORTED: readonly string[] = [
   'NpcMove',
   'Battle',
   'Shop',
+  'PartyMove',
+  'PartyPlace',
+  'PartyMerge',
 ]
 /** NPC の会話として成り立つコマンド。どれも無いイベントは固定の `line` に戻す（`[待機:]` / `[感情:]` / `[NPC移動:]` だけでは会話にならない） */
 const NPC_MEANINGFUL: readonly string[] = ['Dialog', 'Narration', 'SceneMove', 'Battle', 'Shop']
 /** トリガーで起こす意味があるコマンド。NPC の会話と違い固定の `line` が無いので、`[NPC移動:]` だけの演出も起こす */
-const TRIGGER_MEANINGFUL: readonly string[] = [...NPC_MEANINGFUL, 'NpcMove']
+const TRIGGER_MEANINGFUL: readonly string[] = [
+  ...NPC_MEANINGFUL,
+  'NpcMove',
+  'PartyMove',
+  'PartyPlace',
+]
 
 /** パース済みドキュメントから `[戦闘 id]` の宣言を集める (#1073。同 id は先勝ち)。`[戦闘: id]` の行き先 */
 export function collectFieldBattleScripts(doc: EventDocument): Record<string, BattleScriptDef> {
