@@ -338,6 +338,8 @@ const SUMMON_VEIL_COLOR = 0x0a1230
 const SUMMON_VEIL_ALPHA = 0.62
 /** 召喚の攻撃の段のうち、代替の閃光を出す割合 (#1268) */
 const SUMMON_FLASH_PORTION = 0.5
+/** 召喚獣の絵・札を画面の端から離す幅 (#1268) */
+const SUMMON_MARGIN = 8
 /** 「選択中」の印 ▼（アクスタ頭上の白い下向き三角）の塗りと縁。形・大きさは computeSelectMarkTriangle (#805) */
 const SELECT_MARK_FILL = 0xffffff
 const SELECT_MARK_OUTLINE = 0x000000
@@ -856,6 +858,8 @@ export class BattleScreen extends Container {
   private messageRect = { x: 0, y: 0, w: 0, h: 0 }
   /** 召喚獣の名前の札の下端の限度 y (#750)。下パネル（コマンド・味方の窓）の上端。札の層は窓の奥なので、これより下へは置かない */
   private summonPlateFloorY = Number.POSITIVE_INFINITY
+  /** いま召喚獣が出ている位置 (#1268。踏み込み・浮き上がりを足す前)。`summon` の詠唱エフェクトも同じ位置に出す */
+  private summonSpot: { x: number; y: number } | null = null
   private backgroundSprite: Sprite | null = null
   /** side: 敵・味方スプライトの親（奥行き有効時は zIndex で奥→手前に並べる） (#747) */
   private sideStage: Container | null = null
@@ -3615,18 +3619,31 @@ export class BattleScreen extends Container {
       veil.rect(0, 0, w, h).fill({ color: SUMMON_VEIL_COLOR })
     }
     veil.alpha = cue.imaginary ? s.veil * SUMMON_VEIL_ALPHA : 0
-    // 絵（読めていれば）。呼ぶのは味方（右側にいて左の敵へ向く）なので、右向きが既定の絵（`faces: 'left'` の絵は逆）は反転して左向きにする
+    // 絵（読めていれば）
     const path = cue.image
     let tex: Texture | null | undefined
     if (path) {
       tex = this.summonTextures.get(path)
       if (tex === undefined) void this.loadSummonTexture(path)
     }
+    // 出す場所は、味方が立っていた位置の中心あたり (#1268)。相手側の向きも実際の配置から決める
+    const actorSide = active.event.actor.side
+    const own = this.formationCenter(actorSide)
+    const toward =
+      this.formationCenter(actorSide === 'party' ? 'enemy' : 'party').x < own.x ? -1 : 1
     // 相手側へ踏み込む (#1268)。相手がいる召喚だけ（miss・吸収でも踏み込む）。味方への回復・補助は踏み込まない
     const hostile = summonAttackTargets(active.event).length > 0
-    const toward = active.event.actor.side === 'party' ? -1 : 1
-    const centerX = w / 2 + (hostile ? toward * s.lunge * w * 0.14 : 0)
-    let plateY = h * 0.42
+    const lungeX = hostile ? toward * s.lunge * w * 0.14 : 0
+    plate.text = cue.name
+    const fontSize = Math.max(18, Math.round(h * 0.05))
+    plate.style.fontSize = fontSize
+    // 札の下端が下の窓（コマンド・味方）に隠れないよう、上端を窓の上端より札の高さぶん上に抑える（高さは字の大きさと縁取りから見積もる。測ると描画環境に依る）
+    const plateRoom = Math.ceil(fontSize * 1.5) + 4
+    const floor = Math.min(this.summonPlateFloorY, h) - plateRoom
+    let baseX = own.x
+    let baseY = Math.min(own.y, floor)
+    let centerX = baseX + lungeX
+    let plateY = baseY
     if (tex) {
       if (!this.summonSprite) {
         const sp = new Sprite(tex)
@@ -3639,27 +3656,48 @@ export class BattleScreen extends Container {
         this.summonShownPath = path ?? null
         sp.texture = tex
       }
-      const fit = Math.min((w * 0.62) / tex.width, (h * 0.5) / tex.height)
-      const faceRight = cue.faces !== 'left'
-      // 召喚獣を呼ぶのは味方だけ（敵は呼ばない）。呼んだ側が左の敵へ向くよう、右向きの絵は反転する
-      const flip = active.event.actor.side === 'party' && faceRight
+      // 大きい絵は、中心を動かさずに済む幅まで縮める（端に寄った隊列でも画面幅の 3 割は確保し、足りない分は内側へ寄せる）。縦は下の窓より上
+      const room = 2 * Math.min(own.x, w - own.x) - 2 * SUMMON_MARGIN
+      const fit = Math.min(
+        Math.max(w * 0.3, Math.min(w * 0.62, room)) / tex.width,
+        Math.min(h * 0.5, floor - SUMMON_MARGIN) / tex.height
+      )
+      const halfW = (tex.width * fit) / 2
+      const halfH = (tex.height * fit) / 2
+      const insideX = (x: number) =>
+        Math.max(halfW + SUMMON_MARGIN, Math.min(w - halfW - SUMMON_MARGIN, x))
+      baseX = insideX(own.x)
+      baseY = Math.max(halfH + SUMMON_MARGIN, Math.min(floor - halfH, own.y))
+      centerX = insideX(baseX + lungeX)
+      // 右向きが既定の絵（`faces: 'left'` の絵は逆）を、相手側へ向くように反転する
+      const flip = cue.faces !== 'left' ? toward < 0 : toward > 0
       sp.scale.set(flip ? -fit : fit, fit)
-      const cy = h * 0.38 - s.rise * h
+      const cy = Math.max(halfH, baseY - s.rise * h)
       sp.position.set(centerX, cy)
       sp.alpha = s.alpha
       sp.visible = true
-      plateY = Math.min(h * 0.78, cy + (tex.height * fit) / 2 + 6)
+      plateY = Math.min(floor, cy + halfH + 6)
     } else if (this.summonSprite) {
       this.summonSprite.visible = false
     }
-    plate.text = cue.name
-    const fontSize = Math.max(18, Math.round(h * 0.05))
-    plate.style.fontSize = fontSize
-    // 札の下端が下の窓（コマンド・味方）に隠れないよう、上端を窓の上端より札の高さぶん上に抑える（高さは字の大きさと縁取りから見積もる。測ると描画環境に依る）
-    plateY = Math.min(plateY, this.summonPlateFloorY - Math.ceil(fontSize * 1.5) - 4)
-    plate.position.set(centerX, plateY)
+    this.summonSpot = { x: baseX, y: baseY }
+    // 札も画面の左右からはみ出させない（幅は字数から見積もる）
+    const plateHalf = Math.min(w / 2, (fontSize * [...cue.name].length) / 2 + SUMMON_MARGIN)
+    plate.position.set(Math.max(plateHalf, Math.min(w - plateHalf, centerX)), plateY)
     plate.alpha = s.alpha
     this.drawSummonFlash(active.event, s)
+  }
+
+  /** 側の隊列が立っている枠全体の中心 (#1268)。枠がまだ無ければ画面の中央 */
+  private formationCenter(side: 'party' | 'enemy'): { x: number; y: number } {
+    const views = side === 'party' ? this.partyViews : this.enemyViews
+    const slots = views.flatMap((v) => (v.slotRef ? [v.slotRef] : []))
+    if (slots.length === 0) return { x: this.screenWidth / 2, y: this.screenHeight * 0.4 }
+    const left = Math.min(...slots.map((r) => r.x))
+    const right = Math.max(...slots.map((r) => r.x + r.width))
+    const top = Math.min(...slots.map((r) => r.y))
+    const bottom = Math.max(...slots.map((r) => r.y + r.size))
+    return { x: (left + right) / 2, y: (top + bottom) / 2 }
   }
 
   /**
@@ -3841,9 +3879,16 @@ export class BattleScreen extends Container {
     const view = this.viewOf(inst.side, inst.index)
     const tex = this.effectFrameTexture(inst.sheet, frame)
     if (!view || !tex) return true
+    // `summon` の詠唱は使い手でなく召喚獣の出ている位置に出す (#1268。手元・足元の寄せはしない。`screen` の宣言はそのまま)
+    const spot = inst.kind === 'summon' ? this.summonSpot : null
     const at = effectAnchorPoint(
-      inst.sheet.anchor,
-      { side: inst.side, x: view.anchorX, y: view.anchorY, unit: view.unit },
+      spot && inst.sheet.anchor !== 'screen' ? 'center' : inst.sheet.anchor,
+      {
+        side: inst.side,
+        x: spot?.x ?? view.anchorX,
+        y: spot?.y ?? view.anchorY,
+        unit: view.unit,
+      },
       { w: this.screenWidth, h: this.screenHeight }
     )
     const size = effectDrawSize(inst.sheet, tex.width, tex.height, at.unit)

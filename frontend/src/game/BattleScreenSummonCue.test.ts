@@ -4,7 +4,14 @@
  * 時間の計算そのものは battleMotionSummon.test.ts。
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { Texture, type Container, type Graphics, type Sprite, type Text } from 'pixi.js'
+import {
+  Texture,
+  TextureSource,
+  type Container,
+  type Graphics,
+  type Sprite,
+  type Text,
+} from 'pixi.js'
 import { BattleScreen, type BattleScreenOptions } from './BattleScreen'
 import { skipEntrance } from './battleScreenTestUtil'
 import { BattleEngine, type SummonExecution } from './battleEngine'
@@ -255,7 +262,7 @@ describe('BattleScreen 召喚獣の登場', () => {
     sync(hit.s)
     run(hit.s, SHOWN_MS + SUMMON_HOLD_MS * 0.25)
     expect(flash(hit.s)).toBeGreaterThan(0)
-    expect(I(hit.s).summonPlate!.x).toBeLessThan(400)
+    expect(I(hit.s).summonPlate!.x).toBeLessThan(partyCenter(hit.s).x)
 
     const heal = setup()
     heal.engine.selectSummon({
@@ -268,7 +275,7 @@ describe('BattleScreen 召喚獣の登場', () => {
     sync(heal.s)
     run(heal.s, SHOWN_MS + SUMMON_HOLD_MS * 0.25)
     expect(flash(heal.s)).toBe(0)
-    expect(I(heal.s).summonPlate!.x).toBe(400)
+    expect(I(heal.s).summonPlate!.x).toBeCloseTo(partyCenter(heal.s).x, 0)
   })
 })
 
@@ -305,7 +312,7 @@ describe('BattleScreen 召喚のレビュー指摘 (#1268)', () => {
     run(s, SHOWN_MS + SUMMON_HOLD_MS * 0.25)
     const flash = (s as unknown as { summonFlash: Graphics }).summonFlash
     expect(flash.getLocalBounds().width).toBeGreaterThan(0)
-    expect(I(s).summonPlate!.x).toBeLessThan(400)
+    expect(I(s).summonPlate!.x).toBeLessThan(partyCenter(s).x)
   })
 
   it('演出中は名前の窓を出し、味方が戻り切ったら消してダメージ数字を見せる', () => {
@@ -382,5 +389,122 @@ describe('BattleScreen 召喚のレビュー指摘 (#1268)', () => {
     expect(V(s).partyViews.map((v) => v.container.alpha)).toEqual([1, 1])
     expect(I(s).summonLayer!.visible).toBe(false)
     expect(seen).toEqual(['escaped'])
+  })
+})
+
+interface Slot {
+  x: number
+  y: number
+  width: number
+  size: number
+}
+interface Spot {
+  partyViews: { slotRef: Slot; anchorX: number }[]
+  enemyViews: { slotRef: Slot; anchorX: number }[]
+  effectInstances: { kind: string; sprite: Sprite }[]
+  effectTextures: Map<string, Texture | null>
+}
+const P = (s: BattleScreen): Spot => s as unknown as Spot
+/** 味方が立っている枠全体の中心 */
+function partyCenter(s: BattleScreen) {
+  const slots = P(s).partyViews.map((v) => v.slotRef)
+  const mid = (lo: number[], hi: number[]) => (Math.min(...lo) + Math.max(...hi)) / 2
+  return {
+    x: mid(
+      slots.map((r) => r.x),
+      slots.map((r) => r.x + r.width)
+    ),
+    y: mid(
+      slots.map((r) => r.y),
+      slots.map((r) => r.y + r.size)
+    ),
+  }
+}
+/** 味方を左・敵を右に置き換える */
+function mirror(s: BattleScreen) {
+  for (const v of [...P(s).partyViews, ...P(s).enemyViews]) {
+    v.slotRef = { ...v.slotRef, x: 800 - v.slotRef.x - v.slotRef.width }
+    v.anchorX = 800 - v.anchorX
+  }
+}
+const picture = (width: number, height: number) =>
+  new Texture({ source: new TextureSource({ width, height }) })
+/** 絵を読み込んだ状態で呼び、出そろった時刻まで進める */
+function summoned(
+  made: { s: BattleScreen; engine: BattleEngine },
+  tex: Texture,
+  over: Partial<SummonExecution> = {},
+  before: (s: BattleScreen) => void = () => {}
+) {
+  const { s, engine } = made
+  before(s)
+  I(s).summonTextures.set('p.webp', tex)
+  engine.selectSummon({ ...call({ ...cue, image: 'p.webp' }), ...over })
+  sync(s)
+  run(s, SHOWN_MS + 20)
+  return s
+}
+/** 絵の左右上下の端 */
+const edges = (s: BattleScreen) => {
+  const sp = I(s).summonSprite!
+  const w = Math.abs(sp.scale.x) * sp.texture.width
+  const h = sp.scale.y * sp.texture.height
+  return { left: sp.x - w / 2, right: sp.x + w / 2, top: sp.y - h / 2, bottom: sp.y + h / 2 }
+}
+const heal: Partial<SummonExecution> = { target: '仲間全体', effect: 'heal 5..5' }
+
+describe('召喚獣の出る場所 (#1268)', () => {
+  it('絵も名前の札も、味方が立っていた位置の中心あたりに出る（人数が変わればその中心）', () => {
+    for (const made of [setup(), setupPair()]) {
+      const s = summoned(made, picture(64, 64), heal)
+      const c = partyCenter(s)
+      expect(c.x).toBeGreaterThan(400)
+      expect(I(s).summonSprite!.x).toBeCloseTo(c.x, 0)
+      expect(I(s).summonPlate!.x).toBeCloseTo(c.x, 0)
+      const e = edges(s)
+      expect(e.top).toBeLessThanOrEqual(c.y)
+      expect(e.bottom).toBeGreaterThanOrEqual(c.y - (e.bottom - e.top) / 2)
+    }
+  })
+
+  it('大きい絵は、画面の中と下の窓より上に収める', () => {
+    for (const tex of [picture(2000, 500), picture(500, 2000), picture(2000, 2000)]) {
+      const s = summoned(setup(), tex, heal)
+      const e = edges(s)
+      expect(e.left).toBeGreaterThanOrEqual(0)
+      expect(e.right).toBeLessThanOrEqual(800)
+      expect(e.top).toBeGreaterThanOrEqual(0)
+      expect(e.bottom).toBeLessThanOrEqual(I(s).summonPlateFloorY)
+      expect(I(s).summonSprite!.x).toBeGreaterThan(400)
+    }
+  })
+
+  it('味方が右なら左へ踏み込み、味方が左なら左側に出て右へ踏み込む（絵の向きも相手側）', () => {
+    for (const left of [false, true]) {
+      const s = summoned(setup(), picture(64, 64), {}, left ? mirror : undefined)
+      const c = partyCenter(s)
+      expect(c.x < 400).toBe(left)
+      run(s, SUMMON_HOLD_MS * 0.3)
+      const sp = I(s).summonSprite!
+      expect(Math.sign(sp.x - c.x)).toBe(left ? 1 : -1)
+      expect(sp.scale.x > 0).toBe(left)
+    }
+  })
+
+  it('summon の詠唱エフェクトも召喚獣の位置に出る', () => {
+    const sheet = {
+      image: 'fx.png',
+      frames: 1,
+      columns: 1,
+      frameMs: 2000,
+      anchor: 'hand' as const,
+      scale: 1,
+    }
+    const made = setup({ effects: { summon: sheet } })
+    P(made.s).effectTextures.set('fx.png', picture(32, 32))
+    const s = summoned(made, picture(64, 64), heal)
+    const fx = P(s).effectInstances.find((e) => e.kind === 'summon')!
+    expect(fx.sprite.x).toBeCloseTo(I(s).summonSprite!.x, 0)
+    expect(fx.sprite.y).toBeCloseTo(I(s).summonSprite!.y, 0)
   })
 })
