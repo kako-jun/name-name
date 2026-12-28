@@ -201,6 +201,8 @@ vi.mock('../utils/isEmbedded', () => ({
 }))
 
 import PlayerScreen from './PlayerScreen'
+import { ApiError } from '../api/client'
+import { loadRepoSave } from '../field/repoSave'
 
 /**
  * 最後に NovelPlayer へ渡された jumpSceneIndex（= NovelRenderer.allScenes に乗る索引）を取り出す。
@@ -1418,6 +1420,49 @@ describe('PlayerScreen', () => {
           assetBaseUrl: 'http://api.test/api/projects/demo/assets/raw',
         })
       )
+    })
+
+    const readerFor = async (search: string) => {
+      window.history.replaceState(null, '', `/play/demo${search}`)
+      listProjectsMock.mockResolvedValue([
+        {
+          name: 'demo',
+          title: 'demo',
+          repo: 'kako-jun/demo',
+          scriptsDirs: { ja: 'play/ja', en: 'other/en' },
+          fallbackLang: 'ja',
+        },
+      ])
+      listScriptsMock.mockResolvedValue([
+        { path: 'play/ja/script.md', sha: 's', size: 1, title: null, hidden: false },
+      ])
+      getContentsMock.mockResolvedValue({ path: 'x', sha: 'a', content: '# f' })
+      parseMarkdownMock.mockResolvedValue(fieldDoc)
+      render(<PlayerScreen projectName="demo" apiBaseUrl="http://api.test" onBack={() => {}} />)
+      await screen.findByTestId('field-player')
+      const calls = fieldPlayerProps.mock.calls
+      return (calls[calls.length - 1][0] as { readRepoSave(id: string): Promise<string> })
+        .readRepoSave
+    }
+
+    it.each(['', '?lang=en'])(
+      '再開点は fallbackLang の置き場所の親の saves/ を main から読む%s (#1265)',
+      async (search) => {
+        const read = await readerFor(search)
+        getContentsMock.mockClear()
+        getContentsMock.mockResolvedValue({ path: 'x', sha: 'a', content: '{"a":1}' })
+        await expect(read('x')).resolves.toBe('{"a":1}')
+        expect(getContentsMock).toHaveBeenCalledWith('demo', 'play/saves/x.save.json', 'main')
+        window.history.replaceState(null, '', '/')
+      }
+    )
+
+    it('再開点が 404 なら「再開点（x）がありません」 (#1265)', async () => {
+      const read = await readerFor('?save=x')
+      getContentsMock.mockRejectedValue(new ApiError(404, undefined, 'Not Found'))
+      const save = await loadRepoSave('?save=x', read)
+      expect(save?.error).toBe('再開点（x）がありません')
+      window.history.replaceState(null, '', '/')
     })
 
     it('ノベル作品は NovelPlayer のまま(台詞が先で Field が後ろでも)', async () => {

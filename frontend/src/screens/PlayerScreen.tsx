@@ -8,6 +8,7 @@ import { parseMarkdown } from '../wasm/parser'
 import { findRpgSceneIndex, rpgProjectFromDoc } from '../game/rpgProjectFromDoc'
 import { fieldEntryOfDoc } from '../field/fieldEntryOfDoc'
 import { docsOf } from '../field/fieldPlayDeps'
+import { repoSavePath } from '../field/repoSave'
 import type { FieldSourceDoc } from '../field/fieldNotation'
 import { ApiError, createApiClient, type ProjectInfo, type ScriptInfo } from '../api/client'
 import { clearReadProgress, hasAnyReadProgress } from '../game/readProgress'
@@ -714,6 +715,16 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
     [resolveMissingScene]
   )
 
+  // フィールド作品用: `?save=` の再開点セーブ (#1265)。脚本と同じ contents API・公開ブランチで読む
+  const readRepoSave = useCallback(
+    async (id: string): Promise<string> => {
+      const dir = scriptsDirFor(projectInfo, projectInfo?.fallbackLang ?? null)
+      const path = repoSavePath(dir, id)
+      return (await api.getContents(projectName, path, PUBLIC_BRANCH)).content
+    },
+    [api, projectName, projectInfo]
+  )
+
   // assets のベース URL は Worker proxy 経由（private repo でも動作する）
   // /api/projects/:name/assets/raw/:path で GitHub Contents API を経由して取得する
   const assetBaseUrl = `${apiBaseUrl}/api/projects/${projectName}/assets/raw`
@@ -997,6 +1008,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
             assetBaseUrl={assetBaseUrl}
             loadAllDocs={loadAllFieldDocs}
             resolveScene={resolveFieldScene}
+            readRepoSave={readRepoSave}
           />
         ) : (
           <NovelPlayer

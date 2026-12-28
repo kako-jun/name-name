@@ -23,6 +23,7 @@ import type { FieldBattleConfig, FieldConfig } from './config'
 import type { BattleEntity } from '../game/spellDsl'
 import type { FieldScriptedBattleSetup } from '../game/fieldBattle'
 import { savedFormsOf } from './characterForms'
+import type { RepoSave } from './repoSave'
 
 /** セーブのキーの名前空間 (#578)。実キーは `name-name-save-field-<slot>` / `…-quick` */
 export const FIELD_DOC_KEY = 'field'
@@ -43,7 +44,7 @@ export function baseConfigOf(
 export type ResumeLoad =
   | { kind: 'none' }
   | { kind: 'error'; message: string }
-  | { kind: 'ok'; slot: number | 'quick'; resolved: RpgResolved }
+  | { kind: 'ok'; slot: number | string; resolved: RpgResolved }
 
 /**
  * `?resume=` を読んで、セーブを設定に重ねた状態にする。
@@ -70,7 +71,7 @@ export function loadResume(
  */
 export function resumeFromSlotData(
   data: SaveSlotData | null,
-  slot: number | 'quick',
+  slot: number | string,
   config: Pick<FieldConfig, 'party' | 'items' | 'flags' | 'monsters' | 'scenes'>
 ): ResumeLoad {
   if (!data) return { kind: 'error', message: `セーブ（${String(slot)}）がありません` }
@@ -89,6 +90,25 @@ export function resumeFromSlotData(
     delete resolved.field
   }
   return { kind: 'ok', slot, resolved }
+}
+
+/** `?save=` で読んだリポの再開点 (#1265) を、`?resume=` と同じ検証で設定に重ねる */
+export function resumeFromRepoSave(
+  save: RepoSave,
+  config: Pick<FieldConfig, 'party' | 'items' | 'flags' | 'monsters' | 'scenes'>
+): ResumeLoad {
+  if (save.error !== undefined) return { kind: 'error', message: save.error }
+  return resumeFromSlotData(save.data, save.id, config)
+}
+
+/** 起動時の再開元を選ぶ。`?save=`（`repoSave`。読めなくても）があればそれを使い、`?resume=`（localStorage）には落ちない */
+export function selectResume(
+  search: string,
+  repoSave: RepoSave | undefined,
+  config: Pick<FieldConfig, 'party' | 'items' | 'flags' | 'monsters' | 'scenes'>,
+  saves: SaveManager
+): ResumeLoad {
+  return repoSave ? resumeFromRepoSave(repoSave, config) : loadResume(search, config, saves)
 }
 
 /** そのスロットが「ロード」できるか（`loadResume` と同じ条件）。ノベルのセーブ・壊れたセーブ・パーティが設定に居ないセーブは false */

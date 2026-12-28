@@ -1,7 +1,9 @@
 import { loadFieldSounds, type FieldSound } from '../field/fieldSounds'
 import { useEffect, useRef, useState } from 'react'
 import { loadFieldConfig, type FieldEntry, type FieldSourceDoc } from '../field/fieldConfigFromDocs'
+import { savedFormsOf } from '../field/characterForms'
 import { savedFormsFromResume, withResumeSlot } from '../field/fieldResume'
+import { loadRepoSave } from '../field/repoSave'
 import { parseDebugTiltOff } from '../field/fieldPlayDeps'
 import { startFieldGame } from '../field/startFieldGame'
 import { SaveManager } from '../game/SaveManager'
@@ -27,6 +29,8 @@ export interface FieldPlayerProps {
   loadAllDocs(): Promise<FieldSourceDoc[]>
   /** 場面 ID を含む md を探してロードする。見つからなければ null */
   resolveScene(sceneId: string): Promise<FieldSourceDoc[] | null>
+  /** `?save=<id>` の再開点セーブの本文をゲームのリポから読む (#1265) */
+  readRepoSave(id: string): Promise<string>
 }
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -44,11 +48,12 @@ function FieldPlayer({
   assetBaseUrl,
   loadAllDocs,
   resolveScene,
+  readRepoSave,
 }: FieldPlayerProps) {
   const stageRef = useRef<HTMLDivElement | null>(null)
   // 関数 props は最新を ref 越しに呼ぶ(PlayerScreen の再描画で effect を作り直さない)
-  const depsRef = useRef({ loadAllDocs, resolveScene })
-  depsRef.current = { loadAllDocs, resolveScene }
+  const depsRef = useRef({ loadAllDocs, resolveScene, readRepoSave })
+  depsRef.current = { loadAllDocs, resolveScene, readRepoSave }
   const [error, setError] = useState<string | null>(null)
   // 設定の読み込み〜起動(ロードでの作り直しを含む)が終わるまで案内を出す
   const [loading, setLoading] = useState(true)
@@ -71,13 +76,17 @@ function FieldPlayer({
       setError(null)
       setLoading(true)
       try {
+        const repoSave = await loadRepoSave(search, (id) => depsRef.current.readRepoSave(id))
+        if (disposed || gen !== generation) return
         const result = await loadFieldConfig(
           {
             entryPath,
             entry,
             assetBaseUrl,
             baseUrl: window.location.href,
-            savedForms: savedFormsFromResume(search, new SaveManager(docKey)),
+            savedForms: repoSave
+              ? savedFormsOf(repoSave.data?.rpg)
+              : savedFormsFromResume(search, new SaveManager(docKey)),
           },
           {
             loadAllDocs: () => depsRef.current.loadAllDocs(),
@@ -114,6 +123,15 @@ function FieldPlayer({
           mount: stage,
           docKey,
           search,
+          // 再開点 (#1265) を反映できないときは画面にも出す
+          ...(repoSave
+            ? {
+                repoSave,
+                onResumeNotice: (message: string) => {
+                  if (!disposed && gen === generation) setError(message)
+                },
+              }
+            : {}),
           containHost: stage,
           scriptEvents: result.value.npcEvents,
           battleScripts: result.value.battleScripts,
