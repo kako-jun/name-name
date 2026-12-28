@@ -220,20 +220,33 @@ export function enforceMagiciteRule(
 }
 
 /**
- * `魔石:` の初期装備を装備列へ入れる (#1235)。人物のキーが無いときだけ（全部外した人物の空の列や、
- * 刀・防具だけを持つ旧セーブの列には入れない）。`equipment` を書き換える
+ * 開始・再開のときの魔石 (#1235)。セーブの装備列に規則（`enforceMagiciteRule`）をかけてから、人物のキーが無いところへ
+ * `魔石:` の初期装備を入れる（全部外した人物の空の列や、刀・防具だけを持つ旧セーブの列には入れない）。
+ * 他の人物が持っている石は入れない（セーブの指定を初期装備より優先する）。石を外したときは現在 HP / MP を
+ * 新しい最大値まで切り詰める（残すと付け直したときに戻る）。`input.equipment` は書き換える
  */
-export function seedInitialMagicite(
-  equipment: Record<string, string[]>,
-  magicite: FieldMagicite | undefined
-): void {
-  for (const [member, ids] of Object.entries(magicite?.initial ?? {}))
-    if (!hasOwn(equipment, member)) safeAssign(equipment, member, [...ids])
+export function restoreMagicite(
+  party: readonly BattleEntity[],
+  input: GearStatsInput & { equipment: Record<string, string[]> }
+): { party: BattleEntity[]; warnings: string[] } {
+  const { magicite, equipment } = input
+  if (!magicite) return { party: [...party], warnings: [] }
+  const order = party.map((p) => p.id)
+  const warnings = enforceMagiciteRule(equipment, magicite, order)
+  const held = new Set(Object.values(equipment).flat())
+  for (const [member, ids] of Object.entries(magicite.initial))
+    if (!hasOwn(equipment, member))
+      safeAssign(
+        equipment,
+        member,
+        ids.filter((id) => !held.has(id))
+      )
+  return { party: warnings.length > 0 ? clampToGear(party, input) : [...party], warnings }
 }
 
 /**
  * 始めからの開始で、`魔石:` の初期装備がある味方の HP / MP を装備込みの最大値にする (#1235)。
- * 戦闘設定（戦闘サンプル）の魔石と同じく、最大値が増えた分は最初から満ちている。満タンでない値は変えない。渡した味方は書き換えない
+ * 戦闘設定 JSON の魔石と同じく、最大値が増えた分は最初から満ちている。満タンでない値は変えない。渡した味方は書き換えない
  */
 export function fillInitialMagicite(
   party: readonly BattleEntity[],

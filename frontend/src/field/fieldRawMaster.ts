@@ -218,7 +218,7 @@ export function itemsRaw(items: Readonly<Record<string, ItemDef>>): Raw[] {
   return out
 }
 
-/** `[魔石]` のマスター (#1235)。`召喚獣id` は戦闘サンプルと同じく `[召喚獣]` へ引き当てる（属性を継ぐ） */
+/** `[魔石]` のマスター (#1235)。`召喚獣id` は戦闘設定 JSON と同じく `[召喚獣]` へ引き当てる（属性を継ぐ） */
 export function magicitesMaster(
   master: FieldMasterData,
   warnings: string[]

@@ -11,7 +11,7 @@ import {
   fillInitialMagicite,
   growWithGear,
   removeGearStats,
-  seedInitialMagicite,
+  restoreMagicite,
   type GearStatsInput,
 } from '../game/gearStats'
 import { growPartyByExp } from '../game/levelUp'
@@ -53,7 +53,7 @@ const magicite: NonNullable<GearStatsInput['magicite']> = {
   initial: { p1: ['big'] },
 }
 
-const input = (equipment: Record<string, string[]>): GearStatsInput => ({
+const input = (equipment: Record<string, string[]>) => ({
   shop: undefined,
   magicite,
   equipment,
@@ -162,7 +162,7 @@ describe('能力値と戦闘', () => {
 describe('開始と再開', () => {
   const resumeWith = (equipment: Record<string, string[]>) => {
     const resumed = reload([member()], equipment)
-    seedInitialMagicite(resumed.equipment, magicite)
+    restoreMagicite(resumed.party, input(resumed.equipment))
     return {
       equipment: resumed.equipment,
       entity: applyGearStats(resumed.party, input(resumed.equipment)).party[0],
@@ -171,7 +171,7 @@ describe('開始と再開', () => {
 
   it('新規開始は初期装備ぶんまで HP / MP が満ちる', () => {
     const equipment: Record<string, string[]> = {}
-    seedInitialMagicite(equipment, magicite)
+    restoreMagicite([member()], input(equipment))
     const [p] = fillInitialMagicite([member()], input(equipment))
     expect(p).toMatchObject({ hp: 120, mp: 16 })
   })
@@ -427,5 +427,32 @@ describe('魔石と gearShop の品の id の衝突', () => {
       'https://x.test/field.html'
     )
     expect(r.ok && r.value.warnings?.filter((w) => w.includes('"vest"'))).toHaveLength(1)
+  })
+})
+
+describe('restoreMagicite: セーブ再開', () => {
+  const two = (over: Partial<BattleEntity> = {}) => [member(over), member({ id: 'p2', ...over })]
+
+  it('セーブで他の人が持つ石は初期装備として入れず、持ち主のまま', () => {
+    const equipment: Record<string, string[]> = { p2: ['big'] }
+    const r = restoreMagicite(two(), input(equipment))
+    expect(equipment).toEqual({ p1: [], p2: ['big'] })
+    expect(r.warnings).toEqual([])
+  })
+
+  it('石を外した人物の現在 HP / MP は最大値まで切り詰め、付け直しても戻らない', () => {
+    const equipment = { p1: ['big'], p2: ['big'] }
+    const r = restoreMagicite(two({ hp: 120, mp: 16 }), input(equipment))
+    expect(r.party[1]).toMatchObject({ hp: 100, mp: 10 })
+    expect(applyGearStats([r.party[1]], input({ p2: ['big'] })).party[0]).toMatchObject({
+      hp: 100,
+      mp: 10,
+    })
+  })
+
+  it('石を残した人物の現在 HP / MP は変えない', () => {
+    const equipment = { p1: ['big'], p2: ['big'] }
+    const r = restoreMagicite(two({ hp: 120, mp: 16 }), input(equipment))
+    expect(r.party[0]).toMatchObject({ hp: 120, mp: 16 })
   })
 })

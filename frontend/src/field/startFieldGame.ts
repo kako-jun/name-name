@@ -189,11 +189,10 @@ import { resolveGear, type GearState } from '../game/gearShop'
 import {
   applyGearStats,
   clampToGear,
-  enforceMagiciteRule,
   fillInitialMagicite,
   growWithGear,
   removeGearStats,
-  seedInitialMagicite,
+  restoreMagicite,
   type GearStatDelta,
 } from '../game/gearStats'
 import { ensureFontLoaded } from '../game/FontLoader'
@@ -917,26 +916,22 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     : resumed
       ? structuredClone(resumed.equipment)
       : {}
-  // 魔石の初期装備 (#1235)。装備列にその人物が無いときだけ入れる（全部外した人物は空の列が残るので入れ直さない）
-  seedInitialMagicite(equipment, config.magicite)
-  // 1 人 1 つ・同じ石は 1 人だけ。セーブや初期装備の重複は、先の人物を残して外す
-  const magiciteWarnings = config.magicite
-    ? enforceMagiciteRule(
-        equipment,
-        config.magicite,
-        config.party.map((p) => p.id)
-      )
-    : []
-  for (const w of magiciteWarnings) console.warn(`[field] resume: ${w}`)
-  if (magiciteWarnings.length > 0)
-    setResumeNotice(
-      [resumeNotice, `魔石のセーブの一部を反映できませんでした\n${magiciteWarnings.join('\n')}`]
-        .filter(Boolean)
-        .join('\n')
-    )
   // 装備の能力値 (#1234)。partyState は装備を含まない素の値のまま持ち（セーブもこの値）、戦闘に渡す味方とステータスの表示はここで装備を足して作る。
   // 現在 HP / MP だけは絶対値（装備込みの最大値まで回復した値が、素の maxHp / maxMp を超えて残りうる）
   const gearStatsInput = { shop: config.gearShop, magicite: config.magicite, equipment }
+  // 魔石 (#1235): 初期装備を入れ、1 人 1 つ・同じ石は 1 人だけの規則をかける
+  const magiciteLoaded = restoreMagicite(partyState, gearStatsInput)
+  partyState = magiciteLoaded.party
+  for (const w of magiciteLoaded.warnings) console.warn(`[field] resume: ${w}`)
+  if (magiciteLoaded.warnings.length > 0)
+    setResumeNotice(
+      [
+        resumeNotice,
+        `魔石のセーブの一部を反映できませんでした\n${magiciteLoaded.warnings.join('\n')}`,
+      ]
+        .filter(Boolean)
+        .join('\n')
+    )
   // 始めからなら、初期装備の魔石で増えた最大 HP / MP まで満たす (#1235)
   if (!resumed) partyState = fillInitialMagicite(partyState, gearStatsInput)
   /** 装備込みの味方（戦闘を始めるときと同じ値。メニューの `prepare` のパーティ欄・ステータスの値に使う） */
