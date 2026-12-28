@@ -7,6 +7,7 @@ import {
   EFFECT_DEFAULT_FRAME_MS,
   effectAnchorPoint,
   effectDrawSize,
+  summonAttackTargets,
   effectFrameAt,
   effectFrameRect,
   effectRows,
@@ -18,7 +19,13 @@ import {
   type BattleEffects,
   type BattleEffectSheet,
 } from './battleEffects'
-import { CAST_HIT_MS, ATTACK_STEP_MS, ATTACK_SLASH_HIT_MS, summonAttackAtMs } from './battleMotion'
+import {
+  CAST_HIT_MS,
+  ATTACK_STEP_MS,
+  ATTACK_SLASH_HIT_MS,
+  summonAppearAtMs,
+  summonAttackAtMs,
+} from './battleMotion'
 
 const sheet = (over: Partial<BattleEffectSheet> = {}): BattleEffectSheet => ({
   image: 'a.png',
@@ -270,10 +277,25 @@ describe('planEventEffects', () => {
     expect(planEventEffects(e, ALL).map((p) => p.kind)).toEqual(['cast'])
   })
 
+  it('召喚獣の攻撃は、吸収・miss でも相手陣営の対象に出す (#1268)', () => {
+    const e = ev({
+      kind: 'skill',
+      summon: { id: 'S', name: 'うみ' },
+      hits: [
+        hit(0, { kind: 'miss', amount: 0 }),
+        hit(1, { kind: 'heal' }),
+        hit(0, { kind: 'heal', target: { side: 'party', index: 0 } }),
+      ],
+    })
+    expect(summonAttackTargets(e)).toEqual([
+      { side: 'enemy', index: 0 },
+      { side: 'enemy', index: 1 },
+    ])
+  })
   it('召喚獣の行動: 召喚詠唱を使い手へ、召喚獣が出ている攻撃の段に魔法ヒット (#1268)', () => {
     const e = ev({ kind: 'skill', summon: { id: 'S', name: 'うみ' } })
     expect(planEventEffects(e, ALL)).toEqual([
-      { kind: 'summon', atMs: 0, target: { side: 'party', index: 0 } },
+      { kind: 'summon', atMs: summonAppearAtMs(), target: { side: 'party', index: 0 } },
       { kind: 'magic', atMs: summonAttackAtMs(), target: { side: 'enemy', index: 0 } },
     ])
     // 命中（味方の復帰後）にはもう出さない

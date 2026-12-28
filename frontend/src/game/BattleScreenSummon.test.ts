@@ -173,3 +173,52 @@ describe('コマンド「しょうかん」(#889)', () => {
     expect(types(s)).toEqual([])
   })
 })
+
+describe('「まほう」に並ぶ召喚 (#1239)', () => {
+  const menu = (): BattleMenuData => ({
+    ...structuredClone(MENU),
+    summonsInSpells: true,
+    spells: {},
+  })
+  const open = (party?: BattleEntity[]) => {
+    const made = build({ commands: ['spell', 'attack', 'item', 'escape'], menu: menu() }, party)
+    const spell = vi.spyOn(made.engine, 'selectSpell')
+    press('ArrowUp') // 1 番目 = まほう
+    expect(I(made.s).menuStack[0]).toMatchObject({ type: 'list', kind: 'spell' })
+    return { ...made, spell }
+  }
+
+  it('まほう → ◆の行 → 対象 → 確定で、召喚が届く（event.summon が付く）', () => {
+    const { s, engine, enemies, spell } = open()
+    press('ArrowDown') // ◆ひのとら
+    press('Enter')
+    expect(types(s)).toEqual(['list', 'target'])
+    press('Enter')
+    expect(types(s)).toEqual([])
+    expect(enemies.map((e) => e.hp)).toEqual([70, 100])
+    expect(engine.getState().party[0].summoned).toBe(true)
+    expect(spell).not.toHaveBeenCalled()
+  })
+
+  it('呼び済みの行を確定しても、呪文にはならず理由を知らせる', () => {
+    const { s, engine, spell } = open()
+    press('Enter')
+    press('Enter')
+    press('ArrowUp')
+    press('Enter')
+    expect(types(s)).toEqual(['list'])
+    expect(engine.getState().log[engine.getState().log.length - 1]).toBe(
+      'このたたかいでは もう よべない！'
+    )
+    expect(spell).not.toHaveBeenCalled()
+  })
+
+  it('MP 不足の行を確定しても、呪文にはならず理由を知らせる', () => {
+    const { s, engine, spell } = open([ent('a', { mp: 2 })])
+    press('ArrowDown')
+    press('Enter')
+    expect(types(s)).toEqual(['list'])
+    expect(engine.getState().log[engine.getState().log.length - 1]).toBe('MPが たりない！')
+    expect(spell).not.toHaveBeenCalled()
+  })
+})

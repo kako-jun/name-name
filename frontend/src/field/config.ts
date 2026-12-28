@@ -1110,6 +1110,15 @@ export function parseConfig(
     return fail(`battle.atbMode は "wait" か "active": ${JSON.stringify(b.atbMode)}`)
   // front では効かない設定の組（静かに無視されるので警告する。読み込みは成功のまま）
   const warnings: string[] = [...monsterWarnings, ...magiciteWarnings]
+  // 召喚は `summon` の窓か、`spell`（まほう）の一覧から呼ぶ (#1239)。どちらも無いと呼ぶ手段が無い
+  if (
+    commands &&
+    !commands.includes('spell') &&
+    !commands.includes('summon') &&
+    Object.values(stones).some((s) => s.effect)
+  ) {
+    warnings.push('battle.commands に spell も summon も無いため、魔石の召喚獣は召喚できません')
+  }
   let currencyName: string | undefined
   if (b.currencyName !== undefined) {
     if (typeof b.currencyName === 'string' && b.currencyName.trim() !== '')

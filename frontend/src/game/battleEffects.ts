@@ -11,6 +11,7 @@ import {
   eventTimeline,
   hitRound,
   hitTimeOf,
+  summonAppearAtMs,
   summonAttackAtMs,
   type MotionTiming,
 } from './battleMotion'
@@ -263,18 +264,20 @@ export function planEventEffects(
   const isSpell = event.kind === 'spell'
   const castKind: BattleEffectKind | null = isSummon ? 'summon' : isSpell ? 'cast' : null
   if (castKind && effects?.[castKind]) {
-    plans.push({ kind: castKind, atMs: 0, target: event.actor })
+    // 召喚の詠唱は、味方が消え切って召喚獣が現れ始めるときに出す (#1268)
+    const atMs = isSummon ? summonAppearAtMs(timing) : 0
+    plans.push({ kind: castKind, atMs, target: event.actor })
   }
   if (isSummon) plans.push(...planSummonAttack(event, effects, timing))
   else plans.push(...planHitEffects(event, event.hits, effects, timing))
   return plans
 }
 
-/** 召喚獣の攻撃の対象 (#1268): 呼んだ側の相手陣営で、ダメージを受ける者（重複なし） */
+/** 召喚獣の攻撃の対象 (#1268): 呼んだ側の相手陣営の者（重複なし）。miss でも、属性の吸収で回復になっても、攻撃はする */
 export function summonAttackTargets(event: BattleActionEvent): BattleActorRef[] {
   const out: BattleActorRef[] = []
   for (const h of event.hits) {
-    if (h.kind !== 'damage' || h.target.side === event.actor.side) continue
+    if (h.target.side === event.actor.side) continue
     if (out.some((t) => t.index === h.target.index)) continue
     out.push(h.target)
   }

@@ -271,3 +271,116 @@ describe('BattleScreen 召喚獣の登場', () => {
     expect(I(heal.s).summonPlate!.x).toBe(400)
   })
 })
+
+/** 味方 2 人の ATB 戦闘（従来ターン制は先頭の 1 人しか動かないので、2 人目・演出中の入力は ATB で確かめる）。最初の番まで進めて返す */
+function setupPair(opts: BattleScreenOptions = {}, rng = () => 0.5) {
+  const engine = new BattleEngine(
+    [entity('hero'), entity('ally')],
+    [entity('boss', { atk: 0, agi: 0 })],
+    { rng, skills: {}, atb: { mode: 'wait' } }
+  )
+  const s = skipEntrance(
+    new BattleScreen(engine, 800, 450, { layout: 'side', presentation: 'ff', ...opts })
+  )
+  created.push(s)
+  untilInput(s, engine)
+  return { s, engine }
+}
+function untilInput(s: BattleScreen, engine: BattleEngine) {
+  for (let i = 0; i < 2000 && engine.getState().phase !== 'party-input'; i++) s.tick(16)
+  expect(engine.getState().phase).toBe('party-input')
+}
+interface Views {
+  partyViews: { container: Container; selectMark: Graphics }[]
+  popups: unknown[]
+  messageText: Text | null
+}
+const V = (s: BattleScreen): Views => s as unknown as Views
+
+describe('BattleScreen 召喚のレビュー指摘 (#1268)', () => {
+  it('全対象 miss でも、踏み込みと攻撃の段の閃光を出す', () => {
+    const { s, engine } = setup()
+    engine.selectSummon({ ...call(), effect: 'damage 0..0' })
+    sync(s)
+    run(s, SHOWN_MS + SUMMON_HOLD_MS * 0.25)
+    const flash = (s as unknown as { summonFlash: Graphics }).summonFlash
+    expect(flash.getLocalBounds().width).toBeGreaterThan(0)
+    expect(I(s).summonPlate!.x).toBeLessThan(400)
+  })
+
+  it('演出中は名前の窓を出し、味方が戻り切ったら消してダメージ数字を見せる', () => {
+    const { s, engine } = setup()
+    engine.selectSummon(call())
+    sync(s)
+    run(s, SHOWN_MS + 50)
+    expect(V(s).messageText!.visible).toBe(true)
+    run(s, SUMMON_MS - SHOWN_MS)
+    expect(V(s).popups.length).toBeGreaterThan(0)
+    expect(V(s).messageText!.visible).toBe(false)
+  })
+
+  it('targetCursor off では、消えた味方を対象に選んでいる間はその味方と ▼ を見せる', () => {
+    const heal = { id: 'h', name: 'かいふく', target: '味方単体', mp: 0, effect: 'heal 1..1' }
+    const { s, engine } = setupPair({
+      commandLayout: 'cross',
+      menu: { spells: { hero: [heal], ally: [heal] } },
+    })
+    engine.selectSummon(call())
+    sync(s)
+    run(s, SHOWN_MS + 50)
+    expect(V(s).partyViews.map((v) => v.container.alpha)).toEqual([0, 0])
+    const press = (key: string) =>
+      globalThis.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }))
+    press('ArrowLeft') // じゅもん
+    press('Enter') // かいふく → 対象選択
+    s.tick(16)
+    const views = V(s).partyViews
+    const marked = views.filter((v) => v.selectMark.visible)
+    expect(marked).toHaveLength(1)
+    expect(marked[0].container.alpha).toBe(1)
+    expect(views.filter((v) => v !== marked[0]).map((v) => v.container.alpha)).toEqual([0])
+  })
+
+  it('2 人が続けて呼んでも、1 回ずつ知らせて、終われば味方が戻る', () => {
+    const seen: string[] = []
+    const { s, engine } = setupPair({ onSummonCue: (c) => seen.push(c.id) })
+    engine.selectSummon(call())
+    sync(s)
+    run(s, SUMMON_MS + 1500)
+    untilInput(s, engine)
+    engine.selectSummon(call({ id: 'S2', name: 'ひのとり' }))
+    sync(s)
+    run(s, SHOWN_MS + 50)
+    expect(V(s).partyViews[1].container.alpha).toBe(0)
+    expect(I(s).summonPlate!.text).toBe('ひのとり')
+    run(s, SUMMON_MS + 1500)
+    expect(seen).toEqual(['S1', 'S2'])
+    expect(V(s).partyViews.map((v) => v.container.alpha)).toEqual([1, 1])
+    expect(I(s).summonLayer!.visible).toBe(false)
+  })
+
+  it('召喚で勝っても、味方は戻り、層は隠れて戦闘が閉じる', () => {
+    const seen: string[] = []
+    const { s, engine } = setup({ onClose: (o) => seen.push(o) }, { hp: 1, maxHp: 1 })
+    engine.selectSummon(call())
+    sync(s)
+    run(s, SUMMON_MS + 8000)
+    expect(V(s).partyViews[0].container.alpha).toBe(1)
+    expect(I(s).summonLayer!.visible).toBe(false)
+    expect(seen).toEqual(['victory'])
+  })
+
+  it('演出中に逃げても、味方は戻り、層は隠れて戦闘が閉じる', () => {
+    const seen: string[] = []
+    const { s, engine } = setupPair({ onClose: (o) => seen.push(o) }, () => 0.2)
+    engine.selectSummon(call())
+    sync(s)
+    run(s, SHOWN_MS + 50)
+    engine.selectEscape()
+    sync(s)
+    run(s, SUMMON_MS + 3000)
+    expect(V(s).partyViews.map((v) => v.container.alpha)).toEqual([1, 1])
+    expect(I(s).summonLayer!.visible).toBe(false)
+    expect(seen).toEqual(['escaped'])
+  })
+})

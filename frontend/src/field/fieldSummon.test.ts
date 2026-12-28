@@ -150,6 +150,33 @@ describe('呼び済みの印とセーブ (#1222)', () => {
   })
 })
 
+describe('召喚できないコマンド構成の警告', () => {
+  const warningsFor = async (commands?: string[]) => {
+    const doc = await parseMarkdown(md)
+    const { notation } = collectFieldNotation({
+      docs: [{ path: 'a.md', doc }],
+      entryPath: 'a.md',
+      entry: { sceneId: 'scene-a' },
+    })
+    const built = buildFieldRaw(notation, { assetBaseUrl: 'https://x.test/assets' })
+    if (!built.ok) throw new Error(JSON.stringify(built))
+    const raw = expandCharacterForms(built.raw, manifest)
+    const config = parseConfig(
+      { ...(raw.raw as object), battle: commands ? { commands } : {} },
+      'https://x.test/field.html',
+      { scriptProvided: true }
+    )
+    if (!config.ok) throw new Error(JSON.stringify(config))
+    return (config.value.warnings ?? []).filter((w) => w.includes('召喚できません'))
+  }
+  it('commands に spell も summon も無いと警告する', async () => {
+    expect(await warningsFor(['attack', 'item'])).toHaveLength(1)
+    expect(await warningsFor(['attack', 'spell'])).toEqual([])
+    expect(await warningsFor(['summon'])).toEqual([])
+    expect(await warningsFor()).toEqual([])
+  })
+})
+
 describe('召喚獣の効果音', () => {
   it('設定の SE 音量で URL を鳴らす。音量 0・未指定は鳴らさない', () => {
     const played: [string, number][] = []

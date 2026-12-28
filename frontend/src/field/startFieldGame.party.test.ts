@@ -8,7 +8,10 @@ import { startFieldGame } from './startFieldGame'
 
 const h = vi.hoisted(() => ({
   ticker: null as null | ((t: { deltaMS: number }) => void),
-  battles: [] as { onClose: (outcome: string, result: unknown) => void }[],
+  battles: [] as {
+    onClose: (outcome: string, result: unknown) => void
+    onSummonCue?: (cue: { id: string; name: string; se?: string }) => void
+  }[],
 }))
 
 vi.mock('pixi.js', async (importOriginal) => {
@@ -465,6 +468,30 @@ describe('イベントの終わりと吹き出し', () => {
     await pressEnter()
     await until(() => !state().eventActive, '終わり')
     expect(out()).toEqual([])
+  })
+
+  it('召喚の演出の知らせで、召喚獣の効果音を鳴らす (#1239)', async () => {
+    const played: string[] = []
+    vi.stubGlobal(
+      'Audio',
+      class {
+        volume = 1
+        constructor(private url: string) {}
+        play() {
+          played.push(this.url)
+          return Promise.resolve()
+        }
+      }
+    )
+    const md = ['[戦闘 g]\n敵: slime\n[/戦闘]', ev('a', '[戦闘: g]')].join('\n\n')
+    await start(md, {
+      scenes: scenes(auto('a')),
+      monsters: { slime: { name: 'スライム', hp: 10 } },
+      battle: { transition: 'none' },
+    })
+    await until(() => h.battles.length === 1, '戦闘')
+    h.battles[0].onSummonCue?.({ id: 'tiger', name: 'とら', se: 'http://test/roar.ogg' })
+    expect(played).toContain('http://test/roar.ogg')
   })
 
   it('仲間が出たまま 次= の無い戦闘に負けると、仲間は残ってイベントが続き、終わりで戻る', async () => {

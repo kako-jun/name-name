@@ -3622,10 +3622,8 @@ export class BattleScreen extends Container {
       tex = this.summonTextures.get(path)
       if (tex === undefined) void this.loadSummonTexture(path)
     }
-    // 相手側へ踏み込む (#1268)。相手がいる（ダメージ・ミスを与える）召喚だけ。回復・補助は踏み込まない
-    const hostile = active.event.hits.some(
-      (hit) => hit.kind !== 'heal' && hit.target.side !== active.event.actor.side
-    )
+    // 相手側へ踏み込む (#1268)。相手がいる召喚だけ（miss・吸収でも踏み込む）。味方への回復・補助は踏み込まない
+    const hostile = summonAttackTargets(active.event).length > 0
     const toward = active.event.actor.side === 'party' ? -1 : 1
     const centerX = w / 2 + (hostile ? toward * s.lunge * w * 0.14 : 0)
     let plateY = h * 0.42
@@ -3666,7 +3664,7 @@ export class BattleScreen extends Container {
 
   /**
    * 召喚獣の攻撃の代替の見せ方 (#1268): `effects` の `magic` / `impact` が未宣言（または読めなかった）ときだけ、
-   * ダメージを受ける相手の位置に広がる白い閃光を描く。素材は使わない
+   * 攻撃の対象（相手陣営）の位置に広がる白い閃光を描く。素材は使わない
    */
   private drawSummonFlash(event: BattleActionEvent, s: SummonCueSample): void {
     const g = this.summonFlash
@@ -3684,6 +3682,18 @@ export class BattleScreen extends Container {
         alpha: 0.85 * Math.sin(Math.PI * p),
       })
     }
+  }
+
+  /**
+   * 対象の ▼ を出している（`targetCursor` が `ff` でない）対象選択中の者か (#1268)。召喚で味方が消えていても、
+   * 選んでいる味方は印ごと見せる（印は container の子なので、消すと何を選んでいるか分からなくなる）
+   */
+  private isPickedTarget(view: EntityView): boolean {
+    return (
+      this.menuStack[this.menuStack.length - 1]?.type === 'target' &&
+      showsTargetSelectMark(this.targetCursor) &&
+      view.selectMark.visible
+    )
   }
 
   /** 召喚の演出中の味方の見え方 (#1268)。召喚でなければ 1 */
@@ -3965,8 +3975,14 @@ export class BattleScreen extends Container {
       const i = resultMessageIndex(this.resultElapsed, this.resultMessages.length)
       resultWord = i >= 0 ? this.resultMessages[i] : null
     } else if (resultOutcome) resultWord = resultMessageText(resultOutcome)
+    const active = this.playback.active
+    // 召喚 (#1268): 味方が戻り切ったら名前の窓を消し、そこに重なるダメージ数字を見せる
+    const summonShown =
+      !!this.summonLayer &&
+      !!active?.event.summon &&
+      active.elapsed >= summonTotalMs(this.motionTiming)
     const word = windowWord(
-      messageWindowText(this.playback.active?.event.omen ?? this.playback.active?.event.label),
+      summonShown ? null : messageWindowText(active?.event.omen ?? active?.event.label),
       resultWord
     )
     this.logPanel.visible = word !== null
@@ -4135,7 +4151,9 @@ export class BattleScreen extends Container {
         const fade = stand || (side === 'party' && hasDownVisual) ? 0 : m.downProgress
         view.container.alpha = 1 - (1 - DEAD_ALPHA) * fade
         // 召喚の演出 (#1268): 味方は絵・台座・影ごと消えて、終わりに戻る（下のステータス窓は残る）
-        if (side === 'party') view.container.alpha *= this.summonPartyPresence()
+        if (side === 'party' && !this.isPickedTarget(view)) {
+          view.container.alpha *= this.summonPartyPresence()
+        }
         if (stand && side === 'enemy' && m.vanish > 0) {
           if (m.vanish >= 1) view.container.alpha = 0
           else
