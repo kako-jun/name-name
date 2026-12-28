@@ -33,6 +33,9 @@ pub enum EventCommand {
     Narration { text: Vec<String> },
     /// 脚本制御の戦闘 (`[戦闘 <id>]`、#741) を始め、終わるまで待つ。`[戦闘: noto_water]`
     Battle { id: String },
+    /// 一枚絵フィールドで店を開き、閉じるまで待つ (#1085)。`[買い物: potion, ether]`（`[イベント]` 内専用）。
+    /// 中身は `[アイテム]` の id の列で、値段はそのアイテムの `価格`。
+    Shop { items: Vec<String> },
     /// フィールドの感情吹き出し (#946)。`[感情: 対象, 種類(, 持続=ms)]`。`Event::Emotion` (#943) と同じ中身で、
     /// 表示後すぐ次のコマンドへ進む（待たない）。対象・種類は生文字列で透過し、解決は frontend の `emotionHost` 側。
     Emotion {

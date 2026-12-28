@@ -448,3 +448,81 @@ describe('内部トレース: メニューの開閉 (#1197)', () => {
     }
   })
 })
+
+describe('FieldMenuHost.openShop (#1085)', () => {
+  const shop = { id: 'shop', label: '買い物', kind: 'appstore' as const }
+
+  it('会話中でも開き、閉じたら解決する', async () => {
+    const t = setup()
+    t.setField({ talking: true })
+    const done = vi.fn()
+    const p = t.host.openShop(shop).then(done)
+    expect(t.host.busy).toBe(true)
+    t.release()
+    await vi.waitFor(() => expect(t.screen.isOpen).toBe(true))
+    expect(t.screen.opened[0]).toMatchObject({ direct: 'shop', items: [shop] })
+    expect(done).not.toHaveBeenCalled()
+    t.screen.closeByPointer()
+    await p
+    expect(done).toHaveBeenCalled()
+    expect(t.log).toEqual(['prepare', 'enter', 'leave'])
+  })
+
+  it('戦闘中は開かずにすぐ解決する', async () => {
+    const t = setup()
+    t.setField({ battle: true })
+    await t.host.openShop(shop)
+    expect(t.log).toEqual([])
+  })
+
+  it('開き始めに失敗してもすぐ解決する', async () => {
+    const t = setup({ prepare: () => Promise.reject(new Error('x')) })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await t.host.openShop(shop)
+    expect(t.host.busy).toBe(false)
+    warn.mockRestore()
+  })
+})
+
+describe('FieldMenuHost.openShop: 演出中と開けないとき (#1085)', () => {
+  const shop = { id: 'shop', label: '買い物', kind: 'appstore' as const }
+
+  it.each(['battleTransition', 'transition', 'warp'] as const)(
+    '%s の間は待って（フィールドは止めず）、終わってから開く',
+    async (key) => {
+      const t = setup()
+      t.setField({ talking: true, [key]: true })
+      const done = vi.fn()
+      const p = t.host.openShop(shop).then(done)
+      await Promise.resolve()
+      expect(done).not.toHaveBeenCalled()
+      // busy にすると呼び出し側の ticker が演出を進めなくなる
+      expect(t.host.tick(16)).toBe(false)
+      expect(t.log).toEqual([])
+      t.setField({ [key]: false })
+      t.host.tick(16)
+      expect(t.log).toEqual(['prepare'])
+      t.release()
+      await vi.waitFor(() => expect(t.screen.isOpen).toBe(true))
+      t.screen.closeByPointer()
+      await p
+      expect(done).toHaveBeenCalled()
+    }
+  )
+
+  it('開けなかったときは警告する（開けない状態・準備の失敗・二重）', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const t = setup()
+    t.setField({ battle: true })
+    await t.host.openShop(shop)
+    expect(warn).toHaveBeenCalledTimes(1)
+    await setup({ prepare: () => Promise.reject(new Error('x')) }).host.openShop(shop)
+    expect(warn.mock.calls.length).toBeGreaterThanOrEqual(3)
+    const u = setup()
+    void u.host.openShop(shop)
+    warn.mockClear()
+    await u.host.openShop(shop)
+    expect(warn).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
+  })
+})

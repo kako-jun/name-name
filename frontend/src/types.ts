@@ -1477,6 +1477,8 @@ export type EventCommand =
   | { type: 'Narration'; text: string[] }
   /** 脚本制御の戦闘 (`[戦闘 id]`、#741) を始めて、終わるまで待つ。`[戦闘: id]` */
   | { type: 'Battle'; id: string }
+  /** 一枚絵フィールドで店を開き、閉じるまで待つ (#1085)。`[買い物: id, id]`。items は `[アイテム]` の id */
+  | { type: 'Shop'; items: string[] }
   /** フィールドの感情吹き出し (#946)。`[感情: 対象, 種類(, 持続=ms)]`。表示後すぐ次へ進む（待たない） */
   | { type: 'Emotion'; target: string; kind: string; duration_ms?: number }
   /** フィールドを終える (#1100)。`[フィールド終了]`。呼び出し位置へ戻らず、`[フィールド: …]` の次の行へ進むだけ */

@@ -21,9 +21,10 @@ const SUPPORTED: readonly string[] = [
   'SceneMove',
   'NpcMove',
   'Battle',
+  'Shop',
 ]
 /** NPC の会話として成り立つコマンド。どれも無いイベントは固定の `line` に戻す（`[待機:]` / `[感情:]` / `[NPC移動:]` だけでは会話にならない） */
-const NPC_MEANINGFUL: readonly string[] = ['Dialog', 'Narration', 'SceneMove', 'Battle']
+const NPC_MEANINGFUL: readonly string[] = ['Dialog', 'Narration', 'SceneMove', 'Battle', 'Shop']
 /** トリガーで起こす意味があるコマンド。NPC の会話と違い固定の `line` が無いので、`[NPC移動:]` だけの演出も起こす */
 const TRIGGER_MEANINGFUL: readonly string[] = [...NPC_MEANINGFUL, 'NpcMove']
 
@@ -96,9 +97,13 @@ export function supportedCommands(
   return out.some((c) => meaningful.includes(c.type)) ? out : undefined
 }
 
+/** 開けない `[買い物:]` を取り除いたイベント (#1085)。空になっても `次=` の分岐先としては残す */
+export const strippedShopEvents = new WeakSet<EventCommand[]>()
+
 /**
  * 戦闘結果の `次=<イベント名>` (#1077) の行き先のコマンド列を選ぶ（EventRunner の `EventBattleHost.findEvent`）。
- * 未対応のコマンドは警告して取り除く。台詞・場面移動・戦闘・NPC移動が 1 つも残らないとき、およびイベントが無いときは undefined
+ * 未対応のコマンドは警告して取り除く。台詞・場面移動・戦闘・NPC移動・買い物が 1 つも残らないとき、およびイベントが無いときは undefined
+ * （開けない買い物を取り除いたイベントは空の列。元のイベントの残りへ進ませない）
  * （この関数は「イベントが無い」警告を出さない。実行器が「次= のイベントが無い」として警告し、現在のイベントの残りを続ける）
  */
 export function resolveBattleNextCommands(
@@ -108,7 +113,8 @@ export function resolveBattleNextCommands(
 ): EventCommand[] | undefined {
   const commands = events?.get(name)
   if (!commands) return undefined
-  return supportedCommands(name, commands, warn, TRIGGER_MEANINGFUL)
+  const ok = supportedCommands(name, commands, warn, TRIGGER_MEANINGFUL)
+  return ok ?? (strippedShopEvents.has(commands) ? [] : undefined)
 }
 
 /**
@@ -129,7 +135,7 @@ export function resolveTriggerCommands(
   const ok = supportedCommands(name, commands, warn, TRIGGER_MEANINGFUL)
   if (!ok)
     warn(
-      `[field] [イベント ${name}] に実行できる台詞・場面移動・戦闘・NPC移動がありません（何も起こしません）`
+      `[field] [イベント ${name}] に実行できる台詞・場面移動・戦闘・NPC移動・買い物がありません（何も起こしません）`
     )
   return ok
 }
@@ -152,7 +158,7 @@ export function resolveNpcCommands(
   const ok = supportedCommands(scene, commands, warn)
   if (!ok)
     warn(
-      `[field] [イベント ${scene}] に実行できる台詞・場面移動・戦闘がありません（固定の line で話します）`
+      `[field] [イベント ${scene}] に実行できる台詞・場面移動・戦闘・買い物がありません（固定の line で話します）`
     )
   return ok
 }

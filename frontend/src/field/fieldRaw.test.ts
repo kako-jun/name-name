@@ -529,6 +529,7 @@ describe('buildFieldRaw: マスターと範囲の規則', () => {
         name: 'やくそう',
         effect: 'heal 30',
         count: 2,
+        price: 10,
         description: 'なおる',
         category: 'heal',
         fieldUse: true,

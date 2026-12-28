@@ -439,7 +439,7 @@ describe('全部入りの世界(実 wasm → parseConfig の回帰)', () => {
         category: 'heal',
         fieldUse: true,
       },
-      { id: 'key1', name: 'かぎ', key: true },
+      { id: 'key1', name: 'かぎ', key: true, unique: true },
     ])
     // レベル 2 の味方は Lv3 の flame を覚えていない
     expect(c.spells.map((s) => s.id)).toEqual(['heal'])

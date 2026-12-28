@@ -320,6 +320,8 @@ export interface FieldMenuCtx {
   partyIds?: readonly string[]
   slotFilled: readonly boolean[]
   slotLoadable?: readonly boolean[]
+  /** 項目窓を経ずにその画面だけを開いている（店 #1085）。確認窓以外の「戻る」で閉じる */
+  direct?: boolean
 }
 
 /** 項目定義 → 画面の種類 */
@@ -347,6 +349,8 @@ export function stepFieldMenu(
           }
         : { state, effect: 'none' }
     }
+    if (ctx.direct && ev.type === 'back' && nav.focus !== 'confirm')
+      return { state: CLOSED_MENU, effect: 'closed' }
     const sctx: ScreenCtx = {
       content,
       partyCount: Math.min(ctx.partyCount, MAX_PARTY_SLOTS),

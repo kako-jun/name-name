@@ -282,3 +282,64 @@ describe('EventRunner', () => {
     })
   })
 })
+
+describe('Shop (#1085)', () => {
+  const commands = [
+    { type: 'Shop' as const, items: ['a'] },
+    { type: 'Narration' as const, text: ['またどうぞ'] },
+  ]
+
+  it('店を閉じるまで次のコマンドへ進まない', async () => {
+    const dialogBox = makeDialogBox()
+    let close: () => void = () => {}
+    const openShop = vi.fn(() => new Promise<void>((res) => (close = res)))
+    const r = new EventRunner(
+      dialogBox as unknown as DialogBox,
+      makeNpcMover(),
+      undefined,
+      undefined,
+      undefined,
+      { openShop }
+    )
+    r.run(commands)
+    expect(openShop).toHaveBeenCalledWith(['a'])
+    expect(dialogBox.show).not.toHaveBeenCalled()
+    close()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(dialogBox.show).toHaveBeenCalled()
+  })
+
+  it('ホストが無ければ警告して次へ進む', () => {
+    const dialogBox = makeDialogBox()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    new EventRunner(dialogBox as unknown as DialogBox, makeNpcMover()).run(commands)
+    expect(dialogBox.show).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it.each(['destroy', 'run'] as const)(
+    '店を開いている間の %s のあと、閉じても古い続きは動かない',
+    async (how) => {
+      const dialogBox = makeDialogBox()
+      let close: () => void = () => {}
+      const openShop = vi.fn(() => new Promise<void>((res) => (close = res)))
+      const r = new EventRunner(
+        dialogBox as unknown as DialogBox,
+        makeNpcMover(),
+        undefined,
+        undefined,
+        undefined,
+        { openShop }
+      )
+      r.run(commands)
+      if (how === 'destroy') r.destroy()
+      else r.run([{ type: 'Wait', ms: 100000 }])
+      close()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(dialogBox.show).not.toHaveBeenCalled()
+      r.destroy()
+    }
+  )
+})

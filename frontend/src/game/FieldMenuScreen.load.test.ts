@@ -130,3 +130,32 @@ describe('FieldMenuScreen: onLoad の配線', () => {
     expect(() => s.dispatch({ type: 'select', target: 'confirm', index: 0 } as never)).not.toThrow()
   })
 })
+
+describe('FieldMenuScreen: direct で開く (#1085)', () => {
+  it('指定の画面の一覧にカーソルを置いて始まり、戻るで閉じる', () => {
+    const onClose = vi.fn()
+    const s = new FieldMenuScreen({ width: 1600, height: 900, acrylic: false, onClose })
+    s.open({
+      direct: 'shop',
+      items: [
+        {
+          id: 'shop',
+          label: '買い物',
+          kind: 'appstore',
+          content: { tabs: [{ label: '買う', entries: [{ id: 'a', label: '品' }] }] },
+        },
+      ],
+      party: [],
+      info: { place: 'p', gold: 0, playMs: 0, steps: 0 },
+      slots: [null, null, null],
+    })
+    expect(s.current).toMatchObject({
+      open: true,
+      screen: 'shop',
+      nav: { focus: 'list', tab: 0, list: 0 },
+    })
+    s.dispatch({ type: 'back' })
+    expect(s.isOpen).toBe(false)
+    expect(onClose).toHaveBeenCalled()
+  })
+})
