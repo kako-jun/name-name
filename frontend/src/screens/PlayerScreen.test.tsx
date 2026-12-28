@@ -1381,6 +1381,74 @@ describe('PlayerScreen', () => {
     )
   })
 
+  it('RPG シーンより前にノベルパートがある作品は先に NovelPlayer で再生し、終劇で RPGPlayer へ切り替える (#1277)', async () => {
+    listProjectsMock.mockResolvedValue([{ name: 'demo', title: 'demo', repo: 'kako-jun/demo' }])
+    getContentsMock.mockResolvedValue({
+      path: 'script.md',
+      sha: 'sha3',
+      content: '# mixed',
+    })
+    parseMarkdownMock.mockResolvedValue({
+      engine: 'name-name',
+      chapters: [
+        {
+          id: 'c1',
+          title: 'mixed chapter',
+          default_bgm: null,
+          scenes: [
+            {
+              id: 'opening',
+              title: 'opening',
+              events: [{ Narration: { text: ['1930年代、とある町。'] } }],
+            },
+            {
+              id: 'rpg-map',
+              title: 'rpg scene',
+              events: [
+                {
+                  RpgMap: {
+                    width: 3,
+                    height: 2,
+                    tile_size: 16,
+                    tiles: [
+                      [0, 0, 0],
+                      [0, 0, 0],
+                    ],
+                    wall_heights: null,
+                    floor_heights: null,
+                    ceiling_heights: null,
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+
+    render(<PlayerScreen projectName="demo" apiBaseUrl="http://api.test" onBack={() => {}} />)
+
+    // 最初は RPG ではなくノベルパート (opening の 1 イベントだけ) が出る
+    await waitFor(() => {
+      expect(screen.getByTestId('novel-player')).toBeInTheDocument()
+    })
+    expect(screen.queryByTestId('rpg-player')).toBeNull()
+    expect(screen.getByTestId('novel-player')).toHaveAttribute('data-event-count', '1')
+    const novelProps = novelPlayerProps.mock.lastCall?.[0] as {
+      onStoryEndedChange?: (ended: boolean) => void
+    }
+    expect(typeof novelProps.onStoryEndedChange).toBe('function')
+
+    // 終劇通知で RPGPlayer へ切り替わる
+    await act(async () => {
+      novelProps.onStoryEndedChange?.(true)
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('rpg-player')).toBeInTheDocument()
+    })
+    expect(screen.queryByTestId('novel-player')).toBeNull()
+  })
+
   describe('一枚絵フィールド作品の分岐 (#1135)', () => {
     const docOf = (events: unknown[]) => ({
       engine: 'name-name',
