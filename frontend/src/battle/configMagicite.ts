@@ -101,7 +101,9 @@ export function parseMagicites(raw: unknown): ParseResult<Record<string, Magicit
  */
 export function parseBeasts(
   raw: unknown,
-  resolve?: (url: string) => string | null
+  resolve?: (url: string) => string | null,
+  /** 効果音だけ素材の置き場が違うとき (#1239。一枚絵フィールドは `sounds/`)。省略は `resolve` */
+  resolveSe: ((url: string) => string | null) | undefined = resolve
 ): ParseResult<Record<string, SummonDef>> {
   if (raw === undefined) return { ok: true, value: {} }
   if (!Array.isArray(raw)) return { ok: false, error: 'beasts は配列である必要があります' }
@@ -154,8 +156,9 @@ export function parseBeasts(
           : 'right'
     const asset = (f: 'image' | 'se'): string | undefined | null => {
       const v = text(f)
-      if (v === undefined || !resolve) return v
-      return resolve(v)
+      const r = f === 'se' ? resolveSe : resolve
+      if (v === undefined || !r) return v
+      return r(v)
     }
     const image = asset('image')
     const se = asset('se')

@@ -185,7 +185,10 @@ export interface MotionTiming {
   summonAppearMs: number
   summonHoldMs: number
   summonLeaveMs: number
-  summonHitMs: number
+  /** 召喚の前に味方が消える長さ (#1268) */
+  summonExitMs: number
+  /** 召喚獣が消えたあと味方が戻る長さ (#1268)。戻り切った瞬間が命中（数字・のけぞり） */
+  summonReturnMs: number
   /** 知らせ（行動が成立しなかった）の窓を出しておく長さ（ms） */
   noticeMs: number
   /** 1 つの行動が終わってから次の行動を始めるまでの間（ms） */
@@ -262,7 +265,8 @@ export const DEFAULT_MOTION_TIMING: MotionTiming = {
   summonAppearMs: 360,
   summonHoldMs: 820,
   summonLeaveMs: 420,
-  summonHitMs: 600,
+  summonExitMs: 220,
+  summonReturnMs: 260,
   noticeMs: 700,
   actionGapMs: 120,
   statusHitMs: 200,
@@ -322,7 +326,8 @@ export const SNAPPY_MOTION_TIMING: MotionTiming = {
   summonAppearMs: 270,
   summonHoldMs: 620,
   summonLeaveMs: 320,
-  summonHitMs: 450,
+  summonExitMs: 160,
+  summonReturnMs: 200,
   noticeMs: 520,
   actionGapMs: 40,
   statusHitMs: 150,
@@ -394,9 +399,19 @@ export const CAST_HIT_MS = DEFAULT_MOTION_TIMING.castHitMs
 export const SUMMON_APPEAR_MS = DEFAULT_MOTION_TIMING.summonAppearMs
 export const SUMMON_HOLD_MS = DEFAULT_MOTION_TIMING.summonHoldMs
 export const SUMMON_LEAVE_MS = DEFAULT_MOTION_TIMING.summonLeaveMs
-/** 召喚獣の登場の長さ（開始から退場の終わりまで）。命中・のけぞりがこれより遅ければそちらまで待つ */
-export const SUMMON_MS = SUMMON_APPEAR_MS + SUMMON_HOLD_MS + SUMMON_LEAVE_MS
-export const SUMMON_HIT_MS = DEFAULT_MOTION_TIMING.summonHitMs
+export const SUMMON_EXIT_MS = DEFAULT_MOTION_TIMING.summonExitMs
+export const SUMMON_RETURN_MS = DEFAULT_MOTION_TIMING.summonReturnMs
+/** 召喚の一連の演出の長さ (#1268): 味方が消える → 召喚獣が現れる → 攻撃 → 召喚獣が消える → 味方が戻る。命中はこの終わり */
+export function summonTotalMs(timing: MotionTiming = DEFAULT_MOTION_TIMING): number {
+  return (
+    timing.summonExitMs +
+    timing.summonAppearMs +
+    timing.summonHoldMs +
+    timing.summonLeaveMs +
+    timing.summonReturnMs
+  )
+}
+export const SUMMON_MS = summonTotalMs()
 export const NOTICE_MS = DEFAULT_MOTION_TIMING.noticeMs
 export const ACTION_GAP_MS = DEFAULT_MOTION_TIMING.actionGapMs
 export const STATUS_HIT_MS = DEFAULT_MOTION_TIMING.statusHitMs
@@ -521,14 +536,15 @@ export function buildActionTimeline(
     }
   const summon = opts.summon === true && kind === 'skill'
   const motionEnd = summon
-    ? T.summonAppearMs + T.summonHoldMs + T.summonLeaveMs
+    ? summonTotalMs(T)
     : kind === 'attack'
       ? T.attackStepMs + T.attackSlashMs + T.attackReturnMs
       : kind === 'status'
         ? T.statusMs
         : T.castMs
+  // 召喚 (#1268): 味方が戻り切ってから、敵の数字・のけぞり（回復の数字も同じ）
   const hitAt = summon
-    ? T.summonHitMs
+    ? summonTotalMs(T)
     : kind === 'attack'
       ? T.attackStepMs + T.attackSlashHitMs
       : kind === 'status'
@@ -606,23 +622,56 @@ export interface SummonCueSample {
   veil: number
   /** 絵の上方向のずれ（枠の高さに対する比）。登場の間に 0 へ落ち着く */
   rise: number
+  /** 味方の見え方（1 = いる、0 = 消えている） (#1268) */
+  party: number
+  /** 召喚獣が相手側へ踏み込んでいる量（0〜1。攻撃の段の前半だけ山なり） */
+  lunge: number
+  /** 攻撃の段の進み具合。攻撃の段でなければ null */
+  attack: number | null
 }
 
-/** 召喚獣の登場の、開始から t ms 時点の見え方 (#750)。フェードイン → そのまま → フェードアウト。範囲外・非有限は端の値に丸める */
+/** 攻撃の段のうち、召喚獣が踏み込んで戻るのに使う割合 */
+const SUMMON_LUNGE_PORTION = 0.6
+
+/** 召喚の演出が始まってから、召喚獣が現れ始める ms / 攻撃が始まる ms */
+export function summonAppearAtMs(timing: MotionTiming = DEFAULT_MOTION_TIMING): number {
+  return timing.summonExitMs
+}
+export function summonAttackAtMs(timing: MotionTiming = DEFAULT_MOTION_TIMING): number {
+  return timing.summonExitMs + timing.summonAppearMs
+}
+
+/**
+ * 召喚の一連の演出の、開始から t ms 時点の見え方 (#750/#1268)。味方が消える → 召喚獣が現れる（フェードイン） → 攻撃 → 召喚獣が消える → 味方が戻る。
+ * 範囲外・非有限は端の値に丸める
+ */
 export function sampleSummonCue(
   t: number,
   timing: MotionTiming = DEFAULT_MOTION_TIMING
 ): SummonCueSample {
-  const total = timing.summonAppearMs + timing.summonHoldMs + timing.summonLeaveMs
-  const time = Number.isFinite(t) ? Math.min(Math.max(0, t), total) : 0
-  if (time < timing.summonAppearMs) {
-    const p = easeOutQuad(time / timing.summonAppearMs)
-    return { alpha: p, veil: p, rise: 0.05 * (1 - p) }
+  const time = Number.isFinite(t) ? Math.min(Math.max(0, t), summonTotalMs(timing)) : 0
+  const none = { alpha: 0, veil: 0, rise: 0, lunge: 0, attack: null }
+  if (time < timing.summonExitMs) {
+    return { ...none, party: 1 - easeOutQuad(time / timing.summonExitMs), rise: 0.05 }
   }
-  const afterHold = time - timing.summonAppearMs - timing.summonHoldMs
-  if (afterHold <= 0) return { alpha: 1, veil: 1, rise: 0 }
-  const p = 1 - Math.min(1, afterHold / timing.summonLeaveMs)
-  return { alpha: p, veil: p, rise: 0 }
+  const appear = time - timing.summonExitMs
+  if (appear < timing.summonAppearMs) {
+    const p = easeOutQuad(appear / timing.summonAppearMs)
+    return { ...none, alpha: p, veil: p, rise: 0.05 * (1 - p), party: 0 }
+  }
+  const hold = appear - timing.summonAppearMs
+  if (hold < timing.summonHoldMs) {
+    const u = hold / timing.summonHoldMs
+    const lunge = u < SUMMON_LUNGE_PORTION ? Math.sin((Math.PI * u) / SUMMON_LUNGE_PORTION) : 0
+    return { alpha: 1, veil: 1, rise: 0, party: 0, lunge, attack: u }
+  }
+  const leave = hold - timing.summonHoldMs
+  if (leave < timing.summonLeaveMs) {
+    const p = 1 - leave / timing.summonLeaveMs
+    return { ...none, alpha: p, veil: p, party: 0 }
+  }
+  const back = leave - timing.summonLeaveMs
+  return { ...none, party: easeOutQuad(Math.min(1, back / timing.summonReturnMs)) }
 }
 
 export interface ActorSample {

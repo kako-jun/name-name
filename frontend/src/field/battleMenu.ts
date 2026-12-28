@@ -1,7 +1,11 @@
 /**
  * 一枚絵フィールドの戦闘に渡す候補窓データの組み立て (#890)。DOM / PixiJS に依存しない純関数。
  */
-import type { BattleMenuData, BattleSkillEntry } from '../game/battleMenu'
+import type { BattleMenuData, BattleSkillEntry, BattleSummonEntry } from '../game/battleMenu'
+import type { CommandId } from '../game/battleCommands'
+import { magiciteMemberDef, type FieldMagicite } from '../game/gearStats'
+import { resolveEquipped, summonEntries } from '../game/magicite'
+import { hasOwn } from '../game/ownProperty'
 import type { FieldConfig } from './config'
 import { spellsForMember, type LevelUpDef } from '../game/levelUp'
 import { skillsForMember, type GearShopConfig, type GearState } from '../game/gearShop'
@@ -11,6 +15,7 @@ import { skillsForMember, type GearShopConfig, type GearState } from '../game/ge
  * （BattleScreen が使用時に count を書き換えるため。設定そのものは書き換えさせない。`items` の count は呼び出し側が持ち越した所持数を入れて渡す＝#1021 以降は戦闘後の残数が次の戦闘へ続く）。
  * 呪文・わざ・アイテムのどれも空なら menu 無し（undefined）を返す＝候補窓は開かない。
  * わざが空のときは `skills` キーを出さない（従来の形のまま）
+ * 召喚 (#1239) は装備中の魔石の召喚獣。`commands` に `summon` があれば「しょうかん」の窓、無ければ「まほう」の一覧の末尾（`summonsInSpells`）
  */
 export function buildBattleMenu(
   config: Pick<FieldConfig, 'party' | 'spells' | 'items'> & {
@@ -19,6 +24,10 @@ export function buildBattleMenu(
     skills?: readonly BattleSkillEntry[]
     /** 刀の売り物の定義と、持ち越した持っている品（買った分も宝箱などで手に入れた分も含む）・装備中の刀 (#881 段階3)。あれば「わざ」は味方ごとに装備中の刀のアビリティで絞る。省略は従来どおり全員同じ */
     gear?: { shop: GearShopConfig; state: GearState }
+    /** 魔石のマスターと装備 (#1239)。あれば装備中の魔石の召喚獣が候補に出る。省略は召喚なし */
+    summoners?: { magicite: FieldMagicite; equipment: Readonly<Record<string, readonly string[]>> }
+    /** 戦闘コマンドの構成。`summon` が無ければ召喚は呪文（まほう）の一覧に並ぶ */
+    commands?: readonly CommandId[]
   }
 ): BattleMenuData | undefined {
   const skills = config.skills ?? []
@@ -29,7 +38,25 @@ export function buildBattleMenu(
     .filter(([, rows]) => rows.length > 0)
   // たいせつなもの (#880 `key: true`) は戦闘の候補窓に出さない
   const items = config.items.filter((x) => !x.key)
-  if (config.spells.length === 0 && items.length === 0 && skillRows.length === 0) return undefined
+  const summonRows: (readonly [string, BattleSummonEntry[]])[] = []
+  if (config.summoners) {
+    const { magicite, equipment } = config.summoners
+    for (const p of config.party) {
+      // 装備の列は刀・防具と共通なので、魔石の id だけを引く
+      const ids = (hasOwn(equipment, p.id) ? equipment[p.id] : []).filter((id) =>
+        hasOwn(magicite.stones, id)
+      )
+      const { stones } = resolveEquipped(magiciteMemberDef(p.id, magicite), magicite.stones, ids)
+      if (stones.length > 0) summonRows.push([p.id, summonEntries(stones)])
+    }
+  }
+  if (
+    config.spells.length === 0 &&
+    items.length === 0 &&
+    skillRows.length === 0 &&
+    summonRows.length === 0
+  )
+    return undefined
   return {
     spells: Object.fromEntries(
       config.party.map((p) => [
@@ -39,5 +66,11 @@ export function buildBattleMenu(
     ),
     ...(skillRows.length > 0 ? { skills: Object.fromEntries(skillRows) } : {}),
     items: items.map((x) => ({ ...x })),
+    ...(summonRows.length > 0
+      ? {
+          summons: Object.fromEntries(summonRows),
+          ...(config.commands?.includes('summon') ? {} : { summonsInSpells: true }),
+        }
+      : {}),
   }
 }

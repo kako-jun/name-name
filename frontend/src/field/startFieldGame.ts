@@ -642,7 +642,13 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
       monsters: config.monsters,
       party,
       background: resolveBattleBackground(config.scenes[sid], config.battle.background),
-      effectImages: Object.values(config.battle.effects ?? {}).flatMap((e) => (e ? [e.image] : [])),
+      effectImages: [
+        ...Object.values(config.battle.effects ?? {}).flatMap((e) => (e ? [e.image] : [])),
+        // 召喚獣の絵 (#1239)
+        ...Object.values(config.magicite?.stones ?? {}).flatMap((s) =>
+          s.cue?.image ? [s.cue.image] : []
+        ),
+      ],
       uiImages: [config.ui?.handImage, config.ui?.selectMarkImage],
     })
   // 冒頭の戦闘の素材の先読み (#1219)。脚本が読めたら、開始場面に入ってすぐ戦闘になる作品だけ、
@@ -1309,6 +1315,9 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
       items: itemsWithCounts(config.items, inventory),
       // 装備中の刀のアビリティだけが「わざ」に出る (#881)。売り物の定義が無いゲームは従来どおり
       ...(config.gearShop && gear ? { gear: { shop: config.gearShop, state: gear } } : {}),
+      // 装備中の魔石の召喚獣 (#1239)
+      ...(config.magicite ? { summoners: { magicite: config.magicite, equipment } } : {}),
+      commands: config.battle.commands,
     })
     const bg = resumeBackground(
       savedBattle,
@@ -1381,6 +1390,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
               : {}),
           }),
           onSound: soundPlayer.play,
+          onSummonCue: (cue) => soundPlayer.playUrl(cue.se),
           onClose: (outcome, result) => {
             lastOutcome = outcome
             carryOverBattle(outcome, result.gold, result.items, result.exp, {

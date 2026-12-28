@@ -27,6 +27,8 @@ import {
   sampleActor,
   sampleDamagePopup,
   sampleSummonCue,
+  summonAttackAtMs,
+  summonTotalMs,
   sampleTarget,
   type MotionTiming,
 } from './battleMotion'
@@ -103,7 +105,7 @@ describe('MotionTiming: snappy (#956)', () => {
     expect(buildActionTimeline('skill', sum, S).duration).toBeLessThan(
       buildActionTimeline('skill', sum, D).duration
     )
-    expect(buildActionTimeline('skill', sum, S).hitAt).toBe(S.summonHitMs)
+    expect(buildActionTimeline('skill', sum, S).hitAt).toBe(summonTotalMs(S))
     expect(buildActionTimeline('attack', {}, S).hitAt).toBe(S.attackStepMs + S.attackSlashHitMs)
     expect(buildActionTimeline('spell', {}, S).hitAt).toBe(S.castHitMs)
     expect(buildActionTimeline('status', {}, S).hitAt).toBe(S.statusHitMs)
@@ -231,7 +233,7 @@ describe('MotionTiming: 各関数に timing が通る（配線） (#956)', () =>
     expect(planEventEffects(ev, effects)[0].atMs).toBe(D.attackStepMs + D.attackSlashHitMs)
   })
 
-  it('planEventEffects: 召喚の命中は summonHitMs、複数ヒットは snappy の間隔で並ぶ', () => {
+  it('planEventEffects: 召喚の攻撃は summonAttackAtMs、複数ヒットは snappy の間隔で並ぶ', () => {
     const summon: BattleActionEvent = {
       seq: 1,
       actor: { side: 'party', index: 0 },
@@ -242,7 +244,7 @@ describe('MotionTiming: 各関数に timing が通る（配線） (#956)', () =>
       ],
     }
     const plans = planEventEffects(summon, { summon: sheet, magic: sheet }, S)
-    expect(plans.find((p) => p.kind === 'magic')?.atMs).toBe(S.summonHitMs)
+    expect(plans.find((p) => p.kind === 'magic')?.atMs).toBe(summonAttackAtMs(S))
 
     const multi: BattleActionEvent = {
       seq: 2,
@@ -261,14 +263,13 @@ describe('MotionTiming: 各関数に timing が通る（配線） (#956)', () =>
     expect(at).toEqual([0, 1, 2].map((r) => S.castHitMs + r * S.multiHitIntervalMs))
   })
 
-  it('sampleSummonCue: 登場・保持・退場の長さは渡した timing', () => {
-    const total = S.summonAppearMs + S.summonHoldMs + S.summonLeaveMs
-    expect(sampleSummonCue(S.summonAppearMs, S)).toEqual({ alpha: 1, veil: 1, rise: 0 })
-    expect(sampleSummonCue(S.summonAppearMs + S.summonHoldMs, S).alpha).toBe(1)
-    expect(sampleSummonCue(total, S).alpha).toBe(0)
+  it('sampleSummonCue: 各段の長さは渡した timing', () => {
+    const shown = summonAttackAtMs(S)
+    expect(sampleSummonCue(shown, S)).toMatchObject({ alpha: 1, veil: 1, rise: 0, party: 0 })
+    expect(sampleSummonCue(summonTotalMs(S), S)).toMatchObject({ alpha: 0, party: 1 })
     // default ではまだ登場の途中の時刻
-    expect(sampleSummonCue(S.summonAppearMs, D).alpha).toBeLessThan(1)
-    expect(sampleSummonCue(total, D).alpha).toBeGreaterThan(0)
+    expect(sampleSummonCue(shown, D).alpha).toBeLessThan(1)
+    expect(sampleSummonCue(summonTotalMs(S), D).party).toBeLessThan(1)
   })
 
   it('multiHitIntervalFor: 総時間・下限は渡した timing（22 ヒット超で縮む）', () => {

@@ -6,10 +6,11 @@ import {
   CAST_HIT_MS,
   CAST_MS,
   SUMMON_APPEAR_MS,
-  SUMMON_HIT_MS,
+  SUMMON_EXIT_MS,
   SUMMON_HOLD_MS,
   SUMMON_LEAVE_MS,
   SUMMON_MS,
+  SUMMON_RETURN_MS,
   RECOIL_MS,
   buildActionTimeline,
   sampleActor,
@@ -35,17 +36,15 @@ const ev = (over: Partial<BattleActionEvent> = {}): BattleActionEvent => ({
 })
 
 describe('時間割', () => {
-  it('登場の長さの定数は 3 つの段の合計', () => {
-    expect(SUMMON_MS).toBe(SUMMON_APPEAR_MS + SUMMON_HOLD_MS + SUMMON_LEAVE_MS)
-    // 命中は絵が出そろってから、登場の終わりまでの間
-    expect(SUMMON_HIT_MS).toBeGreaterThanOrEqual(SUMMON_APPEAR_MS)
-    expect(SUMMON_HIT_MS).toBeLessThan(SUMMON_MS)
+  it('召喚の長さは 5 つの段の合計 (#1268)', () => {
+    expect(SUMMON_MS).toBe(
+      SUMMON_EXIT_MS + SUMMON_APPEAR_MS + SUMMON_HOLD_MS + SUMMON_LEAVE_MS + SUMMON_RETURN_MS
+    )
   })
-  it('summon つきの skill は登場の長さ・命中の瞬間が召喚用になる', () => {
+  it('summon つきの skill は、味方が戻り切ってから命中する', () => {
     const t = eventTimeline(ev({ summon: { id: 'a', name: 'b' } }))
-    expect(t.hitAt).toBe(SUMMON_HIT_MS)
-    // のけぞりが登場の終わりより遅く終わるならそちらまで待つ（ここでは命中 + のけぞり < 登場の終わり）
-    expect(t.duration).toBe(Math.max(SUMMON_MS, SUMMON_HIT_MS + RECOIL_MS) + ACTION_GAP_MS)
+    expect(t.hitAt).toBe(SUMMON_MS)
+    expect(t.duration).toBe(SUMMON_MS + RECOIL_MS + ACTION_GAP_MS)
   })
   it('summon の無い skill は従来どおり（構えの長さ・命中）', () => {
     const t = eventTimeline(ev())
@@ -65,21 +64,33 @@ describe('時間割', () => {
 })
 
 describe('sampleSummonCue', () => {
-  it('開始は透明、出そろうまでに 1、そのあと保って、退場で 0 へ戻る', () => {
-    expect(sampleSummonCue(0)).toMatchObject({ alpha: 0, veil: 0 })
-    expect(sampleSummonCue(SUMMON_APPEAR_MS)).toEqual({ alpha: 1, veil: 1, rise: 0 })
-    expect(sampleSummonCue(SUMMON_APPEAR_MS + SUMMON_HOLD_MS / 2)).toEqual({
-      alpha: 1,
-      veil: 1,
-      rise: 0,
-    })
-    const mid = sampleSummonCue(SUMMON_MS - SUMMON_LEAVE_MS / 2)
-    expect(mid.alpha).toBeCloseTo(0.5, 5)
-    expect(sampleSummonCue(SUMMON_MS)).toEqual({ alpha: 0, veil: 0, rise: 0 })
+  const appearAt = SUMMON_EXIT_MS
+  const attackAt = appearAt + SUMMON_APPEAR_MS
+  const leaveAt = attackAt + SUMMON_HOLD_MS
+  const returnAt = leaveAt + SUMMON_LEAVE_MS
+
+  it('味方が消える → 召喚獣が現れる → 攻撃 → 召喚獣が消える → 味方が戻る の順 (#1268)', () => {
+    expect(sampleSummonCue(0)).toMatchObject({ alpha: 0, party: 1, attack: null })
+    const exiting = sampleSummonCue(SUMMON_EXIT_MS / 2)
+    expect(exiting.alpha).toBe(0)
+    expect(exiting.party).toBeGreaterThan(0)
+    expect(exiting.party).toBeLessThan(1)
+    expect(sampleSummonCue(appearAt)).toMatchObject({ alpha: 0, party: 0 })
+    expect(sampleSummonCue(attackAt)).toMatchObject({ alpha: 1, party: 0, attack: 0 })
+    expect(sampleSummonCue(attackAt + SUMMON_HOLD_MS * 0.3).lunge).toBeCloseTo(1, 5)
+    expect(sampleSummonCue(attackAt + SUMMON_HOLD_MS * 0.8).lunge).toBe(0)
+    const leaving = sampleSummonCue(leaveAt + SUMMON_LEAVE_MS / 2)
+    expect(leaving.alpha).toBeCloseTo(0.5, 5)
+    expect(leaving.party).toBe(0)
+    const returning = sampleSummonCue(returnAt + SUMMON_RETURN_MS / 2)
+    expect(returning.alpha).toBe(0)
+    expect(returning.party).toBeGreaterThan(0)
+    expect(returning.party).toBeLessThan(1)
+    expect(sampleSummonCue(SUMMON_MS)).toMatchObject({ alpha: 0, veil: 0, party: 1 })
   })
   it('登場の間は単調にフェードイン（rise は 0 へ落ち着く）', () => {
     let prev = -1
-    for (let t = 0; t <= SUMMON_APPEAR_MS; t += 20) {
+    for (let t = appearAt; t <= attackAt; t += 20) {
       const s = sampleSummonCue(t)
       expect(s.alpha).toBeGreaterThanOrEqual(prev)
       expect(s.rise).toBeGreaterThanOrEqual(0)
@@ -87,9 +98,9 @@ describe('sampleSummonCue', () => {
     }
   })
   it('範囲外・非有限は端に丸める', () => {
-    expect(sampleSummonCue(-100)).toMatchObject({ alpha: 0 })
-    expect(sampleSummonCue(1e9)).toMatchObject({ alpha: 0 })
-    expect(sampleSummonCue(Number.NaN)).toMatchObject({ alpha: 0 })
+    expect(sampleSummonCue(-100)).toMatchObject({ alpha: 0, party: 1 })
+    expect(sampleSummonCue(1e9)).toMatchObject({ alpha: 0, party: 1 })
+    expect(sampleSummonCue(Number.NaN)).toMatchObject({ alpha: 0, party: 1 })
     expect(sampleSummonCue(Number.POSITIVE_INFINITY)).toMatchObject({ alpha: 0 })
   })
 })
