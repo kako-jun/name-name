@@ -305,6 +305,12 @@ export function scrollTopFor(
   return Math.max(0, Math.min(t, maxTop))
 }
 
+/** カーソル記憶 (#880) の値。行の番号でなく中身の id で覚える (#1266) */
+export function cursorMemoryValue(kind: MenuKind, entry: BattleMenuEntry): string {
+  // 呪文の一覧に混ぜた召喚の行は、同じ id の呪文と区別する
+  return `${entryKind(kind, entry)}:${entry.id}`
+}
+
 /** カーソル記憶 (#880) のキー（味方の id と窓の種類） */
 export function cursorMemoryKey(actorId: string, kind: MenuKind): string {
   return `${actorId}:${kind}`

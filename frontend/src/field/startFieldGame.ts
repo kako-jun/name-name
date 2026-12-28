@@ -1006,7 +1006,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
   const menuCfg = config.menu
   let stats = initialPlayStats(resumed ?? undefined)
   /** 戦闘の候補窓のカーソル記憶 (#880)。戦闘をまたいで持ち越す（せってい「カーソル = メモリ」のときだけ戦闘へ渡す） */
-  const battleCursorMemory = new Map<string, number>()
+  const battleCursorMemory = new Map<string, string>()
   /** 制限時間の残り(ms)。null = 時間制限なし（開発用 API `setTimeLimit` で与える） */
   let timeLimitMs: number | null = null
   /** 戦闘中だけ入る。エンジン・候補窓（アイテムの残数）・背景。保存のための読み取り元 */
@@ -1050,6 +1050,9 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
         ...(st.enemyMemory ? { enemyMemory: structuredClone(st.enemyMemory) } : {}),
         ...(battleRun.background ? { background: battleRun.background } : {}),
       }
+      // 戦闘中に使い切った品 (#1266)。候補に並ぶのは戦闘開始時に持っていた品だけなので、0 のものがそれ
+      const usedUp = (battleRun.menu?.items ?? []).filter((it) => it.count === 0).map((it) => it.id)
+      if (usedUp.length > 0) battleState.usedUp = usedUp
     }
     const inBattle = battleRun !== null && battleState !== undefined
     const items = inBattle
@@ -1313,6 +1316,8 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
       ...config,
       party: partyState,
       items: itemsWithCounts(config.items, inventory),
+      // 再開した戦闘は、その戦闘中に使い切った品も ×0 で残す (#1266)
+      ...(savedBattle?.usedUp ? { usedUp: savedBattle.usedUp } : {}),
       // 装備中の刀のアビリティだけが「わざ」に出る (#881)。売り物の定義が無いゲームは従来どおり
       ...(config.gearShop && gear ? { gear: { shop: config.gearShop, state: gear } } : {}),
       // 装備中の魔石の召喚獣 (#1239)

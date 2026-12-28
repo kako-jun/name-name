@@ -99,6 +99,8 @@ localStorage に入れるのは通常のセーブ（`SaveSlotData`）で、RPG �
       // 敵の記憶: `行動:` を持つ敵がいる戦闘にだけ効く（無い戦闘では書いても無視される。寺町の例の敵は持たないので書いていない）
       "enemyMemory": [{ "acted": 2 }, { "acted": 0 }],
       "background": "…戦闘背景の URL（省略は場面の battleBackground → encounter.background → 設定の battle.background の順）",
+      // この戦闘中に使い切ったアイテムの id (#1266)。再開した戦闘の どうぐ に ×0 で残る。無ければ省略
+      // "usedUp": ["potion"],
     },
   },
 }

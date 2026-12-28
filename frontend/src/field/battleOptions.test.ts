@@ -288,7 +288,7 @@ describe('battle 設定がエンジン・BattleScreen のオプションへ渡�
 
   it('せってい (#880): cursorMemory は渡したときだけ BattleScreen のオプションへ', () => {
     const b = full()
-    const mem = new Map<string, number>()
+    const mem = new Map<string, string>()
     expect(buildBattleScreenOptions(b, { cursorMemory: mem }).cursorMemory).toBe(mem)
     expect('cursorMemory' in buildBattleScreenOptions(b, {})).toBe(false)
   })

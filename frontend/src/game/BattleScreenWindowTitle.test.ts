@@ -101,3 +101,21 @@ describe('持っている品が無いときの どうぐ (#1266)', () => {
     expect((s as unknown as { menuStack: unknown[] }).menuStack).toHaveLength(1)
   })
 })
+
+describe('どうぐ のカーソル記憶は品の id (#1266)', () => {
+  it('前の品が並ばなくなっても、覚えた品に合う', () => {
+    const engine = new BattleEngine([ent('a')], [ent('s')], { rng: () => 0 })
+    const item = (id: string) => ({ id, name: id, count: 1, effect: 'heal 1..1' })
+    const s = skipEntrance(
+      new BattleScreen(engine, 800, 450, {
+        layout: 'side',
+        menu: { items: [item('b'), item('c')] },
+        cursorMemory: new Map([['a:item', 'item:c']]),
+      } as never)
+    )
+    created.push(s)
+    tap(I(s).commands.find((c) => c.id === 'item')!.hit)
+    const stack = (s as unknown as { menuStack: Array<{ cursor: number }> }).menuStack
+    expect(stack[0].cursor).toBe(1)
+  })
+})

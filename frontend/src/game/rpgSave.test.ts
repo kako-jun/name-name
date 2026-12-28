@@ -720,3 +720,18 @@ describe('party[].level / exp（#206 レベルアップの持ち越し）', () =
     expect(gained.party).toEqual([{ id: 'party1', exp: 7, level: 1 }])
   })
 })
+
+describe('battle.usedUp (#1266)', () => {
+  const withUsedUp = (usedUp: unknown) => {
+    const s = declared()
+    return { ...s, battle: { enemies: [{ id: 'slime' }], usedUp } }
+  }
+  it('文字列の配列だけ通る', () => {
+    expect(parseRpgSave(withUsedUp(['potion'])).ok).toBe(true)
+    for (const bad of ['potion', [1], {}]) {
+      const r = parseRpgSave(withUsedUp(bad))
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.error).toContain('battle.usedUp')
+    }
+  })
+})
