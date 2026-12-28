@@ -261,6 +261,7 @@ describe('[感情:] の仲間の指し方（#1269）', () => {
         protagonist: 'カコ',
         protagonistId: 'hero',
         members: [{ id: 'mina', name: 'ミナ' }],
+        npcBeforeProtagonist: true,
         ...over,
       }
     ).command?.target
@@ -278,5 +279,12 @@ describe('[感情:] の仲間の指し方（#1269）', () => {
     expect(resolve('ミナ', { npcs })).toBe('npc:n1')
     expect(resolve('カコ', { npcs })).toBe('npc:n2')
     expect(resolve('主人公', { npcs })).toBe('player')
+  })
+
+  it('見下ろし型（指定なし）は操作キャラの名前が同名の NPC より先', () => {
+    const npcs = [{ id: 'n2', name: 'カコ' }]
+    expect(resolve('カコ', { npcs, npcBeforeProtagonist: undefined, members: undefined })).toBe(
+      'player'
+    )
   })
 })

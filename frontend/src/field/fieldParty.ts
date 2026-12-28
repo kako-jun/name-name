@@ -19,6 +19,8 @@ export interface PartyActor extends MovableNpc {
   movingMs: number
   /** `[仲間配置:]` で置いた（場面転換型）。イベントの終わりに歩いて戻らずそのまま消える */
   placed: boolean
+  /** 次のイベントの立ち位置に先に置いた（いまのイベントはまだ出していない扱い） */
+  staged: boolean
 }
 
 export interface FieldPartyDeps {
@@ -40,7 +42,10 @@ export interface FieldPartyDeps {
 export interface FieldParty {
   /** 並べた全員を同時に歩かせる。全員が着いたら resolve */
   move(entries: readonly PartyPosition[]): Promise<void>
-  place(entries: readonly PartyPosition[]): void
+  /** `staged` = 次のイベントの分を、いまのイベントの実行中に先に置く */
+  place(entries: readonly PartyPosition[], staged?: boolean): void
+  /** 先に置いた仲間を消す（次のイベントの分を置き直す直前） */
+  dropStaged(): void
   /** 出ている仲間が主人公へ歩いて重なり、消える */
   merge(): Promise<void>
   /** イベントの終わり。置いた仲間は消し、歩いて出た仲間は合流させる。待つものが無ければ null */
@@ -93,6 +98,7 @@ export function createFieldParty(deps: FieldPartyDeps): FieldParty {
       moving: false,
       movingMs: 0,
       placed,
+      staged: false,
     }
     out.set(m.id, actor)
     return actor
@@ -125,9 +131,9 @@ export function createFieldParty(deps: FieldPartyDeps): FieldParty {
     if (e.direction) who.facing = e.direction.toLowerCase() as Facing
   }
 
-  const merge = async (): Promise<void> => {
+  const merge = async (actors: PartyActor[] = [...out.values()]): Promise<void> => {
     await Promise.all(
-      [...out.values()].map(async (a) => {
+      actors.map(async (a) => {
         const arrived = await walk(a, { x: deps.hero.x, y: deps.hero.y }, 3)
         if (arrived && out.get(a.id) === a) out.delete(a.id)
       })
@@ -145,12 +151,14 @@ export function createFieldParty(deps: FieldPartyDeps): FieldParty {
             if (p && (await walk(null, p, e.speed ?? 3))) faceTo(deps.hero, e)
             return
           }
+          // 先に置いただけの仲間は、このイベントではまだ出ていない（主人公の位置から出る）
+          if (out.get(who.id)?.staged) out.delete(who.id)
           const actor = spawn(who, false)
           if (await walk(actor, { x: e.x, y: e.y }, e.speed ?? 3)) faceTo(actor, e)
         })
       )
     },
-    place(entries) {
+    place(entries, staged = false) {
       for (const e of entries) {
         const who = resolve(e.name)
         if (!who) continue
@@ -166,15 +174,20 @@ export function createFieldParty(deps: FieldPartyDeps): FieldParty {
         if (out.get(who.id)?.moving) out.delete(who.id)
         const actor = spawn(who, true)
         actor.placed = true
+        actor.staged = staged
         actor.x = e.x
         actor.y = e.y
         faceTo(actor, e)
       }
     },
-    merge,
+    merge: () => merge(),
     finish() {
-      for (const a of [...out.values()]) if (a.placed) out.delete(a.id)
-      return out.size > 0 ? merge() : null
+      for (const a of [...out.values()]) if (a.placed && !a.staged) out.delete(a.id)
+      const rest = [...out.values()].filter((a) => !a.staged)
+      return rest.length > 0 ? merge(rest) : null
+    },
+    dropStaged() {
+      for (const a of [...out.values()]) if (a.staged) out.delete(a.id)
     },
     tick(dtMs) {
       for (const a of out.values()) if (a.moving) a.movingMs += dtMs

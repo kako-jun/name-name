@@ -1218,6 +1218,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
           protagonist: config.party.find((m) => m.id === config.leaderId)?.name ?? null,
           protagonistId: config.leaderId ?? null,
           members: party.actors(),
+          npcBeforeProtagonist: true,
           companionName: config.companion?.name ?? null,
           npcs: currentNpcs().map((n) => ({ id: n.id, name: n.def.name })),
         }),
@@ -1232,11 +1233,17 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
         finishParty: () => {
           // 脚本で主人公を動かした先の踏み込みトリガーは、出て入り直すまで起こさない
           const back = party.finish()
-          // このイベントが置いた仲間を消してから、次の入場イベントの `[仲間配置:]` を置く（同じフレーム内）
-          prestage(false)
-          if (party.takeHeroMoved())
-            insideTriggers = initialInside(pos, config.scenes[sceneId].triggers ?? [])
-          return back
+          // 合流が終わってから、次の入場イベントの `[仲間配置:]` を置く（先に置いた分は同じフレームで置き直す）
+          const after = (): void => {
+            if (disposed) return
+            party.dropStaged()
+            prestage(false)
+            if (party.takeHeroMoved())
+              insideTriggers = initialInside(pos, config.scenes[sceneId].triggers ?? [])
+          }
+          if (back) return back.then(after)
+          after()
+          return null
         },
       }
     )
@@ -1767,7 +1774,12 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
       if (!commands) continue
       for (const c of commands) {
         if (c.type !== 'PartyPlace') break
-        party.place(running ? c.members.filter((m) => !busy.has(m.name)) : c.members)
+        if (running)
+          party.place(
+            c.members.filter((m) => !busy.has(m.name)),
+            true
+          )
+        else party.place(c.members)
       }
       return
     }

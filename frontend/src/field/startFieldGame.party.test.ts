@@ -331,6 +331,39 @@ describe('暗転が明ける前の [仲間配置:]', () => {
     expect(out()).toEqual([])
   })
 
+  it('先に置かれた仲間を移動元が [仲間移動] すると、主人公に重なった位置から歩く', async () => {
+    const a = ev(
+      'a',
+      '[場面移動: b @300,300]',
+      say('間'),
+      '[仲間移動: ミナ → @300,500]',
+      say('歩いた')
+    )
+    await start([a, placed].join('\n\n'), { scenes: scenes(auto('a'), auto('b始')) })
+    await until(() => state().dialog.text === '間', '間')
+    expect(state().party).toMatchObject([{ id: 'mina', x: 600 }])
+    await pressEnter()
+    expect(state().party[0].x).toBe(300)
+    await until(() => state().dialog.text === '歩いた', '歩いた')
+    await pressEnter()
+    await until(() => state().dialog.text === '着いた', 'b')
+    expect(state().party).toMatchObject([{ id: 'mina', x: 600, y: 300 }])
+  })
+
+  it('次の auto の配置と主人公は、前のイベントの合流が終わってから置く', async () => {
+    const a = ev('a', '[場面移動: b @300,300]', '[仲間移動: タオ → @300,500]', say('前'))
+    const b = ev('b始', '[仲間配置: ミナ → @600,300、主人公 → @800,300]', say('着いた'))
+    await start([a, b].join('\n\n'), { scenes: scenes(auto('a'), auto('b始')) })
+    await until(() => state().dialog.text === '前', '前')
+    await pressEnter()
+    await frame(2)
+    expect(out()).toEqual(['mina', 'tao'])
+    expect(state().pos).toEqual({ x: 300, y: 300 })
+    await until(() => state().dialog.showing && state().dialog.text === '着いた', 'b')
+    expect(out()).toEqual(['mina'])
+    expect(state().pos).toEqual({ x: 800, y: 300 })
+  })
+
   it('移った先の auto の配置より、移動元の直後の配置が先に効く', async () => {
     const a = ev('a', '[場面移動: b @300,300]', '[仲間配置: ミナ → @200,200]', say('元'))
     await start([a, placed].join('\n\n'), { scenes: scenes(auto('a'), auto('b始')) })
