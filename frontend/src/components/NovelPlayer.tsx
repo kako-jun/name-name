@@ -298,6 +298,12 @@ interface NovelPlayerProps {
    * マウント時の初期入場が確定した後に1回呼ばれる。
    */
   onInitialEntry?: (report: InitialEntryReport) => void
+  /**
+   * 終劇状態の変化の通知 (#1277)。renderer の onStoryEndedChange と同じタイミングで呼ばれる。
+   * PlayerScreen が「RPG シーンより前のノベルパート → RPGPlayer」ハンドオフの
+   * 切り替え判定に使う。未指定なら従来どおり何もしない。
+   */
+  onStoryEndedChange?: (ended: boolean) => void
 }
 
 const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function NovelPlayer(
@@ -351,6 +357,7 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
     initialSkipMode = false,
     onRendererReady,
     onInitialEntry,
+    onStoryEndedChange,
   }: NovelPlayerProps,
   ref
 ) {
@@ -422,6 +429,9 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
   // 一部 DOM ボタンの disabled 制御に使う。"to be continued..." の表示自体は PixiJS 側
   // （NovelRenderer.syncEndingOverlayVisibility()）に内部化された (#630)。
   const [storyEnded, setStoryEnded] = useState(false)
+  // 終劇通知コールバック (#1277) はマウント時 init effect（空 deps）から参照するため ref 経由にする。
+  const onStoryEndedChangeRef = useRef(onStoryEndedChange)
+  onStoryEndedChangeRef.current = onStoryEndedChange
 
   // デバッグ HUD の展開状態 (#310)。右下ボタン列の「D」ボタンで開閉する。
   // 既定は畳んだ状態（#301 の collapsed 既定 true を引き継ぐ＝open 既定 false）。
@@ -683,6 +693,7 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
       // ?scene=/project が変わる＝iframe 再読み込み＝再マウントなので stale にならない。
       renderer.setOnStoryEndedChange((ended) => {
         setStoryEnded(ended)
+        onStoryEndedChangeRef.current?.(ended)
         if (ended && isEmbedded()) {
           const message = buildStoryEndedMessage(initialSceneId ?? null, docKey ?? '')
           window.parent.postMessage(message, '*')
