@@ -274,3 +274,23 @@ describe('同梱の例 __fixtures__/magicite.json (#889)', () => {
     expect(engine.selectSummon(sea)).toBe(false)
   })
 })
+
+describe('装備: の列の魔石も 1 人だけ (#1264)', () => {
+  it('前の味方が持つ石は、後の味方の 装備: の列からも外れる', () => {
+    const r = parseConfig(
+      {
+        magicites: [STONE],
+        party: [
+          { id: 'a', hp: 50, equipment: ['sea'] },
+          { id: 'b', hp: 50, equipment: ['sea'] },
+          { id: 'c', hp: 50, magicites: ['sea'] },
+        ],
+      },
+      BASE
+    )
+    if (!r.ok) throw new Error(r.error)
+    expect(Object.keys(r.value.summons)).toEqual(['a'])
+    expect(r.value.party[1].attackElements).toBeUndefined()
+    expect(r.value.party[2].attackElements).toBeUndefined()
+  })
+})

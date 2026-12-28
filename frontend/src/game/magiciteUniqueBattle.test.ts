@@ -71,3 +71,15 @@ describe('同じ魔石は 1 人だけ (#1264)', () => {
     expect(setup.script.joiners?.b.atk).toBe(4)
   })
 })
+
+describe('装備の列の上書き (roster.equipment) の重複 (#1264)', () => {
+  it('上書きで同じ石を指定しても、定義順で先の味方だけ。渡した列は書き換えない', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const equipment = { a: ['tiger'], b: ['tiger'] }
+    const r = { ...roster(member('a', { magicites: ['sea'] }), member('b')), equipment }
+    const party = buildPartyBattleEntities(r, 'side')
+    expect(party.map((p) => p.atk)).toEqual([14, 4])
+    expect(Object.keys(buildBattleMenuData(r, party)?.summons ?? {})).toEqual(['a'])
+    expect(equipment).toEqual({ a: ['tiger'], b: ['tiger'] })
+  })
+})
