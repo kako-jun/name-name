@@ -687,7 +687,8 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
   const rpgScenePos = useMemo(() => (doc ? findRpgSceneIndex(doc) : null), [doc])
   const rpgProject: RPGProject | null = useMemo(() => {
     if (!doc || !rpgScenePos) return null
-    const sceneId = doc.chapters[rpgScenePos.chapterIndex]?.scenes[rpgScenePos.sceneIndex]?.id ?? undefined
+    const sceneId =
+      doc.chapters[rpgScenePos.chapterIndex]?.scenes[rpgScenePos.sceneIndex]?.id ?? undefined
     return rpgProjectFromDoc(doc, sceneId, projectName)
   }, [doc, rpgScenePos, projectName])
 

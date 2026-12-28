@@ -30,6 +30,19 @@ const NON_PLAYABLE_KINDS: ReadonlySet<string> = new Set([
   'Npc',
   'RpgEvent',
   'RpgTrigger',
+  // 一枚絵フィールド (#1135) の宣言・構造イベントもノベル再生の内容ではない
+  'Field',
+  'FieldMap',
+  'FieldEdge',
+  'FieldWarp',
+  'FieldAssist',
+  'FieldSettings',
+  'FieldWalkSprite',
+  'CharacterForms',
+  'FieldMenu',
+  'FieldMenuItem',
+  'UiImages',
+  'Currency',
 ])
 
 /**
