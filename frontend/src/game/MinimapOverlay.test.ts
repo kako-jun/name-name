@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { computeMinimapLayout } from './MinimapOverlay'
 
 describe('computeMinimapLayout (Issue #149)', () => {
@@ -73,5 +73,48 @@ describe('computeMinimapLayout (Issue #149)', () => {
       mapHeight: 0,
     })
     expect(r.tilePx).toBe(0)
+  })
+})
+
+import { Graphics } from 'pixi.js'
+import { MinimapOverlay } from './MinimapOverlay'
+import { TileType, type UiNpcData } from '../types/rpg'
+
+describe('MinimapOverlay NPC 描画の呼び出し順 (Issue #1275)', () => {
+  it('setMap より先に setNpcs を呼んでも、setMap 後に NPC ドットが描かれる', () => {
+    const circle = vi.spyOn(Graphics.prototype, 'circle')
+    try {
+      const overlay = new MinimapOverlay(800, 600)
+      const npcs = [
+        { name: 'ガイド', x: 5, y: 4, color: 0x88ccff, message: '' },
+        { name: '旅人', x: 8, y: 7, color: 0xffcc88, message: '' },
+      ] as UiNpcData[]
+      // RaycastRenderer.load() の初回経路: NPC が先、setMap が後
+      overlay.setNpcs(npcs)
+      // tilePx 未確定の間はまだ描かれない
+      expect(circle).not.toHaveBeenCalled()
+      const tiles = Array.from({ length: 10 }, () => Array(12).fill(TileType.GRASS))
+      overlay.setMap(12, 10, tiles)
+      // tilePx = floor(120/12) = 10, origin = (800-120-12, 12) = (668, 12)
+      const centers = circle.mock.calls.map((c) => [c[0], c[1]])
+      expect(centers).toContainEqual([668 + 5.5 * 10, 12 + 4.5 * 10])
+      expect(centers).toContainEqual([668 + 8.5 * 10, 12 + 7.5 * 10])
+    } finally {
+      circle.mockRestore()
+    }
+  })
+
+  it('setMap 後の setNpcs は即座に描かれる（従来順序の非回帰）', () => {
+    const circle = vi.spyOn(Graphics.prototype, 'circle')
+    try {
+      const overlay = new MinimapOverlay(800, 600)
+      const tiles = Array.from({ length: 10 }, () => Array(12).fill(TileType.GRASS))
+      overlay.setMap(12, 10, tiles)
+      circle.mockClear()
+      overlay.setNpcs([{ name: 'N', x: 0, y: 0, color: 0xff0000, message: '' } as UiNpcData])
+      expect(circle).toHaveBeenCalledTimes(1)
+    } finally {
+      circle.mockRestore()
+    }
   })
 })
