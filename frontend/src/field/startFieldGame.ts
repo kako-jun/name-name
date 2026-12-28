@@ -9,7 +9,12 @@ import { buildFieldComposite } from './fieldComposite'
 import { baseBackEdgeParams } from '../game/spriteStyle'
 import { createFieldStands, createNpcStand, type FieldAcrylicFigure } from './acrylicFigure'
 import { createFlagStore } from './flagStore'
-import { createFieldParty, partyNamesInEvents, type PartyActor } from './fieldParty'
+import {
+  createFieldParty,
+  PARTY_HERO_NAME,
+  partyNamesInEvents,
+  type PartyActor,
+} from './fieldParty'
 import { configureTrace, traceOn, traceRec } from '../trace/trace'
 import {
   WORLD_Z,
@@ -1167,7 +1172,8 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
       },
     },
     stepPx: config.encounter.stepDistance,
-    snapHero: (p) => snapToWalkable(scene.mask, p, 80),
+    // 条件付き通行の橙は、通れる状態なら行き先にできる（ワープの到着と同じ）
+    snapHero: (p) => snapToWalkable(landingMask(scene, flags), p, 80),
   })
   /** 同行者と同じ人が仲間として出ている間は、同行者の絵を出さない（2 人に見えないように） */
   const companionIsOut = (): boolean =>
@@ -1210,6 +1216,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
         () => ({
           emotions: emotionSheets ?? {},
           protagonist: config.party.find((m) => m.id === config.leaderId)?.name ?? null,
+          protagonistId: config.leaderId ?? null,
           members: party.actors(),
           companionName: config.companion?.name ?? null,
           npcs: currentNpcs().map((n) => ({ id: n.id, name: n.def.name })),
@@ -1224,9 +1231,12 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
         mergeParty: () => party.merge(),
         finishParty: () => {
           // 脚本で主人公を動かした先の踏み込みトリガーは、出て入り直すまで起こさない
+          const back = party.finish()
+          // このイベントが置いた仲間を消してから、次の入場イベントの `[仲間配置:]` を置く（同じフレーム内）
+          prestage(false)
           if (party.takeHeroMoved())
             insideTriggers = initialInside(pos, config.scenes[sceneId].triggers ?? [])
-          return party.finish()
+          return back
         },
       }
     )
@@ -1652,8 +1662,8 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
         movingMs = 0
         run.switched = true
         showError(null)
-        if (run.onArrive) run.onArrive()
-        else prestage()
+        run.onArrive?.()
+        prestage(isTalking())
       }
     }
     const smp = sampleWarp(timing, run.t)
@@ -1730,23 +1740,34 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
   }
 
   /**
-   * 場面転換型のイベント (#1269): 入った場面の auto イベントが `[仲間配置:]` で始まるなら、暗転が明ける前に置く
-   * （イベントの実行でもう一度置いても同じ位置）
+   * 場面転換型のイベント (#1269): 次に走る入場イベントが `[仲間配置:]` で始まるなら先に置く（暗転が明ける前に見えるように）。
+   * イベントの実行でもう一度置いても同じ位置。`running` = いまのイベントが実行中なら、そのイベントが出している人と
+   * 主人公は動かさない（そのイベントの終わりに呼び直して置く）
    */
-  const prestage = (): void => {
-    if (isTalking()) return
-    const fired = autoTriggers({
-      sceneId,
-      triggers: config.scenes[sceneId].triggers ?? [],
-      onceFired,
-      resumedStart,
-    })
-    for (const t of fired) {
+  const prestage = (running: boolean): void => {
+    const next = [
+      ...triggerQueue,
+      ...(pendingAuto
+        ? autoTriggers({
+            sceneId,
+            triggers: config.scenes[sceneId].triggers ?? [],
+            onceFired,
+            resumedStart,
+          })
+        : []),
+    ]
+    const leader = config.party.find((m) => m.id === config.leaderId)
+    const busy = new Set([
+      PARTY_HERO_NAME,
+      ...(leader ? [leader.id, leader.name] : []),
+      ...party.actors().flatMap((a) => [a.id, a.name]),
+    ])
+    for (const t of next) {
       const commands = resolveTriggerCommands(t.event, scriptEvents, () => {})
       if (!commands) continue
       for (const c of commands) {
         if (c.type !== 'PartyPlace') break
-        party.place(c.members)
+        party.place(running ? c.members.filter((m) => !busy.has(m.name)) : c.members)
       }
       return
     }
@@ -1814,7 +1835,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     fade.tint = 0x000000
   }
   applyScene(scene)
-  prestage()
+  prestage(false)
   // セーブから再開した直後は、再開地点がすでに円の中でも踏み込みを起こさない（auto の抑止と揃える。出て入り直すと起こる） (#1072)
   if (resumed) insideTriggers = initialInside(pos, config.scenes[sceneId].triggers ?? [])
   fade.alpha = 0
@@ -2340,7 +2361,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
               emotionLayer?.clearNpcs() // NPC の吹き出しはシーンごと
               applyScene(dst)
               pos = landing
-              prestage()
+              prestage(false)
               // 端リンクで橙の上に着いたら、押されて渡る状態でラッチして続ける
               assistRt = arrival.runtime
               disarmed = back

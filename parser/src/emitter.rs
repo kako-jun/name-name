@@ -2579,7 +2579,8 @@ fn party_list(members: &[PartyPosition], with_speed: bool) -> String {
         .iter()
         .map(|m| {
             let mut s = format!("{} → @{},{}", m.name, m.x, m.y);
-            if with_speed {
+            // `[仲間配置:]` は速度を使わないので、書いてあった（既定 3 でない）ときだけ残す
+            if with_speed || m.speed != 3 {
                 s.push_str(&format!(" 速度={}", m.speed));
             }
             if let Some(d) = m.direction {

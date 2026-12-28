@@ -92,7 +92,7 @@ describe('plainBaked（焼き込み版が混じり得る人物は plain へ降�
     expect(explainNoPoses(manifest, 'C9', 'a')).toBeNull()
     expect(explainNoPoses(manifest, 'C9', 'zz')).toBeNull()
   })
-  it('展開すると警告し、その味方は導出しない（手書きのまま）', () => {
+  it('展開すると警告し、戦闘の絵は手書きのまま（歩行絵だけ入る。#1269）', () => {
     const r = expandCharacterForms(
       {
         characterForms: { root: ROOT, manifestUrl: 'm.json' },
@@ -106,6 +106,11 @@ describe('plainBaked（焼き込み版が混じり得る人物は plain へ降�
       character: 'CB',
       form: 'onlyPlain',
       sprite: 'old.png',
+      walk: {
+        sprites: deriveWalkSprites(manifest, ROOT, 'CB', 'onlyPlain'),
+        cycle: [0, 1, 2, 1],
+        idleFrame: 1,
+      },
     })
   })
   it('目録の plainBaked が真偽値でなければ失敗', () =>
@@ -579,5 +584,54 @@ describe('expandCharacterForms（イベントの仲間の歩行絵。#1269）', 
     ).raw as { party: { walk: { sprites: Record<string, string[]> } }[] }
     expect(out.party[0].walk.sprites).toEqual(deriveWalkSprites(manifest, ROOT, 'C9', walkable))
     expect(out.party[1].walk).toBe(hand)
+  })
+})
+
+describe('expandCharacterForms（戦闘ポーズの無い形態の味方の歩行絵。#1269）', () => {
+  // C001 の車椅子のように、歩行絵はあるが戦闘ポーズを導けない形態
+  const m: CharacterFormsManifest = {
+    characters: {
+      CB: {
+        plainBaked: true,
+        forms: {
+          stand: { poses: { character: CORE }, walk: true },
+          'x-wheelchair': { poses: { plain: CORE }, walk: true },
+        },
+      },
+    },
+  }
+  type Out = {
+    party: { walk?: { sprites: Record<string, string[]> }; poses?: Record<string, string> }[]
+    player: { sprites: Record<string, string[]> }
+  }
+  const expand = (party: object, saved?: Record<string, string>) =>
+    expandCharacterForms(
+      {
+        characterForms: { root: ROOT },
+        party: [{ id: 'a', character: 'CB', ...party }],
+        player: { character: 'CB', form: 'stand' },
+      },
+      m,
+      saved
+    ).raw as Out
+
+  it('宣言した形態の歩行絵を入れる。主人公もその形態で歩く', () => {
+    const out = expand({ form: 'x-wheelchair' })
+    expect(out.party[0].walk?.sprites.up[0]).toContain('CB-x-wheelchair-walk')
+    expect(out.party[0].poses).toBeUndefined()
+    expect(out.player.sprites.up[0]).toContain('CB-x-wheelchair-walk')
+  })
+
+  it('セーブの形態も同じ。戦闘ポーズは既定の形態に戻し、歩行絵はセーブの形態', () => {
+    const out = expand({ form: 'stand' }, { a: 'x-wheelchair' })
+    expect(out.party[0].walk?.sprites.up[0]).toContain('CB-x-wheelchair-walk')
+    expect(out.party[0].poses?.idle).toContain('CB-stand-')
+    expect(out.player.sprites.up[0]).toContain('CB-x-wheelchair-walk')
+  })
+
+  it('目録に無いセーブの形態は、歩行絵も既定の形態', () => {
+    const out = expand({ form: 'stand' }, { a: 'nothing' })
+    expect(out.party[0].walk?.sprites.up[0]).toContain('CB-stand-walk')
+    expect(out.player.sprites.up[0]).toContain('CB-stand-walk')
   })
 })

@@ -997,3 +997,10 @@ describe('仲間の命令 (#1269)', () => {
     expect(resolveNpcCommands('e', events, () => {})).toBeUndefined()
   })
 })
+
+describe('トリガーの [仲間合流] だけのイベント（#1269）', () => {
+  it('起こす', () => {
+    const events = new Map([['e', [{ type: 'PartyMerge' as const }]]])
+    expect(resolveTriggerCommands('e', events, () => {})).toEqual([{ type: 'PartyMerge' }])
+  })
+})

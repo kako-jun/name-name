@@ -251,3 +251,32 @@ describe('resolveEmotion の仲間 (#1269)', () => {
     expect(isEmotionTarget('member:')).toBe(false)
   })
 })
+
+describe('[感情:] の仲間の指し方（#1269）', () => {
+  const resolve = (target: string, over: object = {}) =>
+    resolveEmotion(
+      { target, kind: '!' },
+      {
+        emotions: { '!': {} as never },
+        protagonist: 'カコ',
+        protagonistId: 'hero',
+        members: [{ id: 'mina', name: 'ミナ' }],
+        ...over,
+      }
+    ).command?.target
+
+  it('仲間も操作キャラも味方の id で指せる', () => {
+    expect(resolve('mina')).toBe('member:mina')
+    expect(resolve('hero')).toBe('player')
+  })
+
+  it('同じ名前の NPC がいれば、仲間・操作キャラより NPC', () => {
+    const npcs = [
+      { id: 'n1', name: 'ミナ' },
+      { id: 'n2', name: 'カコ' },
+    ]
+    expect(resolve('ミナ', { npcs })).toBe('npc:n1')
+    expect(resolve('カコ', { npcs })).toBe('npc:n2')
+    expect(resolve('主人公', { npcs })).toBe('player')
+  })
+})

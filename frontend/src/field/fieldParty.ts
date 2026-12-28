@@ -162,6 +162,8 @@ export function createFieldParty(deps: FieldPartyDeps): FieldParty {
           faceTo(deps.hero, e)
           continue
         }
+        // 歩いている途中（合流中など）なら、古い移動から切り離して置き直す
+        if (out.get(who.id)?.moving) out.delete(who.id)
         const actor = spawn(who, true)
         actor.placed = true
         actor.x = e.x

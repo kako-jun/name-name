@@ -329,20 +329,28 @@ export function expandCharacterForms(
       const saved = hasOwn(savedForms, id) ? savedForms[id] : undefined
       const tryForm = (f: string | undefined) =>
         f === undefined ? undefined : derivePoses(manifest, root, m.character as string, f)
-      let form = saved ?? declared
-      if (form === undefined) {
+      const wanted = saved ?? declared
+      if (wanted === undefined) {
         warnings.push(`party[${i}] (${id}) に form がありません（絵の導出をしません）`)
         return m
       }
+      const walkOf = (f: string) => deriveWalkSprites(manifest, root, m.character as string, f)
+      // 歩く姿（イベントの仲間・主人公・同行者の歩行絵）は、戦闘ポーズを導けない形態でも指定の形態にする
+      const walkForm = walkOf(wanted) || tryForm(wanted) ? wanted : (declared ?? wanted)
+      // イベントで分かれて歩くときの歩行絵 (#1269)。手書きの `walk` があれば触らない
+      const sprites = walkOf(walkForm)
+      const walk =
+        m.walk === undefined && sprites ? { walk: { sprites, ...(walkGait(walkForm) ?? {}) } } : {}
+      if (sprites || tryForm(walkForm)) effectiveForm[m.character] ??= walkForm
+      let form = wanted
       if (!tryForm(form)) {
         warnings.push(
           `party[${i}] (${id}) の形態 ${m.character}/${form} の絵を導けません（${explainNoPoses(manifest, m.character as string, form) ?? '目録にありません'}）`
         )
         // セーブの指定が不正なら設定の既定の形態に戻す。既定も導出できなければ手書きのまま
-        if (saved === undefined || !tryForm(declared)) return m
+        if (saved === undefined || !tryForm(declared)) return { ...m, ...walk }
         form = declared as string
       }
-      effectiveForm[m.character] ??= form
       const { sprite: _sprite, weapon: wantedWeapon, ...rest } = m
       void _sprite
       let weaponKeys: Record<string, string> = {}
@@ -357,15 +365,7 @@ export function expandCharacterForms(
         }
         weaponKeys = keys ?? {}
       }
-      // イベントで分かれて歩くときの歩行絵 (#1269)。手書きの `walk` があれば触らない
-      const sprites = deriveWalkSprites(manifest, root, m.character as string, form)
-      return {
-        ...rest,
-        poses: { ...tryForm(form), ...weaponKeys },
-        ...(rest.walk === undefined && sprites
-          ? { walk: { sprites, ...(walkGait(form) ?? {}) } }
-          : {}),
-      }
+      return { ...rest, poses: { ...tryForm(form), ...weaponKeys }, ...walk }
     })
   }
   // 主人公の歩行絵

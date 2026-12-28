@@ -12834,4 +12834,20 @@ mod party_tests {
         ));
         assert!(doc.chapters[0].scenes[0].events.is_empty());
     }
+
+    #[test]
+    fn party_place_speed_survives_round_trip() {
+        let body = "[イベント e]\n[仲間配置: ミナ → @5,6 速度=2、タオ → @7,8]\n[/イベント]\n";
+        let doc = super::parse(&format!("{HEAD}{body}"));
+        let out = crate::emitter::emit(&doc);
+        assert_eq!(
+            super::parse(&out).chapters[0].scenes[0].events,
+            doc.chapters[0].scenes[0].events,
+            "{out}"
+        );
+        assert!(
+            out.contains("[仲間配置: ミナ → @5,6 速度=2、タオ → @7,8]"),
+            "{out}"
+        );
+    }
 }

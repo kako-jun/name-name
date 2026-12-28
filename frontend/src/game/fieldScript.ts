@@ -34,6 +34,7 @@ const TRIGGER_MEANINGFUL: readonly string[] = [
   'NpcMove',
   'PartyMove',
   'PartyPlace',
+  'PartyMerge',
 ]
 
 /** パース済みドキュメントから `[戦闘 id]` の宣言を集める (#1073。同 id は先勝ち)。`[戦闘: id]` の行き先 */
@@ -143,7 +144,7 @@ export function resolveTriggerCommands(
   const ok = supportedCommands(name, commands, warn, TRIGGER_MEANINGFUL)
   if (!ok)
     warn(
-      `[field] [イベント ${name}] に実行できる台詞・場面移動・戦闘・NPC移動・買い物がありません（何も起こしません）`
+      `[field] [イベント ${name}] に実行できる台詞・場面移動・戦闘・NPC移動・仲間の命令・買い物がありません（何も起こしません）`
     )
   return ok
 }

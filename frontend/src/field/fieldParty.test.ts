@@ -117,6 +117,18 @@ describe('createFieldParty (#1269)', () => {
     expect(party.actor('mina')?.moving).toBe(true)
   })
 
+  it('合流の途中で置き直した仲間は、その場に残る', async () => {
+    const { party } = setup()
+    void party.move([{ name: 'ミナ', x: 340, y: 100 }])
+    party.tick(1000)
+    await flush()
+    void party.merge()
+    party.place([{ name: 'ミナ', x: 500, y: 100 }])
+    party.tick(5000)
+    await flush()
+    expect(party.actor('mina')).toMatchObject({ x: 500, moving: false, placed: true })
+  })
+
   it('clear は全員を消して待ちを解く', async () => {
     const { party } = setup()
     const p = party.move([{ name: 'ミナ', x: 900, y: 100 }])

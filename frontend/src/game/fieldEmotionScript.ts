@@ -82,7 +82,9 @@ export interface EmotionResolveContext {
   companionName?: string | null
   /** いまのシーンにいる NPC（話者名 = `name`）。話者名が一致すれば `npc:<id>` を指す（同名は先勝ち）。#946 */
   npcs?: ReadonlyArray<{ id: string; name: string }>
-  /** イベントで出ている仲間 (#1269)。名前が一致すれば `member:<id>`（同行者の名前より優先） */
+  /** 操作キャラの味方の id (#1269)。`protagonist`（名前）と同じく主人公を指す */
+  protagonistId?: string | null
+  /** イベントで出ている仲間 (#1269)。名前か id が一致すれば `member:<id>`（NPC が同名なら NPC） */
   members?: ReadonlyArray<{ id: string; name: string }>
 }
 
@@ -93,25 +95,22 @@ export function resolveEmotion(
 ): { command: EmotionCommand | null; warnings: string[] } {
   const warnings: string[] = []
   let target: EmotionTarget | null = null
-  if (
-    ev.target === EMOTION_PROTAGONIST_TARGET ||
-    (ctx.protagonist && ev.target === ctx.protagonist)
-  )
-    target = 'player'
-  else if (ctx.members?.some((m) => m.name === ev.target))
-    target = `member:${ctx.members.find((m) => m.name === ev.target)!.id}`
-  else if (
+  // 固定の語 → 同行者 → このシーンの NPC → 出ている仲間 → 操作キャラの名前・id の順
+  const member =
+    ctx.members?.find((m) => m.name === ev.target) ?? ctx.members?.find((m) => m.id === ev.target)
+  const npc = ctx.npcs?.find((n) => n.name === ev.target)
+  const companion =
     ev.target === EMOTION_COMPANION_TARGET ||
-    (ctx.companionName && ev.target === ctx.companionName)
-  )
-    target = 'companion'
-  else {
-    const npc = ctx.npcs?.find((n) => n.name === ev.target)
-    if (npc) target = npcEmotionTarget(npc.id)
-  }
+    (!!ctx.companionName && ev.target === ctx.companionName)
+  if (ev.target === EMOTION_PROTAGONIST_TARGET) target = 'player'
+  // 同行者と同じ人が仲間で出ている間、同行者の絵は出ていないので仲間に出す
+  else if (companion) target = member ? `member:${member.id}` : 'companion'
+  else if (npc) target = npcEmotionTarget(npc.id)
+  else if (member) target = `member:${member.id}`
+  else if (ev.target === ctx.protagonist || ev.target === ctx.protagonistId) target = 'player'
   if (!target) {
     warnings.push(
-      `[感情:] の対象 "${ev.target}" は主人公・同行者・このシーンの NPC のどれでもありません（無視します）`
+      `[感情:] の対象 "${ev.target}" は主人公・同行者・出ている仲間・このシーンの NPC のどれでもありません（無視します）`
     )
     return { command: null, warnings }
   }

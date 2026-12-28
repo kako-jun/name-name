@@ -265,21 +265,25 @@ export class EventRunner {
       return
     }
     const gen = this.generation
-    const moved =
-      this.queue[0]?.type === 'PartyPlace'
-        ? host.moveScene(cmd.scene, cmd.x, cmd.y, cmd.direction, () => {
-            if (gen === this.generation && this.running) this.placeAhead()
-          })
-        : host.moveScene(cmd.scene, cmd.x, cmd.y, cmd.direction)
-    moved.then(
-      () => {
-        if (gen === this.generation && this.running) this.step()
-      },
-      (e: unknown) => {
-        console.warn(`[EventRunner] 場面移動 '${cmd.scene}' で例外`, e)
-        if (gen === this.generation && this.running) this.step()
-      }
-    )
+    // 直後の [仲間配置:] は移った先の座標。着かなかった（中止・移動しない）ときは元の場面に置かず捨てる
+    const placing = this.queue[0]?.type === 'PartyPlace'
+    let arrived = false
+    const moved = placing
+      ? host.moveScene(cmd.scene, cmd.x, cmd.y, cmd.direction, () => {
+          if (gen !== this.generation || !this.running) return
+          arrived = true
+          this.placeAhead()
+        })
+      : host.moveScene(cmd.scene, cmd.x, cmd.y, cmd.direction)
+    const next = (): void => {
+      if (gen !== this.generation || !this.running) return
+      if (placing && !arrived) while (this.queue[0]?.type === 'PartyPlace') this.queue.shift()
+      this.step()
+    }
+    moved.then(next, (e: unknown) => {
+      console.warn(`[EventRunner] 場面移動 '${cmd.scene}' で例外`, e)
+      next()
+    })
   }
 
   /** `[買い物:]` (#1085)。店を閉じるまでキューを止める。ホストが無い・例外は警告して次へ進む */
