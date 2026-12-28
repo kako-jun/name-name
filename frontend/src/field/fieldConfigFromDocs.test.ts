@@ -448,6 +448,14 @@ describe('同値性(全部入りの世界。手書き JSON と md 由来が同�
     expect(r.value.config).toEqual(hand.value)
   })
 
+  it('[アイテム] の 価格 が店の値段として config.items に載る (#1085)', async () => {
+    const md = fullWorldMd['data.md'].replace('名前: やくそう', '名前: やくそう\n価格: 8')
+    const docs = await docsOf(...Object.entries({ ...fullWorldMd, 'data.md': md }))
+    const r = fieldConfigFromDocs({ ...common, docs, aux: { characterForms: fullWorldManifest } })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.value.config.items.find((i) => i.id === 'potion')?.price).toBe(8)
+  })
+
   it('md 由来の raw は JSON 化しても同じ(field.html?config= にそのまま渡せる)', async () => {
     const r = await build()
     expect(JSON.parse(JSON.stringify(r.value.raw))).toEqual(r.value.raw)

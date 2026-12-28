@@ -94,6 +94,8 @@ const MOVE_CODES = [
 
 export class FieldMenuHost {
   private opening = false
+  /** 店 (#1085) を閉じたときに呼ぶ */
+  private shopClosed: (() => void) | null = null
   private settings: Record<string, number> = {}
   private pointerBlocked = false
   private lastInfo = ''
@@ -113,12 +115,41 @@ export class FieldMenuHost {
   /** 開く。開けない状態・開き始めの最中は何もしない。開けたら true */
   async open(): Promise<boolean> {
     if (!this.canOpenNow()) return false
+    return this.openScreen(() => this.canOpenIn(false))
+  }
+
+  /**
+   * 店 (#1085)。脚本のイベント・会話の最中に開くので「会話中は開けない」だけを外す。
+   * 閉じたら resolve する（開けなかったときはすぐ resolve）
+   */
+  openShop(shop: FieldMenuItemDef): Promise<void> {
+    if (this.busy || !this.canOpenIn(true)) return Promise.resolve()
+    return new Promise((resolve) => {
+      this.shopClosed = resolve
+      void this.openScreen(() => this.canOpenIn(true), shop).then((opened) => {
+        if (!opened) this.finishShop()
+      })
+    })
+  }
+
+  private canOpenIn(inEvent: boolean): boolean {
+    const s = this.d.fieldState()
+    return canOpenMenu(inEvent ? { ...s, talking: false } : s)
+  }
+
+  private finishShop(): void {
+    const done = this.shopClosed
+    this.shopClosed = null
+    done?.()
+  }
+
+  private async openScreen(allowed: () => boolean, shop?: FieldMenuItemDef): Promise<boolean> {
     this.opening = true
     let entered = false
     try {
       const prepared = await this.d.prepare()
       // 読み込み中に会話・戦闘などが始まったら開かない
-      if (this.d.disposed() || !canOpenMenu(this.d.fieldState())) return false
+      if (this.d.disposed() || !allowed()) return false
       const face = this.d.face()
       this.d.screen.resize(face.w, face.h)
       this.d.screen.setTimed(this.d.timed())
@@ -126,7 +157,8 @@ export class FieldMenuHost {
       this.d.enterView(face)
       entered = true
       this.d.screen.open({
-        items: this.d.items ? this.d.items() : this.d.config.items,
+        ...(shop ? { direct: shop.id } : {}),
+        items: shop ? [shop] : this.d.items ? this.d.items() : this.d.config.items,
         party: prepared.party,
         slots: prepared.slots,
         ...(prepared.slotLoadable ? { slotLoadable: prepared.slotLoadable } : {}),
@@ -154,6 +186,7 @@ export class FieldMenuHost {
     this.settings = this.d.screen.settings
     traceRec('f.menu', { open: 0 })
     this.d.leaveView()
+    this.finishShop()
   }
 
   /**

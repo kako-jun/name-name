@@ -209,6 +209,7 @@ export function itemsRaw(items: Readonly<Record<string, ItemDef>>): Raw[] {
     put(r, 'effect', it.effect)
     put(r, 'builtin', it.builtin)
     put(r, 'count', it.count)
+    put(r, 'price', it.price)
     put(r, 'description', it.description)
     put(r, 'category', it.category)
     put(r, 'fieldUse', it.fieldUse)

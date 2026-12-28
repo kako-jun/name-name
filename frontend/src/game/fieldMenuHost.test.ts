@@ -448,3 +448,38 @@ describe('内部トレース: メニューの開閉 (#1197)', () => {
     }
   })
 })
+
+describe('FieldMenuHost.openShop (#1085)', () => {
+  const shop = { id: 'shop', label: '買い物', kind: 'appstore' as const }
+
+  it('会話中でも開き、閉じたら解決する', async () => {
+    const t = setup()
+    t.setField({ talking: true })
+    const done = vi.fn()
+    const p = t.host.openShop(shop).then(done)
+    expect(t.host.busy).toBe(true)
+    t.release()
+    await vi.waitFor(() => expect(t.screen.isOpen).toBe(true))
+    expect(t.screen.opened[0]).toMatchObject({ direct: 'shop', items: [shop] })
+    expect(done).not.toHaveBeenCalled()
+    t.screen.closeByPointer()
+    await p
+    expect(done).toHaveBeenCalled()
+    expect(t.log).toEqual(['prepare', 'enter', 'leave'])
+  })
+
+  it('戦闘中は開かずにすぐ解決する', async () => {
+    const t = setup()
+    t.setField({ battle: true })
+    await t.host.openShop(shop)
+    expect(t.log).toEqual([])
+  })
+
+  it('開き始めに失敗してもすぐ解決する', async () => {
+    const t = setup({ prepare: () => Promise.reject(new Error('x')) })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await t.host.openShop(shop)
+    expect(t.host.busy).toBe(false)
+    warn.mockRestore()
+  })
+})

@@ -67,6 +67,7 @@ import {
   listEntries,
   optionValue,
   resolveContent,
+  initialNav,
   screenDescription,
   type ResolvedContent,
   type ScreenCtx,
@@ -140,6 +141,8 @@ export interface FieldUseOutcome extends FieldMenuRefresh {
 }
 
 export interface FieldMenuOpenData {
+  /** 項目窓を経ずに直接開く項目の id（店 #1085）。一覧にカーソルを置き、「戻る」でメニューごと閉じる */
+  direct?: string
   items: readonly FieldMenuItemDef[]
   party: readonly FieldMenuPartyView[]
   info: FieldMenuInfo
@@ -280,6 +283,7 @@ export class FieldMenuScreen extends Container {
       partyIds: this.data?.party.map((p) => p.id) ?? [],
       slotFilled: this.slots.map((s) => s !== null),
       ...(this.slotLoadable ? { slotLoadable: this.slotLoadable } : {}),
+      ...(this.data?.direct !== undefined ? { direct: true } : {}),
     }
   }
 
@@ -312,6 +316,13 @@ export class FieldMenuScreen extends Container {
       this.contents[d.id] = resolveContent(d.label, kind, d.content)
     }
     this.state = openMenuState({ ...(data.settings ?? {}) })
+    const direct = data.direct !== undefined ? this.contents[data.direct] : undefined
+    if (direct && this.state.open)
+      this.state = {
+        ...this.state,
+        screen: data.direct as string,
+        nav: { ...initialNav(direct.kind), focus: 'list' },
+      }
     this.trans = null
     this.visible = true
     this.redraw()
@@ -757,14 +768,16 @@ export class FieldMenuScreen extends Container {
           : k === 'load'
             ? `スロット${nav.list + 1}をロードしますか？`
             : buyConfirmMessage(listEntries(ctx, nav)[nav.list], selling)
+      // 品名が長いと窓からはみ出すので、窓の幅に縮めて収める (#1085)
       C.addChild(
-        this.text(
+        this.fitText(
           label,
           sl.fonts.row,
           WHITE,
           cf.message.x + cf.message.w / 2,
           cf.message.y + cf.message.h / 2,
-          'center'
+          'center',
+          cf.message.w - sl.fonts.row
         )
       )
       const names = confirmChoices(k, selling)

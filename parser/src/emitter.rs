@@ -2011,6 +2011,9 @@ fn emit_events(out: &mut String, events: &[Event], default_transition: EventImag
                         EventCommand::Battle { id } => {
                             out.push_str(&format!("[戦闘: {id}]\n"));
                         }
+                        EventCommand::Shop { items } => {
+                            out.push_str(&format!("[買い物: {}]\n", items.join(", ")));
+                        }
                         EventCommand::Emotion {
                             target,
                             kind,

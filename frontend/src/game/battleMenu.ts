@@ -49,6 +49,8 @@ export interface BattleItemEntry extends ItemExecution {
   fieldUse?: boolean
   /** true = たいせつなもの（進行に必須のイベント用。メニューでは一覧と説明のみ、使用・並べ替えの対象外。戦闘には出さない） */
   key?: boolean
+  /** 店 (#1085) で買うときの値段（`[アイテム]` の `価格`）。無ければ買えない。戦闘は読まない */
+  price?: number
 }
 
 /** 「わざ」(#873) の候補。`SkillExecution`（エンジンへ渡す形）に一覧用の id を足したもの。MP は持たない */

@@ -40,6 +40,14 @@ export interface EventSceneHost {
   moveScene(scene: string, x?: number, y?: number, direction?: Direction): Promise<void>
 }
 
+/**
+ * 脚本の `[買い物: id, …]` (#1085) で店を開くためのホスト側の口。渡さないときの `Shop` は警告して次へ進む。
+ * 店を閉じたら resolve する。ランナーはそれまでキューを止める
+ */
+export interface EventShopHost {
+  openShop(items: readonly string[]): Promise<void>
+}
+
 /** `次=` の分岐の連鎖の上限（イベント → 戦闘 → 次のイベント → 戦闘 … が際限なく続くのを止める安全弁） */
 export const MAX_BATTLE_BRANCH_DEPTH = 32
 
@@ -52,6 +60,7 @@ export class EventRunner {
   private battleHost: EventBattleHost | undefined
   private emotionHost: EventEmotionHost | undefined
   private sceneHost: EventSceneHost | undefined
+  private shopHost: EventShopHost | undefined
   /** `run` ごとに進める世代。戦闘の待ちの間に `destroy` / 次の `run` があったら、古い待ちの続きを捨てる */
   private generation = 0
   private branchDepth = 0
@@ -61,13 +70,15 @@ export class EventRunner {
     npcMover: NpcMover,
     battleHost?: EventBattleHost,
     emotionHost?: EventEmotionHost,
-    sceneHost?: EventSceneHost
+    sceneHost?: EventSceneHost,
+    shopHost?: EventShopHost
   ) {
     this.dialogBox = dialogBox
     this.npcMover = npcMover
     this.battleHost = battleHost
     this.emotionHost = emotionHost
     this.sceneHost = sceneHost
+    this.shopHost = shopHost
   }
 
   get isRunning(): boolean {
@@ -157,6 +168,11 @@ export class EventRunner {
       return
     }
 
+    if (cmd.type === 'Shop') {
+      this.runShop(cmd.items)
+      return
+    }
+
     // 未知のコマンドはスキップ
     this.step()
   }
@@ -181,6 +197,24 @@ export class EventRunner {
         if (gen === this.generation && this.running) this.step()
       }
     )
+  }
+
+  /** `[買い物:]` (#1085)。店を閉じるまでキューを止める。ホストが無い・例外は警告して次へ進む */
+  private runShop(items: readonly string[]): void {
+    const host = this.shopHost
+    if (!host) {
+      console.warn('[EventRunner] 買い物をできない（ホストが店に対応していない）')
+      this.step()
+      return
+    }
+    const gen = this.generation
+    const next = (): void => {
+      if (gen === this.generation && this.running) this.step()
+    }
+    host.openShop(items).then(next, (e: unknown) => {
+      console.warn('[EventRunner] 買い物で例外', e)
+      next()
+    })
   }
 
   /**

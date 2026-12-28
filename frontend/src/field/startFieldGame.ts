@@ -196,6 +196,7 @@ import {
   restoreMagicite,
   type GearStatDelta,
 } from '../game/gearStats'
+import { createFieldShop, type FieldShop } from '../game/fieldShop'
 import { ensureFontLoaded } from '../game/FontLoader'
 import { loadUiTexture } from '../game/uiImages'
 import { MENU_IMAGE_TIMEOUT_MS, loadMenuFont, waitUpTo } from '../game/menuFont'
@@ -1092,6 +1093,33 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     }
     return npcMoves.start(npc, { x, y }, resolveNpcSpeed(speed) * config.encounter.stepDistance)
   }
+  // ---- 店 (#1085) ----
+  /** 開いている店。画面の「買う」はこれが受ける */
+  let shop: FieldShop | null = null
+  const openShop = async (ids: readonly string[]): Promise<void> => {
+    if (!menuHost) {
+      console.warn('[field] [買い物:] には [メニュー] が必要です（読み飛ばします）')
+      return
+    }
+    shop = createFieldShop(ids, {
+      items: config.items,
+      getInventory: () => inventory,
+      setInventory: (inv) => {
+        inventory = inv
+      },
+      getGold: () => gold,
+      setGold: (g) => {
+        gold = g
+      },
+      ...(config.battle.currencyName ? { currencyName: config.battle.currencyName } : {}),
+    })
+    if (!shop) return
+    try {
+      await menuHost.openShop(shop.screen())
+    } finally {
+      shop = null
+    }
+  }
   // 会話の実行器 (#841 段階2)。NpcMove (#1073)・Battle (#1073)・SceneMove (#1072) は下のホストが実行する
   const conversation = new FieldConversation(
     dialogBox,
@@ -1113,7 +1141,8 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
         }),
         showEmotion
       ),
-      { moveScene: (to, x, y, dir) => moveSceneFromEvent(to, x, y, dir) }
+      { moveScene: (to, x, y, dir) => moveSceneFromEvent(to, x, y, dir) },
+      { openShop }
     )
   )
   const startTalk = (npc: NpcRuntime): void => {
@@ -1782,7 +1811,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
         ...(config.menuExp ? { exp: true } : {}),
         transition: menuCfg.transition,
         onClose: () => menuHost?.onScreenClosed(),
-        onUse: (req) => menuRuntime?.use(req) ?? null,
+        onUse: (req) => (shop ? shop.use(req) : (menuRuntime?.use(req) ?? null)),
         onSort: () => menuRuntime?.sort() ?? null,
         onSetting: (key, value) => menuRuntime?.setSetting(key, value),
         onLoad: (slot) => {

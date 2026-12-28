@@ -1291,6 +1291,40 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                                 continue;
                             }
                         }
+                        // [買い物: id, id] (#1085)。区切りは `,` `、`。id が 1 つも無ければ捨てる
+                        if let Some(rest) = cmd_line
+                            .strip_prefix("[買い物:")
+                            .and_then(|r| r.strip_suffix(']'))
+                        {
+                            if let Some(char) = pending_dialog_char.take() {
+                                if !pending_dialog_lines.is_empty() {
+                                    commands.push(EventCommand::Dialog {
+                                        character: Some(char),
+                                        text: std::mem::take(&mut pending_dialog_lines),
+                                    });
+                                }
+                            } else if !pending_dialog_lines.is_empty() {
+                                commands.push(EventCommand::Dialog {
+                                    character: None,
+                                    text: std::mem::take(&mut pending_dialog_lines),
+                                });
+                            }
+                            let items: Vec<String> = rest
+                                .split([',', '、', '，'])
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_string)
+                                .collect();
+                            if items.is_empty() {
+                                emit_warning(
+                                    "[name-name-parser] warning: [買い物: ] は品の id が無いため捨てた",
+                                );
+                            } else {
+                                commands.push(EventCommand::Shop { items });
+                            }
+                            pos += 1;
+                            continue;
+                        }
                         // [感情: 対象, 種類(, 持続=ms)] (#946)。`Event::Emotion` (#943) と同じ構文。不正行（対象か種類が空）は捨てる
                         if let Some(rest) = cmd_line.strip_prefix("[感情:") {
                             if rest.ends_with(']') {
@@ -4490,6 +4524,7 @@ const KNOWN_DIRECTIVE_HEADS: &[&str] = &[
     "エンカウント率",
     "エンカウント群",
     "戦闘",
+    "買い物",
     // 一枚絵フィールド (#1100)
     "フィールドマップ",
     "フィールド",
@@ -4533,6 +4568,7 @@ fn event_only_command(line: &str) -> Option<&'static str> {
     [
         ("NPC移動", "[NPC移動:]"),
         ("戦闘", "[戦闘:]"),
+        ("買い物", "[買い物:]"),
         ("ワープ", "[ワープ:]"),
         ("場面移動", "[場面移動:]"),
     ]
@@ -12397,6 +12433,34 @@ mod field_trigger_scene_move_tests {
             [Event::RpgEvent { commands, .. }] => commands.clone(),
             other => panic!("{other:?}"),
         }
+    }
+
+    // ---- [買い物:] (#1085) ----
+
+    #[test]
+    fn shop_command_splits_ids_and_flushes_dialog() {
+        let cmds = commands_of(
+            "[イベント e]\n**店員**:\nいらっしゃい\n[買い物: potion, ether、 tent]\n[/イベント]\n",
+        );
+        assert!(matches!(&cmds[0], EventCommand::Dialog { .. }));
+        assert_eq!(
+            cmds[1],
+            EventCommand::Shop {
+                items: vec!["potion".into(), "ether".into(), "tent".into()],
+            }
+        );
+    }
+
+    #[test]
+    fn shop_command_without_ids_is_dropped() {
+        assert!(commands_of("[イベント e]\n[買い物: , ]\n[/イベント]\n").is_empty());
+    }
+
+    #[test]
+    fn shop_command_round_trips() {
+        let src = "---\nengine: name-name\nchapter: 1\ntitle: \"t\"\n---\n\n## map: m\n\n[イベント e]\n[買い物: potion, ether]\n[/イベント]\n";
+        let out = crate::emitter::emit(&parse(src));
+        assert!(out.contains("[買い物: potion, ether]\n"), "{out}");
     }
 
     // ---- [トリガー] の 半径= ----
