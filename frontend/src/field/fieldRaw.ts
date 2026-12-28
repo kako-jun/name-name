@@ -24,6 +24,7 @@ import { frontmatterRaw } from './fieldRawBattle'
 import {
   gearEntriesRaw,
   itemsRaw,
+  magicitesMaster,
   monstersRaw,
   partyRaw,
   skillsRaw,
@@ -125,7 +126,8 @@ export function buildFieldRaw(
   const partyDefs: PartyMemberDef[] = master.partyOrder
     .filter((id) => hasOwn(master.party, id))
     .map((id) => master.party[id])
-  const partyList = partyRaw(master.party, master.partyOrder, warnings, master.spells)
+  const stones = magicitesMaster(master, warnings)
+  const partyList = partyRaw(master.party, master.partyOrder, warnings, master.spells, stones)
   if (partyList.length > 0) raw.party = partyList
 
   // ---- 主人公・同行者・人物の形態 ----
@@ -203,6 +205,7 @@ export function buildFieldRaw(
   raw.skills = skillsRaw(master, partyDefs, bladeAbilities, warnings)
   raw.items = itemsRaw(master.items)
   raw.statuses = statusesRaw(master.statuses)
+  if (Object.keys(stones).length > 0) raw.magicites = Object.values(structuredClone(stones))
 
   // ---- 場面・ワープ ----
   const inClosure = new Set(notation.scenes.map((s) => s.id))

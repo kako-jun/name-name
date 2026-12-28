@@ -7,8 +7,11 @@
  * - skills = いずれかの `[パーティ]` の `わざ` と、売り物の刀の `わざ` の和集合(`[特技]` の定義順)
  * - items  = `売り物:` を持たない全 `[アイテム]`(定義順)
  */
+import { slotPlan } from '../game/equipment'
+import { resolveEquipped } from '../game/magicite'
 import { hasOwn, safeAssign } from '../game/ownProperty'
-import type { ItemDef, MonsterDef, PartyMemberDef } from '../types'
+import { resolveSummonRefs } from '../game/summons'
+import type { ItemDef, MagiciteDef, MonsterDef, PartyMemberDef } from '../types'
 import type { FieldMasterData } from './fieldNotation'
 
 type Raw = Record<string, unknown>
@@ -60,7 +63,6 @@ export function monstersRaw(monsters: Readonly<Record<string, MonsterDef>>): Raw
 /** `[パーティ]` のうち一枚絵フィールドの味方(BattleEntity)が読まないキー(記法名) */
 const UNUSED_PARTY_KEYS: ReadonlyArray<[string, (m: PartyMemberDef) => boolean]> = [
   ['隊列', (m) => m.row !== undefined],
-  ['魔石', (m) => (m.magicites?.length ?? 0) > 0],
   ['装備', (m) => (m.equipment?.length ?? 0) > 0],
   ['ジョブ', (m) => (m.jobs?.length ?? 0) > 0],
 ]
@@ -70,7 +72,9 @@ export function partyRaw(
   order: readonly string[],
   warnings: string[],
   /** 呪文のマスター（`習得` の呪文の表示名を引く）。省略は id のまま */
-  spells: Readonly<Record<string, { name: string }>> = {}
+  spells: Readonly<Record<string, { name: string }>> = {},
+  /** 魔石のマスター (#1235)。`魔石:` の検査に使う */
+  stones: Readonly<Record<string, MagiciteDef>> = {}
 ): Raw[] {
   const out: Raw[] = []
   for (const id of order) {
@@ -99,6 +103,14 @@ export function partyRaw(
           ...(hasOwn(spells, l.spell) ? { name: spells[l.spell].name } : {}),
         }))
       r.levelUp = lu
+    }
+    // 魔石 (#1235): 装備できない指定（宣言なし・装備可・枠超過）は読み込みで知らせて落とす
+    const slots = slotPlan(m).stones
+    if (m.magiciteSlots !== undefined || m.equipmentSlots !== undefined) r.magiciteSlots = slots
+    if (m.magicites && m.magicites.length > 0) {
+      const worn = resolveEquipped({ id, magicites: m.magicites, magiciteSlots: slots }, stones)
+      for (const w of worn.warnings) warnings.push(`[パーティ] ${w}`)
+      if (worn.stones.length > 0) r.magicites = worn.stones.map((s) => s.id)
     }
     out.push(r)
     for (const [label, has] of UNUSED_PARTY_KEYS) {
@@ -186,6 +198,16 @@ export function itemsRaw(items: Readonly<Record<string, ItemDef>>): Raw[] {
     out.push(r)
   }
   return out
+}
+
+/** `[魔石]` のマスター (#1235)。`召喚獣id` は戦闘サンプルと同じく `[召喚獣]` へ引き当てる（属性を継ぐ） */
+export function magicitesMaster(
+  master: FieldMasterData,
+  warnings: string[]
+): Record<string, MagiciteDef> {
+  const refs = resolveSummonRefs({ magicites: master.magicites, summons: master.summons })
+  warnings.push(...refs.warnings)
+  return refs.magicites ?? {}
 }
 
 export function statusesRaw(statuses: FieldMasterData['statuses']): Raw[] {

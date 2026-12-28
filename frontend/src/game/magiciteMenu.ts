@@ -1,0 +1,122 @@
+/**
+ * メニュー「ませき」の計算部 (#1235)。DOM / PixiJS に触れない純関数だけを持つ。
+ * 操作は「そうび」(#881) と同じ: 人物を選び、魔石を選ぶと付け替える（装備中を選ぶと外す）。枠が埋まっていれば入れ替える。
+ * 装備列の計算は `equipment.ts` の `equipItem` / `unequipItem`、能力値は戦闘と同じ `resolveMemberEquipment`。
+ * 宣言した魔石は、`装備可` の範囲で最初から選べる（入手の仕組みは無い）。
+ */
+import { equipItem, resolveMemberEquipment, unequipItem } from './equipment'
+import { bonusDelta, EMPTY_SLOT_TEXT, formatDelta } from './gearMenu'
+import { magiciteMemberDef, type FieldMagicite } from './gearStats'
+import { totalEquipBonus } from './magicite'
+import type { MenuEntry, StatusRow } from './fieldMenuScreens'
+import { hasOwn, safeAssign } from './ownProperty'
+
+/** 見出し行とステータス画面の行の名前 */
+export const MAGICITE_LABEL = 'ませき'
+
+/** 装備中の行の右端の文字 */
+export const EQUIPPED_DETAIL = '装備中'
+
+/** 「ませき」の一覧を作るための実行時の入力 */
+export interface MagiciteMenuContext {
+  magicite: FieldMagicite
+  /** 人物 id → 装備している id の列（刀・防具も混ざる） */
+  equipment: Readonly<Record<string, readonly string[]>>
+  /** 人物の id（表示順） */
+  members: readonly string[]
+}
+
+const listOf = (ctx: MagiciteMenuContext, member: string): string[] => [
+  ...(hasOwn(ctx.equipment, member) ? ctx.equipment[member] : []),
+]
+
+/** 装備列のうち、実際に枠に入っている魔石 */
+function equippedStones(ctx: MagiciteMenuContext, member: string, ids: readonly string[]) {
+  return resolveMemberEquipment(
+    magiciteMemberDef(member, ctx.magicite),
+    { magicites: ctx.magicite.stones },
+    ids.filter((id) => hasOwn(ctx.magicite.stones, id))
+  ).stones
+}
+
+/** 装備変更の結果 */
+export interface MagiciteChange {
+  ok: boolean
+  /** 説明バーに出す文 */
+  notice: string
+  /** 変更後の装備列（失敗は入力のまま） */
+  equipment: string[]
+  /** 能力値の変化の文。成功のときだけ */
+  delta?: string
+}
+
+/** 魔石を付ける。装備中なら外す */
+export function changeMagicite(
+  ctx: MagiciteMenuContext,
+  member: string,
+  id: string
+): MagiciteChange {
+  const before = listOf(ctx, member)
+  const fail = (notice: string): MagiciteChange => ({ ok: false, notice, equipment: before })
+  if (!hasOwn(ctx.magicite.stones, id)) return fail('その魔石はありません')
+  const stone = ctx.magicite.stones[id]
+  const worn = equippedStones(ctx, member, before)
+  const removing = worn.some((s) => s.id === id)
+  let after: string[]
+  if (removing) after = unequipItem(before, id)
+  else {
+    const r = equipItem(
+      magiciteMemberDef(member, ctx.magicite),
+      { magicites: ctx.magicite.stones },
+      before.filter((e) => e !== id),
+      id
+    )
+    if (!r.ok) return fail(`${stone.name} は装備できません`)
+    after = r.equipment
+  }
+  const delta = formatDelta(
+    bonusDelta(totalEquipBonus(worn), totalEquipBonus(equippedStones(ctx, member, after)))
+  )
+  return {
+    ok: true,
+    notice: removing ? `${stone.name} を はずしました` : `${stone.name} を そうびしました`,
+    equipment: after,
+    delta,
+  }
+}
+
+/** 「ませき」画面の中身。人物ごとに、装備できる魔石（宣言順）の一覧と、いま装備している魔石の見出し行 */
+export function buildMagiciteContent(ctx: MagiciteMenuContext): {
+  entriesByParty: Record<string, MenuEntry[]>
+  headerByParty: Record<string, StatusRow[]>
+} {
+  const entriesByParty: Record<string, MenuEntry[]> = {}
+  const headerByParty: Record<string, StatusRow[]> = {}
+  for (const member of ctx.members) {
+    const worn = equippedStones(ctx, member, listOf(ctx, member))
+    const rows: MenuEntry[] = []
+    for (const stone of Object.values(ctx.magicite.stones)) {
+      if (stone.equippableBy?.length && !stone.equippableBy.includes(member)) continue
+      const equipped = worn.some((s) => s.id === stone.id)
+      const change = changeMagicite(ctx, member, stone.id)
+      const result = change.ok ? (change.delta as string) : change.notice
+      rows.push({
+        id: stone.id,
+        label: stone.name,
+        detail: equipped ? EQUIPPED_DETAIL : '',
+        enabled: true,
+        description: equipped
+          ? `${stone.name}  はずすと ${result}`
+          : `${stone.name}  そうびすると ${result}`,
+      })
+    }
+    safeAssign(entriesByParty, member, rows)
+    safeAssign<StatusRow[]>(headerByParty, member, [
+      {
+        label: MAGICITE_LABEL,
+        value: worn.length === 0 ? EMPTY_SLOT_TEXT : worn.map((s) => s.name).join('、'),
+      },
+    ])
+  }
+  return { entriesByParty, headerByParty }
+}

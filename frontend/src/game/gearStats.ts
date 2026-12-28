@@ -1,6 +1,6 @@
 /**
- * 一枚絵フィールドの装備の能力値 (#1234)。売り物の装備（`gearShop` の刀・防具の `equipBonus`）を、戦闘に出す味方と
- * メニューのステータスの値に足す純関数。DOM / PixiJS に触れない。
+ * 一枚絵フィールドの装備の能力値 (#1234)。売り物の装備（`gearShop` の刀・防具の `equipBonus`）と魔石 (`[魔石]` の `装備時`・属性 #1235) を、
+ * 戦闘に出す味方とメニューのステータスの値に足す純関数。DOM / PixiJS に触れない。
  *
  * - 経路: TopDown / Raycast と同じく `resolveMemberEquipment`（装備の検査とボーナスの合計）→ `applyMemberMagicite`（能力値への反映）を通す。
  *   品のマスターは、そうび画面の装備の計算と同じ `gearRoster`（刀 = 武器・防具 = 防具の枠、`owner` が `装備可`）。特例の計算は持たない
@@ -12,19 +12,40 @@
  *   （素の最大値を超えてよい。`partyState` の内部表現として許す）。これで 戦闘 → 戻す → 戦闘 で HP / MP が丸めなしに往復する。
  *   装備を外して最大値が下がったときは `clampToGear` で新しい最大値まで切り詰める
  *
- * 売り物の定義が無いゲーム・何も装備していない味方は、ここを通っても値が変わらない（キーも増えない）。
+ * 売り物も魔石も定義しないゲーム・何も装備していない味方は、ここを通っても値が変わらない（キーも増えない）。
  */
-import { resolveMemberEquipment } from './equipment'
+import { resolveMemberEquipment, type EquipmentRoster } from './equipment'
 import { gearRoster } from './gearMenu'
 import type { GearShopConfig } from './gearShop'
 import { applyMemberMagicite } from './magicite'
 import { hasOwn, safeAssign } from './ownProperty'
+import type { MagiciteDef } from '../types'
 import type { BattleEntity } from './spellDsl'
 
-/** 装備の入力。`equipment` は人物 id → 装備している id の列（`RpgSaveState.equipment`。アプリストア・そうびで変わる） */
+/** 一枚絵フィールドの魔石の定義 (#1235)。`[魔石]` を宣言したゲームだけ持つ */
+export interface FieldMagicite {
+  /** `[魔石]` のマスター（`召喚獣id` は解決済み） */
+  stones: Record<string, MagiciteDef>
+  /** 人物 id → 魔石の枠の数（`魔石枠:` / `装備枠:`）。無い人物は既定の 1 */
+  slots: Record<string, number>
+  /** 人物 id → 最初に装備している魔石の id（`魔石:`。装備できないものは除いた後） */
+  initial: Record<string, string[]>
+}
+
+/** 装備の計算に渡す人物の定義（魔石の枠の数だけ持つ。武器・防具の枠は既定のまま） */
+export function magiciteMemberDef(
+  id: string,
+  magicite: Pick<FieldMagicite, 'slots'> | undefined
+): { id: string; magiciteSlots?: number } {
+  return magicite && hasOwn(magicite.slots, id) ? { id, magiciteSlots: magicite.slots[id] } : { id }
+}
+
+/** 装備の入力。`equipment` は人物 id → 装備している id の列（`RpgSaveState.equipment`。刀・防具と魔石の id が同じ列に入る） */
 export interface GearStatsInput {
   /** 売り物の定義（設定の `gearShop`）。無いゲームは undefined（何も足さない） */
   shop: GearShopConfig | undefined
+  /** 魔石の定義 (#1235)。宣言しないゲームは無し */
+  magicite?: FieldMagicite
   equipment: Readonly<Record<string, readonly string[]>>
 }
 
@@ -37,7 +58,7 @@ export interface GearStatDelta {
   agi: number
   /**
    * 装備で通常攻撃の属性・耐性が変わったときの素の値（戻すときに書き戻す）。変わらなければ無い。
-   * 戦闘中の属性・耐性の変化はこれで消える（現状の売り物は属性を持たない。#1235 / #1240 で属性が乗るときに見直す）
+   * 魔石の属性 (#1235) はここで戦闘の間だけ乗る。戦闘中の属性・耐性の変化は戻すと消える
    */
   restore?: Pick<BattleEntity, 'attackElements' | 'affinity'>
 }
@@ -45,13 +66,16 @@ export interface GearStatDelta {
 /** 味方 1 人に装備を足した複製と、足した分。渡した味方は書き換えない */
 function applyOne(
   base: BattleEntity,
-  roster: ReturnType<typeof gearRoster>,
-  equipment: GearStatsInput['equipment']
+  roster: EquipmentRoster,
+  { equipment, magicite }: GearStatsInput
 ): { entity: BattleEntity; delta: GearStatDelta } {
   const entity = structuredClone(base)
   const ids = hasOwn(equipment, base.id) ? equipment[base.id] : []
-  // 人物の定義は id だけ（既定の枠: 武器・防具・盾・兜が各 1）。そうび画面の持ち替え（`memberDef`）と同じ枠で検査する
-  applyMemberMagicite(entity, resolveMemberEquipment({ id: base.id }, roster, ids))
+  // 武器・防具の枠は既定（武器・防具・盾・兜が各 1）。そうび画面の持ち替え（`memberDef`）と同じ枠で検査する。魔石の枠は定義から
+  applyMemberMagicite(
+    entity,
+    resolveMemberEquipment(magiciteMemberDef(base.id, magicite), roster, ids)
+  )
   // 現在 HP / MP は絶対値。applyMemberMagicite が最大値の増減に合わせて動かした分を元へ戻し、装備込みの最大値で切り詰めるだけにする
   entity.hp = Math.max(0, Math.min(base.hp, entity.maxHp))
   entity.mp = Math.max(0, Math.min(base.mp, entity.maxMp))
@@ -86,10 +110,13 @@ export function applyGearStats(
   input: GearStatsInput
 ): { party: BattleEntity[]; deltas: Record<string, GearStatDelta> } {
   const deltas: Record<string, GearStatDelta> = {}
-  if (!input.shop) return { party: party.map((p) => structuredClone(p)), deltas }
-  const roster = gearRoster(input.shop, {})
+  if (!input.shop && !input.magicite) return { party: party.map((p) => structuredClone(p)), deltas }
+  const roster: EquipmentRoster = {
+    ...(input.shop ? gearRoster(input.shop, {}) : {}),
+    ...(input.magicite ? { magicites: input.magicite.stones } : {}),
+  }
   const out = party.map((p) => {
-    const r = applyOne(p, roster, input.equipment)
+    const r = applyOne(p, roster, input)
     safeAssign(deltas, p.id, r.delta)
     return r.entity
   })
@@ -153,4 +180,22 @@ export function growWithGear(
     const { party: equipped, deltas } = applyGearStats(party, input)
     return removeGearStats(grow(equipped, exp), deltas)
   }
+}
+
+/**
+ * 始めからの開始で、`魔石:` の初期装備がある味方の HP / MP を装備込みの最大値にする (#1235)。
+ * 戦闘設定（戦闘サンプル）の魔石と同じく、最大値が増えた分は最初から満ちている。満タンでない値は変えない。渡した味方は書き換えない
+ */
+export function fillInitialMagicite(
+  party: readonly BattleEntity[],
+  input: GearStatsInput
+): BattleEntity[] {
+  const { party: equipped } = applyGearStats(party, input)
+  return party.map((p, i) => {
+    const m = structuredClone(p)
+    if (!input.magicite || !hasOwn(input.magicite.initial, p.id)) return m
+    if (m.hp === m.maxHp) m.hp = equipped[i].maxHp
+    if (m.mp === m.maxMp) m.mp = equipped[i].maxMp
+    return m
+  })
 }
