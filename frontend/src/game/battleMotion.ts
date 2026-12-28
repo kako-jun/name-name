@@ -616,7 +616,7 @@ export function eventTimeline(
 }
 
 export interface SummonCueSample {
-  /** 召喚獣の絵・名前の札の不透明度（0〜1） */
+  /** 召喚獣の絵（絵が無ければ代わりの名前の札）の不透明度（0〜1） */
   alpha: number
   /** 想像の層のかぶせの強さ（0〜1）。想像でない召喚獣は画面がこれを使わない */
   veil: number
