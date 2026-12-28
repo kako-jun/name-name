@@ -281,6 +281,63 @@ describe('EventRunner', () => {
       expect(dialogBox.show).toHaveBeenLastCalledWith('A', '後', undefined)
     })
   })
+
+  describe('世代ガード（NpcMove / Wait）', () => {
+    it.each(['destroy', 'run'] as const)(
+      'NPC 移動の待ちの間の %s のあと、移動が終わっても古い続きは動かない',
+      async (how) => {
+        const dialogBox = makeDialogBox()
+        let arrive: () => void = () => {}
+        const mover: NpcMover = {
+          moveNpcTo: vi.fn(() => new Promise<void>((res) => (arrive = res))),
+        }
+        const r = new EventRunner(dialogBox as unknown as DialogBox, mover)
+        r.run([
+          { type: 'NpcMove', npc: 'A', x: 1, y: 1 },
+          { type: 'Dialog', character: 'A', text: ['着いた'] },
+        ])
+        if (how === 'destroy') {
+          r.destroy()
+        } else {
+          // 新しい run は Wait で待ちに入る。その後ろの Dialog が古い解決で
+          // 表示されてしまえばガード漏れが検出できる（Wait だけだと step() が素通りして検出できない）
+          r.run([
+            { type: 'Wait', ms: 100000 },
+            { type: 'Dialog', character: 'B', text: ['新しい'] },
+          ])
+        }
+        arrive()
+        await Promise.resolve()
+        await Promise.resolve()
+        expect(dialogBox.show).not.toHaveBeenCalled()
+        r.destroy()
+      }
+    )
+
+    it('Wait の待ちの間に destroy → 再 run しても、古いタイマーで新しいキューは進まない', async () => {
+      vi.useFakeTimers()
+      try {
+        const dialogBox = makeDialogBox()
+        const r = new EventRunner(dialogBox as unknown as DialogBox, makeNpcMover())
+        r.run([
+          { type: 'Wait', ms: 100 },
+          { type: 'Dialog', character: 'A', text: ['あと'] },
+        ])
+        r.destroy()
+        // 新しい run は長い Wait で待ちに入る。古い 100ms タイマーが発火しても
+        // 後ろの Dialog は表示されない（ガードが無ければ step() が進めて表示してしまう）
+        r.run([
+          { type: 'Wait', ms: 100000 },
+          { type: 'Dialog', character: 'B', text: ['新しい'] },
+        ])
+        vi.advanceTimersByTime(200)
+        expect(dialogBox.show).not.toHaveBeenCalled()
+        r.destroy()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
 })
 
 describe('Shop (#1085)', () => {

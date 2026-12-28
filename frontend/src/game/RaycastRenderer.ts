@@ -7,7 +7,7 @@
  */
 
 import { Application, Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js'
-import { UiNpcData, RPGProject, TILE_COLORS_HEX, TileType } from '../types/rpg'
+import { UiNpcData, UiRpgTrigger, RPGProject, TILE_COLORS_HEX, TileType } from '../types/rpg'
 import { DialogBox } from './DialogBox'
 import { fieldDialogOptions, normalizeDialogStyle, type DialogStyle } from './ffDialog'
 import { isEditableTarget } from './inputGuards'
@@ -63,11 +63,15 @@ import { affinityField } from './affinity'
 import {
   DEFAULT_FIELD_BATTLE_SETTINGS,
   FieldInputGate,
+  buildScriptedBattle,
   closeFieldBattle,
   openFieldBattle,
   readFieldBattleSettings,
   type FieldBattleSettings,
+  type ScriptedBattleSetup,
 } from './fieldBattle'
+import { EventRunner, type NpcMover } from './eventRunner'
+import { triggerDoneKey } from './TopDownRenderer'
 import { configureTrace } from '../trace/trace'
 import type { BattleEffects } from './battleEffects'
 import { loadBattleEffects } from './battleEffectsLoader'
@@ -79,6 +83,8 @@ interface NPCRuntime {
   data: UiNpcData
   x: number // tile-grid center (x + 0.5)
   y: number
+  /** 現在の向き。初期値は data.direction、NpcMove で更新される（スプライトの行選択に使う） */
+  direction: DirectionLabel
   container: Container
   /** billboard sprite。初期状態は `Texture.WHITE` を `data.color` で tint した単色矩形。
    *  スプライトがロードされたら texture を差し替え、tint はフォグ用途に再利用する */
@@ -134,6 +140,16 @@ export class RaycastRenderer {
   private dialogStyle: DialogStyle | undefined = undefined
   private menuOverlay: TouchMenuOverlay | null = null
   private minimap: MinimapOverlay | null = null
+  /** NPC イベント・トリガーの実行器。TopDown と同じ EventRunner を使う (#1080) */
+  private eventRunner: EventRunner | null = null
+  /** イベント実行中の入力ロック。TopDown の #197 と同じ規約（実行中は移動・メニューを止める） */
+  private inputLocked = false
+  /** load() で受け取ったプロジェクト全体。イベント・トリガー・脚本戦闘の参照に使う (#1080) */
+  private gameData: RPGProject | null = null
+  /** 脚本制御の戦闘 (#741) の結果を待っている `startScriptedBattle` の解決関数。TopDown と同じ */
+  private scriptedResolve: ((result: BattleResult | null) => void) | null = null
+  /** エンカウントで戦闘に入った歩の踏み込みトリガー。戦闘終了後に発火する（TopDown #198 と同じ） */
+  private deferredStepTrigger: { x: number; y: number } | null = null
   private battleScreen: BattleScreen | null = null
   /** 戦闘の開始・終了の画面遷移 (#830)。`battle_transition: ff` / `ff-mosaic` のときだけ使う。演出中の状態はここが private で持つ */
   private transition: FieldBattleTransition
@@ -350,6 +366,12 @@ export class RaycastRenderer {
     })
     this.app.stage.addChild(this.dialogBox)
 
+    // EventRunner: NPC イベント・トリガーのコマンドキューを TopDown と同じ実行器で実行する (#1080)
+    const npcMover: NpcMover = {
+      moveNpcTo: (name, x, y, speed) => this.moveNpcTo(name, x, y, speed),
+    }
+    this.eventRunner = this.createEventRunner(this.dialogBox, npcMover)
+
     // 2D ミニマップ (#149)。マップ寸法は load() で setMap、毎フレ setPlayerAngle で更新。
     this.minimap = new MinimapOverlay(this.screenWidth, this.screenHeight, { corner: 'top-right' })
     this.app.stage.addChild(this.minimap)
@@ -401,6 +423,13 @@ export class RaycastRenderer {
     // 戦闘中に再 load されたら戦闘画面を畳む（古い onClosed が新しいマップの状態を上書きしないよう強制終了）
     this.closeBattle()
     this.dialogBox?.hide()
+    // 実行中のイベントはここで捨てる（前のマップのキューが新しいマップで進まないように。
+    // EventRunner.destroy() はキューと完了コールバックを落とすだけで、実行器自体は再利用できる）
+    this.eventRunner?.destroy()
+    // イベント状態のリセット（ロックを解き、保留中の踏み込みトリガーを捨てる）
+    this.inputLocked = false
+    this.deferredStepTrigger = null
+    this.gameData = gameData
 
     this.mapTiles = gameData.map.tiles
     this.wallHeights = gameData.map.wallHeights
@@ -488,6 +517,149 @@ export class RaycastRenderer {
     this.ensureWallTextures().catch((e) => {
       console.warn('[RaycastRenderer] wall textures load failed:', e)
     })
+
+    // マップ進入時 auto トリガー発火 (#198 と同じ。TopDown の load 末尾と同じ位置)
+    this.fireAutoTriggers()
+  }
+
+  /**
+   * NPC イベントの実行器を作る (#1080)。実行そのものは TopDown と共有の EventRunner が担い、
+   * ここはレイキャスト側の口（NPC 移動・脚本戦闘）をつなぐだけ。
+   * `[感情:]` はレイキャストに吹き出し層が無いため host を渡さない（EventRunner が読み飛ばす）。
+   * `[場面移動:]`・`[買い物:]`・仲間系コマンドも TopDown と同様に host 未配線（警告して次へ進む）。
+   */
+  private createEventRunner(dialogBox: DialogBox, npcMover: NpcMover): EventRunner {
+    return new EventRunner(dialogBox, npcMover, {
+      startBattle: (id) => this.startScriptedBattle(id),
+      findEvent: (name) => this.gameData?.rpgEvents?.find((e) => e.name === name)?.commands,
+    })
+  }
+
+  /**
+   * 実行器を返す。通常は init() で生成済み。init 前（単体テスト等）に発火経路が呼ばれた場合は
+   * 現在の dialogBox で生成する（EventRunner は dialogBox を生成時に掴むため）
+   */
+  private getEventRunner(): EventRunner | null {
+    if (!this.eventRunner && this.dialogBox) {
+      this.eventRunner = this.createEventRunner(this.dialogBox, {
+        moveNpcTo: (name, x, y, speed) => this.moveNpcTo(name, x, y, speed),
+      })
+    }
+    return this.eventRunner
+  }
+
+  /**
+   * タイル踏み込み時に step トリガーを照合し、マッチしたイベントを発火する (#198 と同じ)
+   */
+  private checkStepTriggers(x: number, y: number): void {
+    const triggers = this.gameData?.triggers
+    if (!triggers) return
+    for (const trigger of triggers) {
+      if (trigger.auto) continue
+      if (trigger.x !== x || trigger.y !== y) continue
+      this.fireTrigger(trigger)
+    }
+  }
+
+  /**
+   * マップ進入時に auto トリガーを全て発火する (#198 と同じ)
+   *
+   * `load()` から呼ばれるため、マップを再訪（load 再呼び出し）するたびに実行される。
+   * once=false の auto トリガーはマップ再訪のたびに発火する（TopDown と同じ意図的な仕様）。
+   * once=true の auto トリガーは初回進入時のみ発火し、以後はフラグでスキップされる。
+   */
+  private fireAutoTriggers(): void {
+    const triggers = this.gameData?.triggers
+    if (!triggers) return
+    for (const trigger of triggers) {
+      if (!trigger.auto) continue
+      this.fireTrigger(trigger)
+    }
+  }
+
+  /**
+   * トリガーのイベントを実行する。once=true の場合は発火済みならスキップ (#198 と同じ)
+   */
+  private fireTrigger(trigger: UiRpgTrigger): void {
+    const runner = this.getEventRunner()
+    if (!runner || !this.gameData) return
+    const event = this.gameData.rpgEvents?.find((e) => e.name === trigger.scene)
+    if (!event) {
+      console.warn(`[RaycastRenderer] trigger scene not found: "${trigger.scene}"`)
+      return
+    }
+    if (trigger.once) {
+      const key = triggerDoneKey(trigger.scene)
+      if (localStorage.getItem(key)) return
+      // EventRunner.run() は同期的にキューを設定して step() を呼ぶだけであり、
+      // 例外を throw しない設計（eventRunner.ts: run() 参照）。
+      // この前提のもと「run() の直前に書き込む」ことで
+      // 「run が呼ばれたが onComplete が未発火」状態でもフラグが重複発火を防ぐ（TopDown と同方針）。
+      localStorage.setItem(key, '1')
+    }
+    // 開いたままのメニューがイベントを跨がないよう閉じる（選択側でも実行中ガードを掛けている）
+    this.menuOverlay?.hideMenu()
+    this.inputLocked = true
+    runner.run(event.commands, () => {
+      this.inputLocked = false
+    })
+  }
+
+  /**
+   * EventRunner の NpcMover (#1080)。NPC の論理座標（タイル中心基準）をタイル単位でアニメ移動させる。
+   * billboard は npc.x / npc.y から毎フレーム投影されるため、座標そのものを補間すれば画面に追従する。
+   * 進み方は TopDown と同じタイル単位ステップ（斜め含む）。未初期化・破棄済みなら即座に解決する（TopDown と同じ）
+   */
+  private moveNpcTo(name: string, tx: number, ty: number, speed: number): Promise<void> {
+    return new Promise((resolve) => {
+      const npc = this.npcs.find((n) => n.data.name === name)
+      if (!npc) {
+        resolve()
+        return
+      }
+      const targetX = tx + 0.5
+      const targetY = ty + 0.5
+      const msPerTile = 1000 / (speed > 0 ? speed : 3)
+
+      const moveNextTile = (): void => {
+        if (npc.x === targetX && npc.y === targetY) {
+          resolve()
+          return
+        }
+        const dx = Math.sign(targetX - npc.x)
+        const dy = Math.sign(targetY - npc.y)
+        // 向き更新（TopDown の moveNpcTo と同じ: 横方向を優先する else-if 順）
+        if (dx === 1) npc.direction = 'right'
+        else if (dx === -1) npc.direction = 'left'
+        else if (dy === 1) npc.direction = 'down'
+        else if (dy === -1) npc.direction = 'up'
+        const fromX = npc.x
+        const fromY = npc.y
+        // 残りが 1 タイル未満なら中心へ吸着させる（中断で中途半端な位置に残っても次回で整う）
+        const toX = Math.abs(targetX - fromX) <= 1 ? targetX : fromX + dx
+        const toY = Math.abs(targetY - fromY) <= 1 ? targetY : fromY + dy
+        const start = performance.now()
+
+        const tick = (): void => {
+          if (!this.initialized || npc.container.destroyed) {
+            resolve()
+            return
+          }
+          const t = Math.min((performance.now() - start) / msPerTile, 1)
+          npc.x = fromX + (toX - fromX) * t
+          npc.y = fromY + (toY - fromY) * t
+          if (t < 1) {
+            requestAnimationFrame(tick)
+          } else {
+            npc.x = toX
+            npc.y = toY
+            moveNextTile()
+          }
+        }
+        requestAnimationFrame(tick)
+      }
+      moveNextTile()
+    })
   }
 
   private async ensureWallTextures(): Promise<void> {
@@ -545,6 +717,7 @@ export class RaycastRenderer {
         data,
         x: data.x + 0.5,
         y: data.y + 0.5,
+        direction: data.direction ?? 'down',
         container,
         sprite,
         mask,
@@ -571,7 +744,7 @@ export class RaycastRenderer {
     if (!sheet) return
     npc.sheet = sheet
     // 単色から実スプライトに差し替え。tint はフォグ適用用に再利用する（白で初期化）
-    npc.sprite.texture = sheet.textures[directionToRow(npc.data.direction)][0]
+    npc.sprite.texture = sheet.textures[directionToRow(npc.direction)][0]
     npc.sprite.tint = 0xffffff
   }
 
@@ -656,6 +829,9 @@ export class RaycastRenderer {
       this.menuOverlay = null
       this.minimap = null
       this.battleScreen = null
+      this.inputLocked = false
+      this.eventRunner?.destroy()
+      this.eventRunner = null
     }
   }
 
@@ -679,8 +855,10 @@ export class RaycastRenderer {
     if (this.dialogBox?.isShowing) {
       if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault()
-        // typewriter 表示中なら全文表示にスキップ、完了済みなら閉じる (#150)
-        if (this.dialogBox.isTyping()) {
+        if (this.inputLocked && this.eventRunner?.isRunning) {
+          this.eventRunner.advance()
+        } else if (this.dialogBox.isTyping()) {
+          // typewriter 表示中なら全文表示にスキップ、完了済みなら閉じる (#150)
           this.dialogBox.skipTypewriter()
         } else if (this.dialogBox.nextPage()) {
           // ff の窓: ページ待ち(▼)なら次のページへ。続きが無ければ下の hide (#840)
@@ -688,6 +866,11 @@ export class RaycastRenderer {
           this.dialogBox.hide()
         }
       }
+      return
+    }
+
+    // イベントランナー実行中は移動・会話をブロック (#197 と同じ)
+    if (this.inputLocked && this.eventRunner?.isRunning) {
       return
     }
 
@@ -739,6 +922,7 @@ export class RaycastRenderer {
   }
 
   private tryTalk(): void {
+    if (this.inputLocked) return
     // プレイヤーの向きベクトル (dx, dy) から直近1マスのタイルを確定し、
     // そのタイルに NPC がいれば会話を開始する。
     //
@@ -756,6 +940,31 @@ export class RaycastRenderer {
     const ty = Math.floor(this.playerY) + dy
     const npc = this.npcs.find((n) => Math.floor(n.x) === tx && Math.floor(n.y) === ty)
     if (npc) {
+      if (npc.data.scene) {
+        // `scene=` 指定の NPC は inline message でなく EventRunner でイベントを実行する (#1080、TopDown と同じ)
+        const runner = this.getEventRunner()
+        if (!runner) return
+        const event = this.gameData?.rpgEvents?.find((e) => e.name === npc.data.scene)
+        if (!event) return
+        const trigger = this.gameData?.triggers?.find((t) => t.scene === npc.data.scene)
+        const isOnce = trigger?.once ?? false
+        if (isOnce) {
+          const key = triggerDoneKey(npc.data.scene)
+          if (localStorage.getItem(key)) return
+          // EventRunner.run() は例外を throw しない設計のため、
+          // run() の直前に書き込むことで重複発火を安全に防ぐ（fireTrigger と同方針）
+          localStorage.setItem(key, '1')
+        }
+        // 開いたままのメニューがイベントを跨がないよう閉じる（fireTrigger と同じ）
+        this.menuOverlay?.hideMenu()
+        this.inputLocked = true
+        // ダイアログ表示中と同じく、押されたままの移動キーは閉じた瞬間の暴発を防ぐため一括クリア
+        this.keys.clear()
+        runner.run(event.commands, () => {
+          this.inputLocked = false
+        })
+        return
+      }
       this.dialogBox?.show(
         npc.data.name,
         stripExpressionDirectives(npc.data.message),
@@ -782,6 +991,7 @@ export class RaycastRenderer {
   private handleSwipe = (direction: SwipeDirection): void => {
     if (!this.initialized) return
     if (this.battleBusy) return // 戦闘中（演出中を含む）は一人称も動かさない (#830)
+    if (this.inputLocked && this.eventRunner?.isRunning) return
     if (this.dialogBox?.isShowing) return
     if (this.menuOverlay?.isShowing()) {
       this.menuOverlay.hideMenu()
@@ -842,6 +1052,8 @@ export class RaycastRenderer {
    * 正面 1 タイルは整数増分（-1/0/+1）であるべきなので Math.round で正規化してから加算する。
    */
   private snapStep(forward: number): void {
+    // inputLocked 中は移動を受け付けない（TopDown の tryMove と同じ安全網。呼び出し元でもガードしている）
+    if (this.inputLocked) return
     // 旋回アニメ中なら残角度を全部消費してから方向を決める
     this.flushTurnAnim()
     const dx = Math.round(Math.cos(this.playerAngle)) * forward
@@ -865,7 +1077,13 @@ export class RaycastRenderer {
     this.prevTileInitialized = true
     this.prevTileX = Math.floor(this.playerX)
     this.prevTileY = Math.floor(this.playerY)
-    this.maybeRollEncounter()
+    // 戦闘に入ったら踏み込みトリガーは戦闘後に回す（TopDown #198 と同じ）
+    if (this.maybeRollEncounter()) {
+      this.deferredStepTrigger = { x: targetTileX, y: targetTileY }
+      return
+    }
+    // タイル踏み込みトリガー検出 (#198 と同じ)
+    this.checkStepTriggers(targetTileX, targetTileY)
   }
 
   /**
@@ -875,11 +1093,12 @@ export class RaycastRenderer {
    *   スキップ（rng を消費しないため乱数列に偏りが出ない）
    * - 抽選・敵解決は純関数 `rollEncounter` に分離してテスト可能にしてある
    */
-  private maybeRollEncounter(): void {
-    if (this.battleBusy) return // 戦闘中（開始・終了の演出中を含む）
+  /** 戦闘が始まったら true（踏み込みトリガーの後回し判定に使う。TopDown の maybeRollEncounter と同じ） */
+  private maybeRollEncounter(): boolean {
+    if (this.battleBusy) return false // 戦闘中（開始・終了の演出中を含む）
     if (this.encounterCooldown > 0) {
       this.encounterCooldown -= 1
-      return
+      return false
     }
     const enemies = rollEncounter({
       rate: this.encounterRate,
@@ -887,15 +1106,22 @@ export class RaycastRenderer {
       masters: this.masterMonsters,
       rng: Math.random,
     })
-    if (enemies) this.startBattle(enemies)
+    if (!enemies || enemies.length === 0) return false
+    return this.startBattle(enemies)
   }
 
   /** 戦闘画面があれば畳む（onClosed は呼ばない）。load() / destroy() 用 */
   private closeBattle(): void {
     this.transition.cancel()
+    // 強制終了では、結果を待っていたイベントごと捨てる（古い続きが新しい状態で動かない）。解決はしない（TopDown と同じ）
+    if (this.scriptedResolve) {
+      this.scriptedResolve = null
+      this.eventRunner?.destroy()
+    }
     if (!this.battleScreen) return
     closeFieldBattle(this.app.stage, this.battleScreen)
     this.battleScreen = null
+    this.deferredStepTrigger = null
   }
 
   /**
@@ -907,9 +1133,48 @@ export class RaycastRenderer {
    * 「しらべる」テスト経路から）。戦闘終了で自動的に画面を畳み、エンカウント
    * クールダウン（連続エンカウント抑止）を 3 歩セットする。
    */
-  private startBattle(enemies: BattleEntity[]): void {
-    if (this.battleBusy) return // 多重起動防止
-    if (enemies.length === 0) return
+  /**
+   * 脚本制御の戦闘 (`[戦闘 <id>]`、#741) を始める。`[イベント]` の `[戦闘: id]` が EventRunner 経由で呼ぶ（#1080）。
+   * TopDown の startScriptedBattle と同じ契約: 終わったら結果で解決し、始められなかったら null で解決する。
+   * 戦闘中に `load` / `destroy` で強制終了されたときは解決しない
+   */
+  startScriptedBattle(id: string): Promise<BattleResult | null> {
+    const def = this.gameData?.battleScripts
+    if (!def || !Object.prototype.hasOwnProperty.call(def, id)) {
+      console.warn(`[RaycastRenderer] 戦闘 '${id}' の宣言（[戦闘 ${id}]）が無い`)
+      return Promise.resolve(null)
+    }
+    if (this.battleBusy || this.scriptedResolve) return Promise.resolve(null)
+    const setup = buildScriptedBattle(
+      def[id],
+      this.masterMonsters,
+      {
+        party: this.masterParty,
+        order: this.masterPartyOrder,
+        spells: this.masterSpells,
+        skills: this.masterSkills,
+        statuses: this.masterStatuses,
+        ...(this.masterMagicites ? { magicites: this.masterMagicites } : {}),
+        ...(this.masterJobs ? { jobs: this.masterJobs } : {}),
+        items: this.masterItems,
+      },
+      this.battleSettings.layout,
+      Math.random
+    )
+    if (!setup) return Promise.resolve(null)
+    return new Promise((resolve) => {
+      this.scriptedResolve = resolve
+      if (!this.startBattle(setup.enemies, setup)) {
+        this.scriptedResolve = null
+        resolve(null)
+      }
+    })
+  }
+
+  /** 戦闘が始まったら true（多重起動・敵なしは false） */
+  private startBattle(enemies: BattleEntity[], scripted?: ScriptedBattleSetup): boolean {
+    if (this.battleBusy) return false // 多重起動防止
+    if (enemies.length === 0) return false
     // 押しっぱなしの移動キーが戦闘後に残らないよう、開始時に捨てる (#204)
     this.keys.clear()
     const open = (): void => {
@@ -930,16 +1195,26 @@ export class RaycastRenderer {
           items: this.masterItems,
         },
         enemies,
+        ...(scripted ? { scripted } : {}),
         gate: this.inputGate,
         assetBaseUrl: this.assetBaseUrl,
         ...(this.battleEffects ? { effects: this.battleEffects } : {}),
         transition: this.transition,
-        onClosed: (_outcome, result) => {
+        onClosed: (outcome, result) => {
           this.keys.clear()
           this.battleScreen = null
           this.battleEndHandler?.(result)
+          // 脚本制御の戦闘 (#741) を待っているイベントがあれば、結果で再開させる（ハンドラのあと。TopDown と同じ）
+          const resolve = this.scriptedResolve
+          this.scriptedResolve = null
+          resolve?.(result)
           // 戦闘直後 3 歩はエンカウントしない（DQ4 式の連続エンカウント抑止）#172
           this.encounterCooldown = 3
+          // 戦闘に入った歩の踏み込みトリガーを、戦闘が終わってから発火する（TopDown #198 と同じ）
+          const deferred = this.deferredStepTrigger
+          this.deferredStepTrigger = null
+          // 全滅（defeat）では発火しない
+          if (deferred && outcome !== 'defeat') this.checkStepTriggers(deferred.x, deferred.y)
         },
       })
     }
@@ -952,9 +1227,10 @@ export class RaycastRenderer {
         () => ({ x: this.screenWidth / 2, y: this.screenHeight / 2 }),
         open
       )
-      return
+      return true
     }
     open()
+    return true
   }
 
   /**
@@ -1022,13 +1298,19 @@ export class RaycastRenderer {
       if (this.dialogBox.isJustShown(DIALOG_JUST_SHOWN_GUARD_MS)) {
         return
       }
-      if (this.dialogBox.isTyping()) {
+      if (this.inputLocked && this.eventRunner?.isRunning) {
+        this.eventRunner.advance()
+      } else if (this.dialogBox.isTyping()) {
         this.dialogBox.skipTypewriter()
       } else if (this.dialogBox.nextPage()) {
         // ff の窓: ページ待ち(▼)なら次のページへ。続きが無ければ下の hide (#840)
       } else {
         this.dialogBox.hide()
       }
+      return
+    }
+    // イベント実行中はメニューを開かない (#197 と同じ)
+    if (this.inputLocked && this.eventRunner?.isRunning) {
       return
     }
     if (this.menuOverlay?.isShowing()) {
@@ -1043,6 +1325,11 @@ export class RaycastRenderer {
    * 未実装コマンドは console.info で識別ログのみ。
    */
   private handleMenuSelect = (rawId: string): void => {
+    // メニューの選択は TouchMenuOverlay 自身の pointertap から届くため、handleTap / handleSwipe の
+    // ガードを通らない。イベント実行中・戦闘中はここでも止める（「しらべる」のテスト戦闘が
+    // イベントの最中に開いてしまう経路を塞ぐ。#1080 レビュー指摘）
+    if (this.battleBusy) return
+    if (this.inputLocked && this.eventRunner?.isRunning) return
     this.menuOverlay?.hideMenu()
     // S3 防御層: 同一ジェスチャ内の漏れ tap で直後の handleTap が走らないよう、suppression を再延長する。
     // DialogBox.isJustShown は時刻ベースの保険、こちらは「同じ tap シーケンスは確実に弾く」ための一次防衛。
@@ -1285,6 +1572,8 @@ export class RaycastRenderer {
   }
 
   private updateMovement(dt: number): void {
+    // イベント実行中は移動を受け付けない（TopDown の tryMove と同じ安全網。入力側でもガードしている）
+    if (this.inputLocked) return
     this.recoverPlayerState()
     // 回転
     if (this.keys.has('rot_left')) {
@@ -1394,7 +1683,13 @@ export class RaycastRenderer {
       this.prevTileX = curTileX
       this.prevTileY = curTileY
       this.stepCounter += 1
-      this.maybeRollEncounter()
+      // 戦闘に入ったら踏み込みトリガーは戦闘後に回す（TopDown #198 と同じ）
+      if (this.maybeRollEncounter()) {
+        this.deferredStepTrigger = { x: curTileX, y: curTileY }
+      } else {
+        // タイル踏み込みトリガー検出 (#198 と同じ)
+        this.checkStepTriggers(curTileX, curTileY)
+      }
     }
   }
 
@@ -1908,9 +2203,13 @@ export class RaycastRenderer {
     for (const npc of this.npcs) {
       const sheet = npc.sheet
       if (!sheet) continue
-      if (sheet.frames < 2) continue
-      const frame = Math.floor((nowMs + npc.phaseOffset) / NPC_ANIM_PERIOD_MS) % sheet.frames
-      const row = directionToRow(npc.data.direction)
+      // 1 フレームだけのシートでも向きの行は切り替える（NpcMove 後の向きを絵に反映する）。
+      // フレームの周期切り替えだけが 2 フレーム以上を必要とする
+      const frame =
+        sheet.frames < 2
+          ? 0
+          : Math.floor((nowMs + npc.phaseOffset) / NPC_ANIM_PERIOD_MS) % sheet.frames
+      const row = directionToRow(npc.direction)
       npc.sprite.texture = sheet.textures[row][frame]
     }
   }
