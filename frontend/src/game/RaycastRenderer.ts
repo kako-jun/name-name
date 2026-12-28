@@ -229,6 +229,10 @@ export class RaycastRenderer {
   private playerX = 0
   private playerY = 0
   private playerAngle = 0 // radians; 0 = +x (right)
+  /** load() で確定した開始位置・向き（タイル中心座標）。状態が壊れたときの復帰先 (#1276) */
+  private spawnX = 0.5
+  private spawnY = 0.5
+  private spawnAngle = 0
   /** プレイヤーの上下視線（rad）。正で上向き（画面中央が下にシフト）。Issue #80 Phase 2 */
   private playerPitch = 0
   /** ジャンプ由来のカメラ高さオフセット（タイル単位、足元の床面からの相対高）。
@@ -453,6 +457,10 @@ export class RaycastRenderer {
     this.playerX = gameData.player.x + 0.5
     this.playerY = gameData.player.y + 0.5
     this.playerAngle = directionToAngle(gameData.player.direction)
+    // 復帰先として開始位置・向きを保持する (#1276)
+    this.spawnX = this.playerX
+    this.spawnY = this.playerY
+    this.spawnAngle = this.playerAngle
     // pitch は load() ごとに 0（水平）にリセット。データモデル化は将来 Issue
     this.playerPitch = 0
     // ジャンプ状態も load() ごとに地面・静止にリセット（Issue #80 Phase 2-2）
@@ -1223,7 +1231,54 @@ export class RaycastRenderer {
     }
   }
 
+  /**
+   * 壊れたプレイヤー状態からの自己回復 (#1276)。
+   *
+   * 移動は点のみの衝突判定で、通常プレイでは「プレイヤー点は常に通行可能タイル内」の
+   * 不変条件が保たれる。しかし何らかの経路（将来のイベント移動・セーブ復元・想定外の
+   * 状態書き換え）で点が通行不可タイル（壁・NPC 占有）内に入ると、全方向の移動が
+   * destination 判定で弾かれ続け、押し出しが無いためリロードしないと復帰できない
+   * 恒久スタックになる。また位置・角度が NaN になると移動計算が永久に止まる。
+   * そこで毎フレーム冒頭で:
+   *  - 有限でない角度は開始向きへ、有限でない位置は開始位置へ戻す
+   *  - 現在点が通行不可なら、最寄りの通行可能タイル中心へ押し出す（同心リング探索）
+   * 不変条件が保たれている通常プレイでは何も起きない。
+   */
+  private recoverPlayerState(): void {
+    if (!Number.isFinite(this.playerAngle)) {
+      this.playerAngle = this.spawnAngle
+    }
+    if (!Number.isFinite(this.playerX) || !Number.isFinite(this.playerY)) {
+      this.playerX = this.spawnX
+      this.playerY = this.spawnY
+    }
+    if (this.isPassable(this.playerX, this.playerY)) return
+    const cx = Math.floor(this.playerX)
+    const cy = Math.floor(this.playerY)
+    const maxRing = Math.max(this.mapWidth, this.mapHeight)
+    for (let ring = 1; ring <= maxRing; ring++) {
+      for (let ty = cy - ring; ty <= cy + ring; ty++) {
+        for (let tx = cx - ring; tx <= cx + ring; tx++) {
+          if (Math.max(Math.abs(tx - cx), Math.abs(ty - cy)) !== ring) continue
+          if (this.isPassable(tx + 0.5, ty + 0.5)) {
+            this.playerX = tx + 0.5
+            this.playerY = ty + 0.5
+            this.prevTileInitialized = false
+            return
+          }
+        }
+      }
+    }
+    // マップ内に通行可能タイルが見つからない退化ケース: 開始位置が通行可能ならそこへ
+    if (this.isPassable(this.spawnX, this.spawnY)) {
+      this.playerX = this.spawnX
+      this.playerY = this.spawnY
+      this.prevTileInitialized = false
+    }
+  }
+
   private updateMovement(dt: number): void {
+    this.recoverPlayerState()
     // 回転
     if (this.keys.has('rot_left')) {
       this.playerAngle -= this.rotSpeed * dt
