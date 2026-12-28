@@ -8,7 +8,7 @@
  * - items  = `売り物:` を持たない全 `[アイテム]`(定義順)
  */
 import { slotPlan } from '../game/equipment'
-import { resolveEquipped } from '../game/magicite'
+import { enforceMagiciteRule } from '../game/gearStats'
 import { hasOwn, safeAssign } from '../game/ownProperty'
 import { resolveSummonRefs } from '../game/summons'
 import type { ItemDef, MagiciteDef, MonsterDef, PartyMemberDef } from '../types'
@@ -79,6 +79,9 @@ export function partyRaw(
   stones: Readonly<Record<string, MagiciteDef>> = {}
 ): Raw[] {
   const out: Raw[] = []
+  // 魔石の指定と枠の数。全員ぶんを集めてから、1 人 1 つ・同じ石は 1 人だけの規則をかける
+  const listed: Record<string, string[]> = {}
+  const slotsOf: Record<string, number> = {}
   for (const id of order) {
     if (!hasOwn(party, id)) continue
     const m = party[id]
@@ -107,15 +110,15 @@ export function partyRaw(
       r.levelUp = lu
     }
     // 魔石 (#1235): 装備できない指定（宣言なし・装備可・枠超過）は読み込みで知らせて落とす
-    const slots = slotPlan(m).stones
+    const planned = slotPlan(m).stones
+    if (planned > 1 && Object.keys(stones).length > 0)
+      warnings.push(`[パーティ ${id}] の 魔石の枠は 1 までです（魔石は 1 人 1 つ）`)
+    const slots = Math.min(1, planned)
     if (m.magiciteSlots !== undefined || m.equipmentSlots !== undefined) r.magiciteSlots = slots
+    safeAssign(slotsOf, id, slots)
     // `装備:` に書いた魔石の id は `魔石:` の後ろに続ける（戦闘の装備の解決と同じ順）
-    const listed = [...(m.magicites ?? []), ...(m.equipment ?? []).filter((e) => hasOwn(stones, e))]
-    if (listed.length > 0) {
-      const worn = resolveEquipped({ id, magicites: listed, magiciteSlots: slots }, stones)
-      for (const w of worn.warnings) warnings.push(`[パーティ] ${w}`)
-      if (worn.stones.length > 0) r.magicites = worn.stones.map((s) => s.id)
-    }
+    const ids = [...(m.magicites ?? []), ...(m.equipment ?? []).filter((e) => hasOwn(stones, e))]
+    if (ids.length > 0) safeAssign(listed, id, ids)
     out.push(r)
     for (const [label, has] of UNUSED_PARTY_KEYS) {
       if (!has(m, stones)) continue
@@ -126,6 +129,12 @@ export function partyRaw(
         : label
       warnings.push(`[パーティ ${id}] の ${what} は一枚絵フィールドでは使えません（無視します）`)
     }
+  }
+  for (const w of enforceMagiciteRule(listed, { stones, slots: slotsOf }, order, true))
+    warnings.push(`[パーティ] ${w}`)
+  for (const r of out) {
+    const id = r.id as string
+    if (hasOwn(listed, id) && listed[id].length > 0) r.magicites = listed[id]
   }
   return out
 }

@@ -15,11 +15,6 @@ import { hasOwn, safeAssign } from './ownProperty'
 /** 見出し行とステータス画面の行の名前 */
 export const MAGICITE_LABEL = 'ませき'
 
-/** 見出し・ステータスの行の名前。1 枠 1 行なので、2 行以上あるときは番号を付ける */
-export function magiciteRowLabel(index: number, total: number): string {
-  return total > 1 ? `${MAGICITE_LABEL}${index + 1}` : MAGICITE_LABEL
-}
-
 /** 装備中の行の右端の文字 */
 export const EQUIPPED_DETAIL = '装備中'
 
@@ -30,6 +25,8 @@ export interface MagiciteMenuContext {
   equipment: Readonly<Record<string, readonly string[]>>
   /** 人物の id（表示順） */
   members: readonly string[]
+  /** 人物 id → 表示名。無い人物は id */
+  names?: Readonly<Record<string, string>>
 }
 
 const listOf = (ctx: MagiciteMenuContext, member: string): string[] => [
@@ -62,6 +59,16 @@ const NO_SLOT_TEXT = 'ませきの枠がありません'
 const hasNoSlot = (ctx: MagiciteMenuContext, member: string): boolean =>
   slotPlan(magiciteMemberDef(member, ctx.magicite)).stones <= 0
 
+/** その石を装備している別の人物がいれば、その理由の文 */
+function takenText(ctx: MagiciteMenuContext, member: string, id: string): string | undefined {
+  const holder = ctx.members.find(
+    (m) => m !== member && equippedStones(ctx, m, listOf(ctx, m)).some((s) => s.id === id)
+  )
+  if (holder === undefined) return undefined
+  const name = ctx.names && hasOwn(ctx.names, holder) ? ctx.names[holder] : holder
+  return `${name} が そうびしています`
+}
+
 /** 能力値の変化の文。能力値が同じで属性だけ変わるときは、そう書く */
 function deltaText(before: readonly MagiciteDef[], after: readonly MagiciteDef[]): string {
   const delta = bonusDelta(totalEquipBonus(before), totalEquipBonus(after))
@@ -82,6 +89,8 @@ export function changeMagicite(
   if (!hasOwn(ctx.magicite.stones, id)) return fail('その魔石はありません')
   const stone = ctx.magicite.stones[id]
   if (hasNoSlot(ctx, member)) return fail(NO_SLOT_TEXT)
+  const taken = takenText(ctx, member, id)
+  if (taken) return fail(`${stone.name} は ${taken}`)
   const worn = equippedStones(ctx, member, before)
   const removing = worn.some((s) => s.id === id)
   // 効いていない魔石を残すと、枠の入れ替え先の判定に入らず付け替えできなくなる
@@ -122,29 +131,23 @@ export function buildMagiciteContent(ctx: MagiciteMenuContext): {
       const equipped = worn.some((s) => s.id === stone.id)
       const change = changeMagicite(ctx, member, stone.id)
       const result = change.ok ? (change.delta as string) : change.notice
+      const blocked = hasNoSlot(ctx, member) ? NO_SLOT_TEXT : takenText(ctx, member, stone.id)
       rows.push({
         id: stone.id,
         label: stone.name,
         detail: equipped ? EQUIPPED_DETAIL : '',
-        enabled: !hasNoSlot(ctx, member),
-        description: hasNoSlot(ctx, member)
-          ? `${stone.name}  ${NO_SLOT_TEXT}`
+        enabled: !blocked,
+        description: blocked
+          ? `${stone.name}  ${blocked}`
           : equipped
             ? `${stone.name}  はずすと ${result}`
             : `${stone.name}  そうびすると ${result}`,
       })
     }
     safeAssign(entriesByParty, member, rows)
-    // 見出しは 1 枠 1 行（空き枠も出して、付け外しで一覧の位置が動かないようにする）。枠が無い人物も 1 行
-    const slots = Math.max(1, slotPlan(magiciteMemberDef(member, ctx.magicite)).stones)
-    safeAssign<StatusRow[]>(
-      headerByParty,
-      member,
-      Array.from({ length: slots }, (_, i) => ({
-        label: magiciteRowLabel(i, slots),
-        value: worn[i]?.name ?? EMPTY_SLOT_TEXT,
-      }))
-    )
+    safeAssign<StatusRow[]>(headerByParty, member, [
+      { label: MAGICITE_LABEL, value: worn[0]?.name ?? EMPTY_SLOT_TEXT },
+    ])
   }
   return { entriesByParty, headerByParty }
 }

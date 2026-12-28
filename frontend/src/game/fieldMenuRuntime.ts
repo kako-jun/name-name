@@ -153,6 +153,7 @@ export class FieldMenuRuntime {
       magicite: m.def,
       equipment: this.d.getEquipment(),
       members: this.d.getParty().map((p) => p.id),
+      names: Object.fromEntries(this.d.getParty().map((p) => [p.id, p.name])),
     }
   }
 

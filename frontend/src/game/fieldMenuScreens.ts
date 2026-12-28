@@ -886,12 +886,10 @@ export function computeScreenLayout(i: ScreenLayoutInput): ScreenLayout {
   // 一覧の上に取る帯: アプリストアは人物の切り替え行、そうびは 2 枠の見出し行
   const headerN = kind === 'equip' ? Math.max(0, Math.floor(i.headerCount ?? 0)) : 0
   const personBar = kind === 'appstore' && i.perParty === true
-  // 見出しが多い（魔石の 8 枠など）ときは行を詰めて、一覧の行を残す
-  const headerH = headerN > 0 ? Math.min(rowH, (0.4 * H) / headerN) : 0
-  const topBand = personBar ? 0.09 * H : headerN > 0 ? headerN * headerH + pad : 0
+  const topBand = personBar ? 0.09 * H : headerN > 0 ? headerN * rowH + pad : 0
   const header: Rect[] = []
   for (let h = 0; h < headerN; h++)
-    header.push({ x: primary.x, y: primary.y + pad + h * headerH, w: primary.w, h: headerH })
+    header.push({ x: primary.x, y: primary.y + pad + h * rowH, w: primary.w, h: rowH })
   const visible = Math.max(1, Math.floor((primary.h - pad * 2 - topBand) / rowH))
   const rowStart = scrollStart(i.listCount, i.cursor, visible, i.prevRowStart ?? 0)
   const rows: Rect[] = []

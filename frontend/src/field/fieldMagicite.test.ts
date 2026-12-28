@@ -7,6 +7,7 @@ import { DEFAULT_MENU_TRANSITION } from '../game/fieldMenuTransition'
 import {
   applyGearStats,
   clampToGear,
+  enforceMagiciteRule,
   fillInitialMagicite,
   growWithGear,
   removeGearStats,
@@ -205,30 +206,70 @@ const minimalWorld = {
   party: [{ id: 'p1', name: 'ぼく', hp: 10, atk: 1, def: 1, agi: 1 }],
 }
 
-describe('読み込み: magiciteSlots と警告', () => {
-  const ids = Array.from({ length: 9 }, (_, i) => `s${i}`)
-  const parse = (magiciteSlots: unknown) =>
+describe('読み込み: magiciteSlots と重複', () => {
+  const parse = (party: Record<string, unknown>[]) =>
     parseConfig(
       {
         ...minimalWorld,
-        magicites: ids.map((id) => ({ id, name: id })),
-        party: [{ ...minimalWorld.party[0], magiciteSlots, magicites: ids }],
+        magicites: ['s0', 's1'].map((id) => ({ id, name: id })),
+        party: party.map((p, i) => ({ ...minimalWorld.party[0], id: `p${i + 1}`, ...p })),
       },
       'https://x.test/field.html'
     )
-  it.each([-1, 1.5, '2'])('%s はエラー', (slots) => {
-    const r = parse(slots)
+  const ok = (party: Record<string, unknown>[]) => {
+    const r = parse(party)
+    if (!r.ok) throw new Error(r.error)
+    return r.value
+  }
+
+  it.each([-1, 1.5, 2, '1'])('magiciteSlots %s はエラー', (magiciteSlots) => {
+    const r = parse([{ magiciteSlots }])
     expect(r.ok ? '' : r.error).toContain('magiciteSlots')
   })
 
   it('0 は通り、初期装備は無い', () => {
-    const r = parse(0)
-    expect(r.ok && r.value.magicite?.initial).toEqual({})
+    const c = ok([{ magiciteSlots: 0, magicites: ['s0'] }])
+    expect(c.magicite?.initial).toEqual({})
   })
 
-  it('9 は 8 に丸める', () => {
-    const r = parse(9)
-    expect(r.ok && r.value.magicite?.initial.p1).toHaveLength(8)
+  it('1 人に 2 つ指定すると、先の 1 つだけになり警告する', () => {
+    const c = ok([{ magicites: ['s0', 's1'] }])
+    expect(c.magicite?.initial).toEqual({ p1: ['s0'] })
+    expect(c.warnings?.filter((w) => w.includes("'s1'"))).toHaveLength(1)
+  })
+
+  it('同じ石を 2 人に指定すると、先の人物だけが持ち警告する', () => {
+    const c = ok([{ magicites: ['s0'] }, { magicites: ['s0'] }])
+    expect(c.magicite?.initial).toEqual({ p1: ['s0'] })
+    expect(c.warnings?.filter((w) => w.startsWith('p2:'))).toHaveLength(1)
+  })
+})
+
+describe('enforceMagiciteRule: セーブの重複と超過', () => {
+  const apply = (lists: Record<string, string[]>) => {
+    const warnings = enforceMagiciteRule(lists, magicite, ['p1', 'p2'])
+    return { lists, warnings }
+  }
+
+  it('同じ石は、列の順ではなく人物の順で先の人が持つ', () => {
+    const r = apply({ p2: ['big'], p1: ['big'] })
+    expect(r.lists).toEqual({ p1: ['big'], p2: [] })
+    expect(r.warnings).toEqual(["p2: 魔石 'big' は p1 が装備しているため外した"])
+  })
+
+  it('1 人で 2 つ持っていれば後を外し、刀・防具の id は残す', () => {
+    const r = apply({ p1: ['vest', 'big', 'drain'] })
+    expect(r.lists).toEqual({ p1: ['vest', 'big'] })
+    expect(r.warnings).toHaveLength(1)
+  })
+
+  it('先の人に取られた石の後ろに空いた石があれば、それは残る', () => {
+    expect(apply({ p1: ['big'], p2: ['big', 'drain'] }).lists.p2).toEqual(['drain'])
+  })
+
+  it('規則どおりの列は変えず、警告しない', () => {
+    const r = apply({ p1: ['big'], p2: ['drain'] })
+    expect(r).toEqual({ lists: { p1: ['big'], p2: ['drain'] }, warnings: [] })
   })
 })
 
@@ -237,17 +278,42 @@ describe('partyRaw: 装備: に書いた魔石', () => {
     p1: { id: 'p1', name: 'ぼく', hp: 1, atk: 1, def: 1, agi: 1, ...over },
   })
 
-  it('魔石: の後ろに続けて初期装備になり、警告しない', () => {
+  it('装備: に書いた魔石が初期装備になり、警告しない', () => {
+    const warnings: string[] = []
+    const r = partyRaw(def({ equipment: ['big'] }), ['p1'], warnings, {}, magicite.stones)
+    expect(r[0].magicites).toEqual(['big'])
+    expect(warnings).toEqual([])
+  })
+
+  it('魔石: と 装備: の両方にあれば、魔石: の 1 つだけになる', () => {
     const warnings: string[] = []
     const r = partyRaw(
-      def({ magicites: ['drain'], equipment: ['big'], magiciteSlots: 2 }),
+      def({ magicites: ['drain'], equipment: ['big'] }),
       ['p1'],
       warnings,
       {},
       magicite.stones
     )
-    expect(r[0].magicites).toEqual(['drain', 'big'])
-    expect(warnings).toEqual([])
+    expect(r[0].magicites).toEqual(['drain'])
+    expect(warnings).toEqual(["[パーティ] p1: 魔石枠 1 を超えるため 'big' は装備できない"])
+  })
+
+  it('魔石枠: 2 は 1 にして知らせる', () => {
+    const warnings: string[] = []
+    const r = partyRaw(def({ magiciteSlots: 2 }), ['p1'], warnings, {}, magicite.stones)
+    expect(r[0].magiciteSlots).toBe(1)
+    expect(warnings).toEqual(['[パーティ p1] の 魔石の枠は 1 までです（魔石は 1 人 1 つ）'])
+  })
+
+  it('同じ石を 2 人が指定すると、先の人物だけが持つ', () => {
+    const two = {
+      ...def({ magicites: ['big'] }),
+      p2: { id: 'p2', name: 'きみ', hp: 1, atk: 1, def: 1, agi: 1, magicites: ['big'] },
+    }
+    const warnings: string[] = []
+    const r = partyRaw(two, ['p1', 'p2'], warnings, {}, magicite.stones)
+    expect(r.map((m) => m.magicites)).toEqual([['big'], undefined])
+    expect(warnings).toEqual(["[パーティ] p2: 魔石 'big' は p1 が装備しているため外した"])
   })
 
   it('魔石でない id は使えないと知らせる', () => {

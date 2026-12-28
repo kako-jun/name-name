@@ -31,8 +31,7 @@ import { WARP_DEFAULTS, type WarpEffectKind, type WarpTiming } from '../game/fie
 import { ASSIST_DEFAULTS, type AssistConfig } from '../game/fieldAssist'
 import { parseFieldMenuConfig, type FieldMenuConfig } from '../game/fieldMenu'
 import { parseGearShopConfig, type GearShopConfig } from '../game/gearShop'
-import type { FieldMagicite } from '../game/gearStats'
-import { resolveEquipped } from '../game/magicite'
+import { enforceMagiciteRule, type FieldMagicite } from '../game/gearStats'
 import { parseMagicites } from '../battle/configMagicite'
 import type { ShakeConfig } from '../game/fieldMotion'
 import type { EncounterStepConfig, SceneEncounter } from '../game/fieldEncounter'
@@ -940,26 +939,21 @@ export function parseConfig(
       const pid = partyIdAt(m, i)
       const slots = m.magiciteSlots
       if (slots !== undefined) {
-        if (typeof slots !== 'number' || !Number.isInteger(slots) || slots < 0)
-          return fail(`party[${i}].magiciteSlots は 0 以上の整数が必要です`)
+        if (slots !== 0 && slots !== 1)
+          return fail(`party[${i}].magiciteSlots は 0 か 1 が必要です（魔石は 1 人 1 つ）`)
         safeAssign(magicite.slots, pid, slots)
       }
       const ids = m.magicites
       if (ids === undefined) continue
       if (!Array.isArray(ids) || !ids.every((x): x is string => typeof x === 'string'))
         return fail(`party[${i}].magicites は文字列の配列が必要です`)
-      const worn = resolveEquipped(
-        { id: pid, magicites: ids, magiciteSlots: slots as number | undefined },
-        magicite.stones
-      )
-      magiciteWarnings.push(...worn.warnings)
-      if (worn.stones.length > 0)
-        safeAssign(
-          magicite.initial,
-          pid,
-          worn.stones.map((s) => s.id)
-        )
+      safeAssign(magicite.initial, pid, [...ids])
     }
+    // 1 人 1 つ・同じ石は 1 人だけ。先の人物を優先する
+    const order = members.map((m, i) => partyIdAt(m, i))
+    magiciteWarnings.push(...enforceMagiciteRule(magicite.initial, magicite, order, true))
+    for (const [pid, ids] of Object.entries(magicite.initial))
+      if (ids.length === 0) delete magicite.initial[pid]
   }
   if (party.length === 0) {
     party.push({

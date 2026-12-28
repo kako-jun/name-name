@@ -18,7 +18,7 @@ import { hasOwn, safeAssign } from './ownProperty'
 import {
   buildMagiciteContent,
   equippedStones,
-  magiciteRowLabel,
+  MAGICITE_LABEL,
   type MagiciteMenuContext,
 } from './magiciteMenu'
 import { spellsForMember, type LevelUpDef } from './levelUp'
@@ -445,8 +445,7 @@ export function buildStatusRows(rpg: LiveRpg): Record<string, StatusRow[]> {
     if (eq.length > 0) rows.push({ label: 'そうび', value: eq.map(nameOf).join('、') })
     // 枠超過・装備可外で効いていない魔石は出さない
     const worn = rpg.magicite ? equippedStones(rpg.magicite, m.id, all) : []
-    // 1 枠 1 行（連結すると 8 枠で画面からはみ出す）
-    worn.forEach((s, i) => rows.push({ label: magiciteRowLabel(i, worn.length), value: s.name }))
+    if (worn.length > 0) rows.push({ label: MAGICITE_LABEL, value: worn[0].name })
     // 設定の `skills`（わざ）は全員共通の一覧。人物ごとの「そうぞうのやいば」などは定義側が `statusByParty` で差し込む
     if (rpg.skills.length > 0)
       rows.push({ label: 'わざ', value: rpg.skills.map((s) => s.name).join('、') })

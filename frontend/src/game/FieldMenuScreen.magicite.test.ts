@@ -1,8 +1,7 @@
-/** 「ませき」(#1235) の画面: 8 枠の見出しと、長い名前が枠からはみ出さないこと */
+/** 「ませき」(#1235) の画面: 長い名前や大きい値の文が枠からはみ出さないこと */
 import { Container, Text } from 'pixi.js'
 import { describe, expect, it } from 'vitest'
 import { FieldMenuScreen } from './FieldMenuScreen'
-import { computeScreenLayout } from './fieldMenuScreens'
 import { emWidth } from './fieldMenuStatus'
 
 const LONG = 'とてもとてもながいなまえをもつせきばんのかけら'.repeat(2)
@@ -40,29 +39,6 @@ function open(): FieldMenuScreen {
   })
   return s
 }
-
-describe('computeScreenLayout: 見出しが多いそうび型の画面', () => {
-  const layout = (headerCount: number) =>
-    computeScreenLayout({
-      kind: 'equip',
-      base: { x: 0, y: 0, w: 1920, h: 1080 },
-      partyCount: 4,
-      tabCount: 0,
-      listCount: 20,
-      cursor: 0,
-      reserveTimer: false,
-      confirmOpen: false,
-      headerCount,
-    })
-
-  it('8 行でも一覧が 3 行以上残り、見出しに重ならず窓に収まる', () => {
-    const l = layout(8)
-    const last = l.rows[l.rows.length - 1]
-    expect(l.rows.length).toBeGreaterThanOrEqual(3)
-    expect(l.rows[0].y).toBeGreaterThanOrEqual(l.header[7].y + l.header[7].h)
-    expect(last.y + last.h).toBeLessThanOrEqual(l.primary.y + l.primary.h)
-  })
-})
 
 describe('FieldMenuScreen: 長い文は幅に収める', () => {
   it('説明バーと見出しの値は、字を縮めて窓の幅に収まる', () => {

@@ -17,7 +17,7 @@
 import { resolveMemberEquipment, type EquipmentRoster } from './equipment'
 import { gearRoster } from './gearMenu'
 import type { GearShopConfig } from './gearShop'
-import { applyMemberMagicite } from './magicite'
+import { applyMemberMagicite, resolveEquipped, slotCount } from './magicite'
 import { hasOwn, safeAssign } from './ownProperty'
 import type { MagiciteDef } from '../types'
 import type { BattleEntity } from './spellDsl'
@@ -26,7 +26,7 @@ import type { BattleEntity } from './spellDsl'
 export interface FieldMagicite {
   /** `[魔石]` のマスター（`召喚獣id` は解決済み） */
   stones: Record<string, MagiciteDef>
-  /** 人物 id → 魔石の枠の数（`魔石枠:` / `装備枠:`）。無い人物は既定の 1 */
+  /** 人物 id → 魔石の枠の数（`魔石枠:` / `装備枠:`）。0（装備できない）か 1。無い人物は 1 */
   slots: Record<string, number>
   /** 人物 id → 最初に装備している魔石の id（`魔石:`。装備できないものは除いた後） */
   initial: Record<string, string[]>
@@ -180,6 +180,43 @@ export function growWithGear(
     const { party: equipped, deltas } = applyGearStats(party, input)
     return removeGearStats(grow(equipped, exp), deltas)
   }
+}
+
+/**
+ * 一枚絵フィールドの魔石の規則 (#1235): 1 人 1 つ・同じ石は 1 人だけ。`order` で先の人物を優先し、
+ * 後の人物の重複と超過を `lists`（人物 id → id の列）から外して、外した理由を返す。`lists` は書き換える。
+ * 通常は定義のある魔石の id だけを見る（刀・防具の id は残す）。`allStones` は `魔石:` のように全部が魔石の指定の列
+ */
+export function enforceMagiciteRule(
+  lists: Record<string, string[]>,
+  magicite: Pick<FieldMagicite, 'stones' | 'slots'>,
+  order: readonly string[],
+  allStones = false
+): string[] {
+  const warnings: string[] = []
+  const holders = new Map<string, string>()
+  const members = [...order, ...Object.keys(lists).filter((m) => !order.includes(m))]
+  for (const member of members) {
+    if (!hasOwn(lists, member)) continue
+    const isMine = (id: string): boolean => allStones || hasOwn(magicite.stones, id)
+    const free = lists[member].filter(isMine).filter((id) => {
+      const holder = holders.get(id)
+      if (holder === undefined) return true
+      warnings.push(`${member}: 魔石 '${id}' は ${holder} が装備しているため外した`)
+      return false
+    })
+    const worn = resolveEquipped(
+      { id: member, magiciteSlots: slotCount(magiciteMemberDef(member, magicite)) },
+      magicite.stones,
+      free
+    )
+    warnings.push(...worn.warnings)
+    const kept = new Set(worn.stones.map((s) => s.id))
+    for (const id of kept) holders.set(id, member)
+    const rest = lists[member].filter((id) => !isMine(id))
+    safeAssign(lists, member, [...rest, ...kept])
+  }
+  return warnings
 }
 
 /**

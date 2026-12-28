@@ -43,11 +43,6 @@ describe('changeMagicite', () => {
     expect(changeMagicite(ctx({ p: ['a'] }), 'p', 'b').equipment).toEqual(['b'])
   })
 
-  it('枠2: 埋まっていれば末尾の石と入れ替える', () => {
-    const r = changeMagicite(ctx({ p: ['a', 'b'] }, { p: 2 }), 'p', 'c')
-    expect(r.equipment).toEqual(['a', 'c'])
-  })
-
   it('枠0: 失敗して列は変わらない', () => {
     const r = changeMagicite(ctx({ p: [] }, { p: 0 }), 'p', 'a')
     expect(r).toMatchObject({ ok: false, equipment: [], notice: 'ませきの枠がありません' })
@@ -72,11 +67,19 @@ describe('changeMagicite', () => {
     expect(changeMagicite(ctx({ p: ['vest', 'a'] }), 'p', 'b').equipment).toEqual(['vest', 'b'])
   })
 
-  it('2 人が同じ石を装備でき、片方を外してももう片方は残る', () => {
+  it('他の人が装備中の石は付けられず、誰が持っているかを返す', () => {
+    const c = { ...ctx({ p: ['a'] }), names: { p: 'ひなた' } }
+    expect(changeMagicite(c, 'q', 'a')).toMatchObject({
+      ok: false,
+      equipment: [],
+      notice: 'A石 は ひなた が そうびしています',
+    })
+  })
+
+  it('持ち主が外せば、他の人が装備できる', () => {
     const equipment: Record<string, string[]> = { p: ['a'] }
-    equipment.q = changeMagicite(ctx(equipment), 'q', 'a').equipment
     equipment.p = changeMagicite(ctx(equipment), 'p', 'a').equipment
-    expect(equipment).toEqual({ p: [], q: ['a'] })
+    expect(changeMagicite(ctx(equipment), 'q', 'a').equipment).toEqual(['a'])
   })
 })
 
@@ -118,6 +121,11 @@ describe('buildMagiciteContent', () => {
     const row = rowsOf(ctx({})).find((r) => r.id === 'fire')
     expect(row?.description).toBe('火石  そうびすると ぞくせいが かわります')
   })
+
+  it('他の人が装備中の石の行は選べず、持ち主を出す', () => {
+    const row = rowsOf(ctx({ p: ['a'] }), 'q').find((r) => r.id === 'a')
+    expect(row).toMatchObject({ enabled: false, description: 'A石  p が そうびしています' })
+  })
 })
 
 describe('ステータス画面の行', () => {
@@ -137,25 +145,6 @@ describe('ステータス画面の行', () => {
     expect(statusOf(ctx({ p: ['vest', 'a'] }), [{ id: 'vest', name: 'ベスト' }])).toEqual([
       { label: 'そうび', value: 'ベスト' },
       { label: 'ませき', value: 'A石' },
-    ])
-  })
-})
-
-describe('1 枠 1 行', () => {
-  const headerOf = (c: MagiciteMenuContext) => buildMagiciteContent(c).headerByParty.p
-
-  it('見出しは枠の数だけ行を出し、空き枠も示す', () => {
-    expect(headerOf(ctx({ p: ['a'] }, { p: 3 }))).toEqual([
-      { label: 'ませき1', value: 'A石' },
-      { label: 'ませき2', value: 'なし' },
-      { label: 'ませき3', value: 'なし' },
-    ])
-  })
-
-  it('ステータスの行は装備している石ごとに分ける', () => {
-    expect(statusOf(ctx({ p: ['a', 'b'] }, { p: 2 }))).toEqual([
-      { label: 'ませき1', value: 'A石' },
-      { label: 'ませき2', value: 'B石' },
     ])
   })
 })
