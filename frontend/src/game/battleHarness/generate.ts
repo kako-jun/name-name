@@ -746,7 +746,7 @@ export const MAGICITE_SET: Readonly<Record<string, MagiciteDef>> = {
   },
 }
 
-/** 魔石の組み合わせ（装備する魔石 id・枠の数・防具など他の出どころの属性）。層は合計 2 まで・同属性 2 層で吸収 */
+/** 魔石の組み合わせ（装備する魔石 id・枠の数・防具など他の出どころの属性）。魔石は 1 人 1 つ (#1264)。層は合計 2 まで・同属性 2 層で吸収 */
 const MAGICITE_LOADOUTS: ReadonlyArray<{
   name: string
   ids: string[]
@@ -755,9 +755,9 @@ const MAGICITE_LOADOUTS: ReadonlyArray<{
 }> = [
   { name: 'none', ids: [], slots: 1 },
   { name: 'water', ids: ['water'], slots: 1 },
-  { name: 'water+water', ids: ['water', 'water2'], slots: 2 },
-  { name: 'water+fire', ids: ['water', 'fire'], slots: 2 },
-  { name: 'three-over', ids: ['water', 'fire', 'ice'], slots: 3 },
+  { name: 'water+water', ids: ['water'], slots: 1, extra: ['water'] },
+  { name: 'water+fire', ids: ['water'], slots: 1, extra: ['fire'] },
+  { name: 'three-over', ids: ['water'], slots: 1, extra: ['fire', 'ice'] },
   { name: 'twin+extra', ids: ['twin'], slots: 1, extra: ['wind'] },
   { name: 'plain+armor-water', ids: ['plain'], slots: 1, extra: ['water'] },
   { name: 'over-slots', ids: ['water', 'fire'], slots: 1 },

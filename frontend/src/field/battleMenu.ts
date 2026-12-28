@@ -21,6 +21,8 @@ export function buildBattleMenu(
   config: Pick<FieldConfig, 'party' | 'spells' | 'items'> & {
     /** 味方ごとのレベルアップの定義 (#1161)。あれば呪文の一覧は保存した Lv で味方ごとに絞る（省略は全員共通） */
     levelUp?: Readonly<Record<string, LevelUpDef>>
+    /** 所持数 0 でも並べる品の id (#1266)。戦闘中セーブから再開した戦闘で、その戦闘中に使い切った品 */
+    usedUp?: readonly string[]
     skills?: readonly BattleSkillEntry[]
     /** 刀の売り物の定義と、持ち越した持っている品（買った分も宝箱などで手に入れた分も含む）・装備中の刀 (#881 段階3)。あれば「わざ」は味方ごとに装備中の刀のアビリティで絞る。省略は従来どおり全員同じ */
     gear?: { shop: GearShopConfig; state: GearState }
@@ -37,7 +39,11 @@ export function buildBattleMenu(
     .map((p) => [p.id, skillsOf(p.id).map((x) => ({ ...x }))] as const)
     .filter(([, rows]) => rows.length > 0)
   // たいせつなもの (#880 `key: true`) は戦闘の候補窓に出さない
-  const items = config.items.filter((x) => !x.key)
+  const usable = config.items.filter((x) => !x.key)
+  // 持っていない品は出さない (#1266)。count 無し＝所持数の管理なし
+  const items = usable.filter(
+    (x) => x.count === undefined || x.count > 0 || config.usedUp?.includes(x.id)
+  )
   const summonRows: (readonly [string, BattleSummonEntry[]])[] = []
   if (config.summoners) {
     const { magicite, equipment } = config.summoners
@@ -52,7 +58,7 @@ export function buildBattleMenu(
   }
   if (
     config.spells.length === 0 &&
-    items.length === 0 &&
+    usable.length === 0 &&
     skillRows.length === 0 &&
     summonRows.length === 0
   )
@@ -66,6 +72,8 @@ export function buildBattleMenu(
     ),
     ...(skillRows.length > 0 ? { skills: Object.fromEntries(skillRows) } : {}),
     items: items.map((x) => ({ ...x })),
+    // 品はあるが 1 つも持っていない: どうぐは空の窓を開く (#1171)
+    ...(items.length === 0 && usable.length > 0 ? { emptyItemWindow: true } : {}),
     ...(summonRows.length > 0
       ? {
           summons: Object.fromEntries(summonRows),

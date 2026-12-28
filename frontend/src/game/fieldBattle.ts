@@ -52,8 +52,10 @@ import type {
   BattleSpellEntry,
   BattleSummonEntry,
 } from './battleMenu'
-import { applyMemberMagicite, summonEntries } from './magicite'
-import { resolveMemberEquipment, type EquipmentRoster } from './equipment'
+import { applyMemberMagicite, summonEntries, warnMagiciteOnce } from './magicite'
+import { enforceMagiciteRule } from './gearStats'
+import { safeAssign } from './ownProperty'
+import { equipmentIds, resolveMemberEquipment, slotPlan, type EquipmentRoster } from './equipment'
 import { resolveMemberJob } from './job'
 import { convertForJob } from './jobConversion'
 import {
@@ -242,9 +244,10 @@ function spellEntry(
 }
 
 export function buildBattleMenuData(
-  roster: FieldBattleRoster,
+  source: FieldBattleRoster,
   party: readonly BattleEntity[]
 ): BattleMenuData | undefined {
+  const roster = withMagiciteRule(source)
   const master = roster.spells ?? {}
   const spells: Record<string, BattleSpellEntry[]> = {}
   const skills: Record<string, BattleSkillEntry[]> = {}
@@ -388,15 +391,36 @@ export function orderedPartyKeys(roster: FieldBattleRoster): string[] {
 }
 
 /**
+ * 魔石は 1 人 1 つ・同じ魔石は 1 人だけ (#1264。一枚絵フィールドと同じ `enforceMagiciteRule`)。定義順で先の味方を残し、
+ * 後の味方の装備の列から外した**複製の**ロスターを返す（渡したロスターは書き換えない）。外すものが無ければそのまま返す
+ */
+export function withMagiciteRule(roster: FieldBattleRoster): FieldBattleRoster {
+  const stones = roster.magicites
+  if (!stones) return roster
+  const order = orderedPartyKeys(roster)
+  const lists: Record<string, string[]> = {}
+  const slots: Record<string, number> = {}
+  for (const id of order) {
+    safeAssign(lists, id, equipmentIds(roster.party[id], roster))
+    safeAssign(slots, id, slotPlan(roster.party[id]).stones)
+  }
+  const warnings = enforceMagiciteRule(lists, { stones, slots }, order)
+  if (warnings.length === 0) return roster
+  warnMagiciteOnce(warnings)
+  return { ...roster, equipment: { ...roster.equipment, ...lists } }
+}
+
+/**
  * 戦闘に出す味方全員を組み立てる (#736)。
  * - party が空: ハードコード hero 1 人（従来どおり）
  * - hero 定義あり: hero を先頭に、残りを定義順
  * - hero 定義なし: 定義順そのまま（定義に無い「ゆうしゃ」を混ぜない）
  */
 export function buildPartyBattleEntities(
-  roster: FieldBattleRoster,
+  source: FieldBattleRoster,
   layout: BattleLayoutMode
 ): BattleEntity[] {
+  const roster = withMagiciteRule(source)
   const keys = orderedPartyKeys(roster)
   if (keys.length === 0) return [buildHeroBattleEntity(roster, layout)]
   const ordered = keys.includes('hero') ? ['hero', ...keys.filter((k) => k !== 'hero')] : keys
@@ -527,9 +551,10 @@ export function buildScriptedBattle(
   const joiners: Record<string, BattleEntity> = {}
   if (layout === 'side') {
     const initial = partyIds.length > 0 ? partyIds : orderedPartyKeys(roster)
+    const equipped = withMagiciteRule(roster)
     for (const id of orderedPartyKeys(roster)) {
       if (initial.includes(id)) continue
-      joiners[id] = partyDefToBattleEntity(roster.party[id], layout, roster)
+      joiners[id] = partyDefToBattleEntity(roster.party[id], layout, equipped)
     }
   }
   return {
@@ -630,7 +655,7 @@ export function openFieldBattle(args: OpenFieldBattleArgs): BattleScreen {
     width,
     height,
     settings,
-    roster,
+    roster: sourceRoster,
     enemies,
     gate,
     assetBaseUrl,
@@ -639,6 +664,7 @@ export function openFieldBattle(args: OpenFieldBattleArgs): BattleScreen {
     scripted,
     onClosed,
   } = args
+  const roster = withMagiciteRule(sourceRoster)
   // 初期編成: 脚本制御の戦闘が `味方:` を宣言していればその順（front は先頭 1 人だけ）。なければ従来どおり
   const scriptedParty =
     scripted && scripted.partyIds.length > 0

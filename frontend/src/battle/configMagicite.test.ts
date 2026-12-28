@@ -146,7 +146,7 @@ describe('party[].magicites の反映', () => {
     })
   })
 
-  it('装備時ボーナスは最大 HP/最大 MP を満タンで増やす。枠の既定は 1、magiciteSlots で増える', () => {
+  it('装備時ボーナスは最大 HP/最大 MP を満タンで増やす。2 個目の魔石は装備されない', () => {
     const stones = [
       { id: 's1', name: '一', elements: ['water'], equipBonus: 'hp+20, mp+5, atk+3' },
       { id: 's2', name: '二', elements: ['water'], equipBonus: 'def+2' },
@@ -162,13 +162,16 @@ describe('party[].magicites の反映', () => {
       def: 1,
     })
     expect(one.value.summons.a.map((e) => e.id)).toEqual(['s1'])
-    const two = cfg(
-      [{ id: 'a', hp: 50, mp: 10, atk: 10, def: 1, magicites: ['s1', 's2'], magiciteSlots: 2 }],
-      stones
-    )
-    if (!two.ok) throw new Error(two.error)
-    expect(two.value.party[0]).toMatchObject({ def: 3, affinity: { absorb: ['water'] } })
-    expect(two.value.summons.a.map((e) => e.id)).toEqual(['s1', 's2'])
+  })
+
+  it('同じ魔石は先の味方だけが装備する (#1264)', () => {
+    const r = cfg([
+      { id: 'a', hp: 50, magicites: ['sea'] },
+      { id: 'b', hp: 50, magicites: ['sea'] },
+    ])
+    if (!r.ok) throw new Error(r.error)
+    expect(Object.keys(r.value.summons)).toEqual(['a'])
+    expect(r.value.party[1].attackElements).toBeUndefined()
   })
 
   it('装備可に入らない味方・宣言の無い id・枠 0 は装備されない（読み込みは成功）', () => {
@@ -187,7 +190,8 @@ describe('party[].magicites の反映', () => {
     ['magicites に非文字列', { id: 'a', magicites: [1] }, 'party[0].magicites'],
     ['枠が負', { id: 'a', magiciteSlots: -1 }, 'party[0].magiciteSlots'],
     ['枠が小数', { id: 'a', magiciteSlots: 1.5 }, 'party[0].magiciteSlots'],
-    ['枠が文字列', { id: 'a', magiciteSlots: '2' }, 'party[0].magiciteSlots'],
+    ['枠が文字列', { id: 'a', magiciteSlots: '1' }, 'party[0].magiciteSlots'],
+    ['枠が 2', { id: 'a', magiciteSlots: 2 }, 'party[0].magiciteSlots'],
   ])('不正: %s はエラーにする', (_n, member, msg) => {
     const r = cfg([member])
     expect(r.ok).toBe(false)
@@ -235,14 +239,14 @@ describe('同梱の例 __fixtures__/magicite.json (#889)', () => {
     const [hero, ally, mage] = c.party
     expect(hero).toMatchObject({ maxHp: 150, affinity: { halve: ['water'] } })
     expect(ally).toMatchObject({
-      maxHp: 130,
+      maxHp: 100,
       atk: 24,
-      affinity: { halve: ['water', 'fire'] },
-      attackElements: ['water', 'fire'],
+      affinity: { halve: ['fire'] },
+      attackElements: ['fire'],
     })
-    // 水の魔石 2 つ（うみ + わきみず）= 水が 2 層 → 吸収。わきみずは mage 専用
-    expect(mage).toMatchObject({ def: 5, affinity: { absorb: ['water'] } })
-    expect(c.summons.mage.map((e) => e.id)).toEqual(['sea', 'spring'])
+    // わきみずは mage 専用
+    expect(mage).toMatchObject({ def: 5, affinity: { halve: ['water'] } })
+    expect(c.summons.mage.map((e) => e.id)).toEqual(['spring'])
   })
 
   it('例の通し: 水の通常攻撃はかわのぬし（水を吸収）に回復され、ひのとり（水が弱点）には倍。召喚は 1 人 1 回', () => {
@@ -268,5 +272,25 @@ describe('同梱の例 __fixtures__/magicite.json (#889)', () => {
     expect(kawanushi.hp).toBe(Math.min(500, before[0] + 60))
     expect(hinotori.hp).toBe(before[1] - 120)
     expect(engine.selectSummon(sea)).toBe(false)
+  })
+})
+
+describe('装備: の列の魔石も 1 人だけ (#1264)', () => {
+  it('前の味方が持つ石は、後の味方の 装備: の列からも外れる', () => {
+    const r = parseConfig(
+      {
+        magicites: [STONE],
+        party: [
+          { id: 'a', hp: 50, equipment: ['sea'] },
+          { id: 'b', hp: 50, equipment: ['sea'] },
+          { id: 'c', hp: 50, magicites: ['sea'] },
+        ],
+      },
+      BASE
+    )
+    if (!r.ok) throw new Error(r.error)
+    expect(Object.keys(r.value.summons)).toEqual(['a'])
+    expect(r.value.party[1].attackElements).toBeUndefined()
+    expect(r.value.party[2].attackElements).toBeUndefined()
   })
 })

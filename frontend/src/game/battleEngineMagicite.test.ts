@@ -325,15 +325,14 @@ describe('通常攻撃の属性 (attackElements)', () => {
 describe('魔石を装備した味方の耐性（敵の属性攻撃）', () => {
   const MASTER: Record<string, MagiciteDef> = {
     sea: { id: 'sea', name: 'うみ', elements: ['water'], target: '相手単体' },
-    sea2: { id: 'sea2', name: 'うみ2', elements: ['water'], target: '相手単体' },
-    tiger: { id: 'tiger', name: 'とら', elements: ['fire'], target: '相手単体' },
+    dual: { id: 'dual', name: 'ふたつ', elements: ['water', 'fire'], target: '相手単体' },
   }
-  const member = (ids: string[], slots: number, extra: string[] = [], hp = 100): BattleEntity => {
+  const member = (ids: string[], extra: string[] = [], hp = 100): BattleEntity => {
     const e = ent('a', { hp, maxHp: 100 })
     applyMemberMagicite(
       e,
       resolveMemberMagicite(
-        { id: 'a', magicites: ids, magiciteSlots: slots },
+        { id: 'a', magicites: ids },
         { magicites: MASTER, extraElements: { a: extra } }
       )
     )
@@ -349,32 +348,30 @@ describe('魔石を装備した味方の耐性（敵の属性攻撃）', () => {
   }
 
   it('魔石 1 つ（1 層）: その属性の攻撃が半減。ほかの属性は等倍', () => {
-    expect(hit(member(['sea'], 1), 'damage 40..40 type=water').hp).toBe(80)
-    expect(hit(member(['sea'], 1), 'damage 40..40 type=fire').hp).toBe(60)
-    expect(hit(member(['sea'], 1), 'damage 40..40').hp).toBe(60) // 無属性は等倍
+    expect(hit(member(['sea']), 'damage 40..40 type=water').hp).toBe(80)
+    expect(hit(member(['sea']), 'damage 40..40 type=fire').hp).toBe(60)
+    expect(hit(member(['sea']), 'damage 40..40').hp).toBe(60) // 無属性は等倍
   })
 
-  it('複数属性に強い（水と火の魔石）', () => {
-    expect(hit(member(['sea', 'tiger'], 2), 'damage 40..40 type=water').hp).toBe(80)
-    expect(hit(member(['sea', 'tiger'], 2), 'damage 40..40 type=fire').hp).toBe(80)
-    expect(hit(member(['sea', 'tiger'], 2), 'damage 40..40 type=ice').hp).toBe(60)
+  it('複数属性に強い（水と火の 2 属性の魔石）', () => {
+    expect(hit(member(['dual']), 'damage 40..40 type=water').hp).toBe(80)
+    expect(hit(member(['dual']), 'damage 40..40 type=fire').hp).toBe(80)
+    expect(hit(member(['dual']), 'damage 40..40 type=ice').hp).toBe(60)
   })
 
-  it('同じ属性が 2 層（魔石 2 つ・魔石と防具）なら吸収', () => {
-    const two = hit(member(['sea', 'sea2'], 2, [], 50), 'damage 40..40 type=water')
-    expect(two.hp).toBe(90)
-    const withArmor = hit(member(['sea'], 1, ['water'], 50), 'damage 40..40 type=water')
+  it('同じ属性が 2 層（魔石と防具）なら吸収', () => {
+    const withArmor = hit(member(['sea'], ['water'], 50), 'damage 40..40 type=water')
     expect(withArmor.hp).toBe(90)
   })
 
   it('属性は魔石と防具を合わせて 2 つまで（3 つ目は無視。氷は等倍のまま）', () => {
-    const p = member(['sea', 'tiger'], 2, ['ice'])
+    const p = member(['dual'], ['ice'])
     expect(p.attackElements).toEqual(['water', 'fire'])
     expect(hit(p, 'damage 40..40 type=ice').hp).toBe(60)
   })
 
   it('魔石を装備しない味方は affinity も attackElements も持たない（従来と同一）', () => {
-    const p = member([], 1)
+    const p = member([])
     expect(p.affinity).toBeUndefined()
     expect(p.attackElements).toBeUndefined()
     expect(Object.keys(p).sort()).toEqual(Object.keys(ent('a')).sort())

@@ -104,6 +104,7 @@ import {
   menuKeyAction,
   moveCursor as moveMenuCursor,
   cursorMemoryKey,
+  cursorMemoryValue,
   openList,
   refitList,
   scrollList,
@@ -599,10 +600,10 @@ export interface BattleScreenOptions {
   menu?: BattleMenuData
   /**
    * 候補窓のカーソル記憶 (#880。全画面メニュー「せってい」のカーソル = メモリ)。渡すと、窓を開くとき同じ味方・同じ種類で前回選んだ行にカーソルを合わせ、
-   * 選ぶたびに書き戻す。キーは `cursorMemoryKey`（味方の id と窓の種類）、値は選んだ行の index。戦闘をまたいで持ち越すためホストが持つ（セッション内のみ。セーブしない）。
+   * 選ぶたびに書き戻す。キーは `cursorMemoryKey`（味方の id と窓の種類）、値は選んだ行の `cursorMemoryValue`（品の id。行の番号で覚えると、品が詰まったとき別の品に合う #1266）。戦闘をまたいで持ち越すためホストが持つ（セッション内のみ。セーブしない）。
    * 未指定は従来どおり（毎回最初に選べる行から）
    */
-  cursorMemory?: Map<string, number>
+  cursorMemory?: Map<string, string>
   /** 戦闘操作・命中の効果音をホストに通知する。未指定なら無音。 */
   onSound?: (name: FieldSound) => void
   /**
@@ -3171,6 +3172,7 @@ export class BattleScreen extends Container {
       this.layoutMode === 'side' &&
       !!m &&
       ((m.items?.length ?? 0) > 0 ||
+        m.emptyItemWindow === true ||
         Object.values(m.spells ?? {}).some((l) => l.length > 0) ||
         Object.values(m.skills ?? {}).some((l) => l.length > 0) ||
         Object.values(m.summons ?? {}).some((l) => l.length > 0))
@@ -3224,7 +3226,11 @@ export class BattleScreen extends Container {
       this.opts.cursorMemory && actorId !== undefined
         ? this.opts.cursorMemory.get(cursorMemoryKey(actorId, kind))
         : undefined
-    const next = openList(this.menuStack, kind, ctx, remembered)
+    const preferred =
+      remembered === undefined
+        ? undefined
+        : ctx.entries.findIndex((e) => cursorMemoryValue(kind, e) === remembered)
+    const next = openList(this.menuStack, kind, ctx, preferred)
     if (next === this.menuStack) return false
     this.menuActorIndex = ctx.actorIndex
     this.setMenuStack(next)
@@ -3309,8 +3315,11 @@ export class BattleScreen extends Container {
   private executeMenuAction(action: MenuAction, ctx: MenuContext): void {
     const entry = ctx.entries[action.entryIndex]
     const actorId = this.engine.getState().party[ctx.actorIndex]?.id
-    if (this.opts.cursorMemory && actorId !== undefined)
-      this.opts.cursorMemory.set(cursorMemoryKey(actorId, action.kind), action.entryIndex)
+    if (entry && this.opts.cursorMemory && actorId !== undefined)
+      this.opts.cursorMemory.set(
+        cursorMemoryKey(actorId, action.kind),
+        cursorMemoryValue(action.kind, entry)
+      )
     if (entry) {
       const kind = entryKind(action.kind, entry)
       if (kind === 'spell') {

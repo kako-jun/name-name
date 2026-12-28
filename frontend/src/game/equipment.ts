@@ -98,6 +98,8 @@ export interface SlotPlan {
   counts: Record<EquipSlotKind, number>
   stones: number
   warnings: string[]
+  /** 2 以上の魔石の枠を書いていた（1 にした）。#1264 */
+  stoneOverflow?: true
 }
 
 /**
@@ -126,13 +128,18 @@ export function slotPlan(
       counts[kind] = Math.min(MAX_SLOTS_PER_KIND, counts[kind] + 1)
     }
   }
+  const requested = typeof def.magiciteSlots === 'number' ? def.magiciteSlots : stoneTokens
+  const stoneOverflow = requested > MAX_MAGICITE_SLOTS
+  if (stoneOverflow) {
+    warnings.push(`${def.id}: 魔石の枠は 1 までです（魔石は 1 人 1 つ）`)
+  }
   const stones =
     typeof def.magiciteSlots === 'number'
       ? slotCount(def)
       : stoneTokens > 0
         ? Math.min(MAX_MAGICITE_SLOTS, stoneTokens)
         : DEFAULT_MAGICITE_SLOTS
-  return { counts, stones, warnings }
+  return { counts, stones, warnings, ...(stoneOverflow ? { stoneOverflow } : {}) }
 }
 
 /**

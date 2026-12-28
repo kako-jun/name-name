@@ -18,7 +18,7 @@ export function buildBattleScreenOptions(
     menu?: BattleMenuData
     renderResolution?: number
     /** 候補窓のカーソル記憶 (#880)。渡したときだけ（せってい「カーソル = メモリ」） */
-    cursorMemory?: Map<string, number>
+    cursorMemory?: Map<string, string>
     /** UI 部品の画像 (#1067・#1087)。設定の `ui`。指定があるときだけ渡す */
     uiImages?: UiImagesConfig
   }

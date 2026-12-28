@@ -183,13 +183,13 @@ describe('戦闘の味方への反映（実パーサ経由）', () => {
       attackElements: ['water'],
       affinity: { halve: ['water'] },
     })
-    // ally: 枠 2 → sea + tiger（水と火の 2 層）
+    // ally: sea は hero が装備しているので外れ、tiger だけ (#1264)
     expect(ally).toMatchObject({
       id: 'ally',
-      maxHp: 110,
-      atk: 16,
-      attackElements: ['water', 'fire'],
-      affinity: { halve: ['water', 'fire'] },
+      maxHp: 80,
+      atk: 14,
+      attackElements: ['fire'],
+      affinity: { halve: ['fire'] },
     })
     // 魔石を持たない味方は従来と同一（キーも増えない）
     expect(Object.keys(plain)).not.toContain('attackElements')
@@ -229,17 +229,14 @@ describe('戦闘の味方への反映（実パーサ経由）', () => {
     )
   })
 
-  it('候補窓の「しょうかん」: 装備中の魔石を枠の順に（hero は 1 件・ally は 2 件・魔石なしは無し）', async () => {
+  it('候補窓の「しょうかん」: 装備中の魔石を枠の順に（同じ石は先の味方だけ・魔石なしは無し）', async () => {
     const r = await roster()
     const party = buildPartyBattleEntities(r, 'side')
     const menu = buildBattleMenuData(r, party)
     expect(menu?.summons?.hero.map((e) => [e.id, e.name, e.mp])).toEqual([
       ['sea', 'うみの召喚獣', 0],
     ])
-    expect(menu?.summons?.ally.map((e) => [e.id, e.name, e.mp])).toEqual([
-      ['sea', 'うみの召喚獣', 0],
-      ['tiger', 'ひのとら', 5],
-    ])
+    expect(menu?.summons?.ally.map((e) => [e.id, e.name, e.mp])).toEqual([['tiger', 'ひのとら', 5]])
     expect(menu?.summons?.plain).toBeUndefined()
     // 魔石を宣言しない roster は summons を持たず、候補窓のデータも無い（従来どおり）
     const none = buildBattleMenuData({ party: r.party, order: r.order }, party)

@@ -14,7 +14,7 @@ import type { BattleSkillEntry, BattleSummonEntry } from '../game/battleMenu'
 import type { SkillExecution } from '../game/battleEngine'
 import { normalizeAttrId } from '../game/affinity'
 import { resolveMemberEquipment } from '../game/equipment'
-import { applyMemberMagicite, summonEntries } from '../game/magicite'
+import { applyMemberMagicite, summonEntries, warnMagiciteOnce } from '../game/magicite'
 import type { BattleEntity } from '../game/spellDsl'
 
 type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -170,6 +170,8 @@ export function applyPartyEquipment(
 ): ParseResult<PartyEquipmentMenus> {
   const menus: PartyEquipmentMenus = { summons: {}, skills: {}, jobs: {} }
   if (!Array.isArray(rawParty)) return { ok: true, value: menus }
+  // 同じ魔石は 1 人だけ (#1264): 先の味方が装備した石は、後の味方の列から外す
+  const takenStones = new Map<string, string>()
   for (let i = 0; i < Math.min(rawParty.length, party.length); i++) {
     const r: unknown = rawParty[i]
     if (
@@ -199,16 +201,24 @@ export function applyPartyEquipment(
     }
     let slots: number | undefined
     if (r.magiciteSlots !== undefined) {
-      if (
-        typeof r.magiciteSlots !== 'number' ||
-        !Number.isInteger(r.magiciteSlots) ||
-        r.magiciteSlots < 0
-      ) {
-        return { ok: false, error: `${path}.magiciteSlots は 0 以上の整数である必要があります` }
+      if (r.magiciteSlots !== 0 && r.magiciteSlots !== 1) {
+        return {
+          ok: false,
+          error: `${path}.magiciteSlots は 0 か 1 である必要があります（魔石は 1 人 1 つ）`,
+        }
       }
       slots = r.magiciteSlots
     }
     const entity = party[i]
+    for (const f of ['magicites', 'equipment'] as const) {
+      lists[f] = lists[f]?.filter((id) => {
+        const holder = takenStones.get(id)
+        if (holder === undefined || !Object.prototype.hasOwnProperty.call(masters.magicites, id))
+          return true
+        warnMagiciteOnce([`${entity.id}: 魔石 '${id}' は ${holder} が装備しているため外した`])
+        return false
+      })
+    }
     const resolved = resolveMemberEquipment(
       {
         id: entity.id,
@@ -226,6 +236,7 @@ export function applyPartyEquipment(
       }
     )
     applyMemberMagicite(entity, resolved)
+    for (const s of resolved.stones) takenStones.set(s.id, entity.id)
     if (resolved.stones.length > 0) menus.summons[entity.id] = summonEntries(resolved.stones)
     const ids = [...(lists.abilities ?? []), ...resolved.abilities]
     const rows: BattleSkillEntry[] = []

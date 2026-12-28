@@ -63,6 +63,8 @@ export interface RpgBattleState {
   enemyMemory?: EnemyMemory[]
   /** 戦闘背景の URL（省略はシーン・既定の背景） */
   background?: string
+  /** この戦闘中に使い切ったアイテムの id (#1266)。再開した戦闘の どうぐ にも ×0 で残す。無ければ省略 */
+  usedUp?: string[]
 }
 
 /** RPG 状態のセーブ */
@@ -236,6 +238,8 @@ export function parseRpgSave(raw: unknown): RpgParseResult {
         return fail('battle.script.joined は文字列の配列が必要です')
       if (s.id !== undefined && !isStr(s.id)) return fail('battle.script.id は文字列が必要です')
     }
+    if (b.usedUp !== undefined && !(Array.isArray(b.usedUp) && b.usedUp.every(isStr)))
+      return fail('battle.usedUp は文字列の配列が必要です')
     if (b.enemyMemory !== undefined) {
       if (!Array.isArray(b.enemyMemory)) return fail('battle.enemyMemory は配列が必要です')
       for (let i = 0; i < b.enemyMemory.length; i++) {

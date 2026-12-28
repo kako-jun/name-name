@@ -86,8 +86,16 @@ MP: 10
 ATK: 10
 DEF: 4
 AGI: 5
-魔石: sea, tiger
-魔石枠: 2
+魔石: sea
+[/パーティ]
+
+[パーティ ally]
+名前: なかま
+HP: 80
+ATK: 8
+DEF: 3
+AGI: 4
+魔石: tiger
 [/パーティ]
 
 ## map: 村
@@ -249,8 +257,8 @@ describe('戦闘まで通る（実パーサ経由）', () => {
     const party = buildPartyBattleEntities(roster, 'side')
     const menu = buildBattleMenuData(roster, party)
     const rows = menu?.summons?.hero ?? []
-    expect(rows.map((r) => [r.id, r.name, r.cue?.id])).toEqual([
-      ['sea', '日本海の召喚獣', 'S001'],
+    expect(rows.map((r) => [r.id, r.name, r.cue?.id])).toEqual([['sea', '日本海の召喚獣', 'S001']])
+    expect(menu?.summons?.ally.map((r) => [r.id, r.name, r.cue?.id])).toEqual([
       ['tiger', 'ひのとら', 'S004'],
     ])
     const enemy = {

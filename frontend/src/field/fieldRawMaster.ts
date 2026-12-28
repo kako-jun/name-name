@@ -110,10 +110,10 @@ export function partyRaw(
       r.levelUp = lu
     }
     // 魔石 (#1235): 装備できない指定（宣言なし・装備可・枠超過）は読み込みで知らせて落とす
-    const planned = slotPlan(m).stones
-    if (planned > 1 && Object.keys(stones).length > 0)
+    const plan = slotPlan(m)
+    if (plan.stoneOverflow && Object.keys(stones).length > 0)
       warnings.push(`[パーティ ${id}] の 魔石の枠は 1 までです（魔石は 1 人 1 つ）`)
-    const slots = Math.min(1, planned)
+    const slots = plan.stones
     if (m.magiciteSlots !== undefined || m.equipmentSlots !== undefined) r.magiciteSlots = slots
     safeAssign(slotsOf, id, slots)
     // `装備:` に書いた魔石の id は `魔石:` の後ろに続ける（戦闘の装備の解決と同じ順）
