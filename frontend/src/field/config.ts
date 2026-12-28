@@ -1115,7 +1115,7 @@ export function parseConfig(
     commands &&
     !commands.includes('spell') &&
     !commands.includes('summon') &&
-    Object.values(stones).some((s) => s.effect)
+    Object.values(stones).some((s) => s.effect || s.builtin)
   ) {
     warnings.push('battle.commands に spell も summon も無いため、魔石の召喚獣は召喚できません')
   }

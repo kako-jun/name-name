@@ -151,8 +151,8 @@ describe('呼び済みの印とセーブ (#1222)', () => {
 })
 
 describe('召喚できないコマンド構成の警告', () => {
-  const warningsFor = async (commands?: string[]) => {
-    const doc = await parseMarkdown(md)
+  const warningsFor = async (commands?: string[], source = md) => {
+    const doc = await parseMarkdown(source)
     const { notation } = collectFieldNotation({
       docs: [{ path: 'a.md', doc }],
       entryPath: 'a.md',
@@ -174,6 +174,11 @@ describe('召喚できないコマンド構成の警告', () => {
     expect(await warningsFor(['attack', 'spell'])).toEqual([])
     expect(await warningsFor(['summon'])).toEqual([])
     expect(await warningsFor()).toEqual([])
+  })
+  it('効果でなく builtin の召喚獣でも警告する', async () => {
+    const source = md.replace('効果: damage 5..5', 'builtin: steal')
+    expect(source).not.toBe(md)
+    expect(await warningsFor(['attack'], source)).toHaveLength(1)
   })
 })
 
