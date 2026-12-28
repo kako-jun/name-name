@@ -3171,6 +3171,7 @@ export class BattleScreen extends Container {
       this.layoutMode === 'side' &&
       !!m &&
       ((m.items?.length ?? 0) > 0 ||
+        m.emptyItemWindow === true ||
         Object.values(m.spells ?? {}).some((l) => l.length > 0) ||
         Object.values(m.skills ?? {}).some((l) => l.length > 0) ||
         Object.values(m.summons ?? {}).some((l) => l.length > 0))

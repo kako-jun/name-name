@@ -78,6 +78,8 @@ export interface BattleMenuData {
    */
   summonsInSpells?: boolean
   items?: readonly BattleItemEntry[]
+  /** true = `items` が空でも「どうぐ」の窓を開く（品はあるが持っていない #1266） */
+  emptyItemWindow?: boolean
 }
 
 /** 呪文の一覧に混ぜた召喚の行 (#1239) */

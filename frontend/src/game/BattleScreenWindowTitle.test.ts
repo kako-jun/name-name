@@ -86,3 +86,18 @@ describe('コマンド窓の題名 (#1226)', () => {
     expect(I(s).commandTitle.visible).toBe(true)
   })
 })
+
+describe('持っている品が無いときの どうぐ (#1266)', () => {
+  it('品の宣言はあるが 1 つも持っていなければ、空の窓が開く', () => {
+    const engine = new BattleEngine([ent('a')], [ent('s')], { rng: () => 0 })
+    const s = skipEntrance(
+      new BattleScreen(engine, 800, 450, {
+        layout: 'side',
+        menu: { spells: { a: [] }, items: [], emptyItemWindow: true },
+      } as never)
+    )
+    created.push(s)
+    tap(I(s).commands.find((c) => c.id === 'item')!.hit)
+    expect((s as unknown as { menuStack: unknown[] }).menuStack).toHaveLength(1)
+  })
+})

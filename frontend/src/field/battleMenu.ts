@@ -37,7 +37,9 @@ export function buildBattleMenu(
     .map((p) => [p.id, skillsOf(p.id).map((x) => ({ ...x }))] as const)
     .filter(([, rows]) => rows.length > 0)
   // たいせつなもの (#880 `key: true`) は戦闘の候補窓に出さない
-  const items = config.items.filter((x) => !x.key)
+  const usable = config.items.filter((x) => !x.key)
+  // 持っていない品は出さない (#1266)。count 無し＝所持数の管理なし
+  const items = usable.filter((x) => x.count === undefined || x.count > 0)
   const summonRows: (readonly [string, BattleSummonEntry[]])[] = []
   if (config.summoners) {
     const { magicite, equipment } = config.summoners
@@ -52,7 +54,7 @@ export function buildBattleMenu(
   }
   if (
     config.spells.length === 0 &&
-    items.length === 0 &&
+    usable.length === 0 &&
     skillRows.length === 0 &&
     summonRows.length === 0
   )
@@ -66,6 +68,8 @@ export function buildBattleMenu(
     ),
     ...(skillRows.length > 0 ? { skills: Object.fromEntries(skillRows) } : {}),
     items: items.map((x) => ({ ...x })),
+    // 品はあるが 1 つも持っていない: どうぐは空の窓を開く (#1171)
+    ...(items.length === 0 && usable.length > 0 ? { emptyItemWindow: true } : {}),
     ...(summonRows.length > 0
       ? {
           summons: Object.fromEntries(summonRows),

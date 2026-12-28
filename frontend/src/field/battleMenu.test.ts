@@ -360,3 +360,22 @@ describe('勝利のレベルアップ直後に新しい呪文が並ぶ (#1161)',
     ])
   })
 })
+
+describe('buildBattleMenu: 持っていない品は出さない (#1266)', () => {
+  const party = [member('a')]
+
+  it('所持 0 の品は並べない。所持数の管理なし（count 無し）の品は残る', () => {
+    const m = buildBattleMenu({
+      party,
+      spells: [],
+      items: [item('none', 0), item('potion', 2), item('free')],
+    })!
+    expect(m.items?.map((i) => i.id)).toEqual(['potion', 'free'])
+  })
+
+  it('全部 0 でも menu は作る（どうぐは空の窓が開く）', () => {
+    const m = buildBattleMenu({ party, spells: [], items: [item('potion', 0)] })!
+    expect(m.items).toEqual([])
+    expect(m.emptyItemWindow).toBe(true)
+  })
+})
