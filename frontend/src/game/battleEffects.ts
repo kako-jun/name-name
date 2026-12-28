@@ -7,7 +7,13 @@
  * - 種類の拡張点: `BATTLE_EFFECT_KINDS` と `planEventEffects` / `planHitEffects`（属性ごとのヒット素材の出し分けなどは今後ここへ足す）
  */
 import type { BattleActionEvent, BattleActorRef, BattleHit } from './battleEngine'
-import { eventTimeline, hitRound, hitTimeOf, type MotionTiming } from './battleMotion'
+import {
+  eventTimeline,
+  hitRound,
+  hitTimeOf,
+  summonAttackAtMs,
+  type MotionTiming,
+} from './battleMotion'
 import { hasOwn } from './ownProperty'
 
 /** エフェクトの種類: 詠唱（通常）/ 召喚詠唱 / 打撃 / 斬撃 / 魔法ヒット */
@@ -242,7 +248,8 @@ export interface EffectPlan {
  * 割り当て:
  * - 詠唱: 呪文（`spell`）の発動時に `cast` を使い手へ。召喚獣の演出（`summon`）のある行動は `summon` を使い手へ
  * - 打撃・斬撃: 通常攻撃（`attack`）の命中時（ダメージのヒット）に対象へ。攻撃の側で決める: 味方の攻撃は `slash`（武器は刀）、敵の攻撃は `impact`
- * - 魔法ヒット: 呪文と召喚獣の演出のある行動の、ダメージのヒットに対象へ `magic`（`magic` が未宣言なら `impact` に落とす）。回復・ミスには出さない
+ * - 魔法ヒット: 呪文の、ダメージのヒットに対象へ `magic`（`magic` が未宣言なら `impact` に落とす）。回復・ミスには出さない
+ * - 召喚獣の攻撃 (#1268): 召喚獣が出ている攻撃の段に、ダメージを受ける相手側の対象へ 1 回ずつ `magic`（無ければ `impact`）。命中（味方の復帰後）には出さない
  * - アイテム・状態・知らせ・召喚獣の演出の無い特技には出さない
  */
 export function planEventEffects(
@@ -258,8 +265,31 @@ export function planEventEffects(
   if (castKind && effects?.[castKind]) {
     plans.push({ kind: castKind, atMs: 0, target: event.actor })
   }
-  plans.push(...planHitEffects(event, event.hits, effects, timing))
+  if (isSummon) plans.push(...planSummonAttack(event, effects, timing))
+  else plans.push(...planHitEffects(event, event.hits, effects, timing))
   return plans
+}
+
+/** 召喚獣の攻撃の対象 (#1268): 呼んだ側の相手陣営で、ダメージを受ける者（重複なし） */
+export function summonAttackTargets(event: BattleActionEvent): BattleActorRef[] {
+  const out: BattleActorRef[] = []
+  for (const h of event.hits) {
+    if (h.kind !== 'damage' || h.target.side === event.actor.side) continue
+    if (out.some((t) => t.index === h.target.index)) continue
+    out.push(h.target)
+  }
+  return out
+}
+
+function planSummonAttack(
+  event: BattleActionEvent,
+  effects: BattleEffects | undefined,
+  timing?: MotionTiming
+): EffectPlan[] {
+  const kind: BattleEffectKind = effects?.magic ? 'magic' : 'impact'
+  if (!effects?.[kind]) return []
+  const atMs = summonAttackAtMs(timing)
+  return summonAttackTargets(event).map((target) => ({ kind, atMs, target }))
 }
 
 /**
@@ -275,7 +305,7 @@ export function planHitEffects(
   if (!hasBattleEffects(effects)) return []
   let hitKind: BattleEffectKind | null = null
   if (event.kind === 'attack') hitKind = event.actor.side === 'party' ? 'slash' : 'impact'
-  else if (event.kind === 'spell' || (event.summon !== undefined && event.kind === 'skill')) {
+  else if (event.kind === 'spell') {
     hitKind = effects?.magic ? 'magic' : 'impact'
   }
   if (!hitKind || !effects?.[hitKind]) return []

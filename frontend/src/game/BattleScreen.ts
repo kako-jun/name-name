@@ -59,6 +59,7 @@ import {
   hasBattleEffects,
   planEventEffects,
   planHitEffects,
+  summonAttackTargets,
   type BattleEffectKind,
   type BattleEffectSheet,
   type BattleEffects,
@@ -116,6 +117,8 @@ import {
   type BattleSkillEntry,
   type BattleSpellEntry,
   type BattleSummonEntry,
+  entryKind,
+  type SummonRowEntry,
   type MenuAction,
   type MenuContext,
   type MenuKind,
@@ -143,6 +146,9 @@ import { syncTextResolution } from './textResolution'
 import { BattleMenuLayer, HINT_FONT_SIZE, HINT_LINE_HEIGHT, placeHint } from './BattleMenuLayer'
 import {
   sampleSummonCue,
+  summonAppearAtMs,
+  summonTotalMs,
+  type SummonCueSample,
   motionTimingFor,
   entranceTotalMs,
   sampleEntrance,
@@ -330,6 +336,8 @@ const ATB_BAR_HEIGHT = 3
 /** 想像の層 (#750) のかぶせの色（暗い寒色）と、最も濃いときの不透明度 */
 const SUMMON_VEIL_COLOR = 0x0a1230
 const SUMMON_VEIL_ALPHA = 0.62
+/** 召喚の攻撃の段のうち、代替の閃光を出す割合 (#1268) */
+const SUMMON_FLASH_PORTION = 0.5
 /** 「選択中」の印 ▼（アクスタ頭上の白い下向き三角）の塗りと縁。形・大きさは computeSelectMarkTriangle (#805) */
 const SELECT_MARK_FILL = 0xffffff
 const SELECT_MARK_OUTLINE = 0x000000
@@ -596,7 +604,7 @@ export interface BattleScreenOptions {
   /** 戦闘操作・命中の効果音をホストに通知する。未指定なら無音。 */
   onSound?: (name: FieldSound) => void
   /**
-   * 召喚獣の登場 (#750) が始まるたびに 1 回呼ぶ（効果音を鳴らすのはホストの領分。画面は音を鳴らさない）。`ff` の演出のときだけ。
+   * 召喚獣の登場 (#750。味方が消えて現れ始めるとき) のたびに 1 回呼ぶ（効果音を鳴らすのはホストの領分。画面は音を鳴らさない）。`ff` の演出のときだけ。
    * 未指定は何もしない
    */
   onSummonCue?: (cue: SummonCue) => void
@@ -821,6 +829,8 @@ export class BattleScreen extends Container {
   private summonVeil: Graphics | null = null
   private summonSprite: Sprite | null = null
   private summonPlate: PixiText | null = null
+  /** 召喚獣の攻撃を、エフェクトのシートが無いときに描画だけで見せる閃光 (#1268) */
+  private summonFlash: Graphics | null = null
   /** 絵の画像の読み込み結果（パス → 読めたテクスチャ / 読めなかった null）。読み込み中は持たない */
   private summonTextures = new Map<string, Texture | null>()
   private summonLoading = new Set<string>()
@@ -1324,7 +1334,9 @@ export class BattleScreen extends Container {
         }),
       })
       plate.anchor.set(0.5, 0)
-      summonLayer.addChild(veil, plate)
+      const flash = new Graphics()
+      summonLayer.addChild(veil, plate, flash)
+      this.summonFlash = flash
       this.summonLayer = summonLayer
       this.summonVeil = veil
       this.summonPlate = plate
@@ -3165,7 +3177,13 @@ export class BattleScreen extends Container {
     kind: MenuKind,
     actor: BattleEntity | undefined
   ): ReadonlyArray<BattleMenuEntry> {
-    if (kind === 'spell') return (actor && this.opts.menu?.spells?.[actor.id]) || []
+    if (kind === 'spell') {
+      const spells = (actor && this.opts.menu?.spells?.[actor.id]) || []
+      // 召喚を呪文の一覧の末尾に並べる (#1239)
+      const summons =
+        (this.opts.menu?.summonsInSpells && actor && this.opts.menu.summons?.[actor.id]) || []
+      return [...spells, ...summons.map((x): SummonRowEntry => ({ ...x, summonRow: true }))]
+    }
     if (kind === 'skill') return (actor && this.opts.menu?.skills?.[actor.id]) || []
     if (kind === 'summon') return (actor && this.opts.menu?.summons?.[actor.id]) || []
     return this.opts.menu?.items ?? []
@@ -3257,16 +3275,17 @@ export class BattleScreen extends Container {
       const entry = w?.type === 'list' ? ctx.entries[w.cursor] : undefined
       // MP が足りないときだけ（対象なしの呪文などは、エンジンに渡すと唱えてしまうので何もしない）
       const actor = this.engine.getState().party[ctx.actorIndex]
-      if (w?.type === 'list' && w.kind === 'spell' && entry && actor) {
+      const rowKind = w?.type === 'list' && entry ? entryKind(w.kind, entry) : undefined
+      if (rowKind === 'spell' && entry && actor) {
         if (actor.mp < (entry as BattleSpellEntry).mp) {
           this.engine.selectSpell(entry as BattleSpellEntry)
           this.refresh()
         }
-      } else if (w?.type === 'list' && w.kind === 'summon' && entry && actor) {
+      } else if (rowKind === 'summon' && entry && actor) {
         // 呼び済み（このバトルでは もう よべない）・MP 不足は、エンジンが理由をログと吹き出しで知らせる（状態は変えない）
         this.engine.selectSummon(entry as BattleSummonEntry)
         this.refresh()
-      } else if (w?.type === 'list' && w.kind === 'item' && entry) {
+      } else if (rowKind === 'item') {
         // 所持数 0 のアイテム
         this.engine.notifyBlocked('もっていない！')
         this.refresh()
@@ -3289,15 +3308,16 @@ export class BattleScreen extends Container {
     if (this.opts.cursorMemory && actorId !== undefined)
       this.opts.cursorMemory.set(cursorMemoryKey(actorId, action.kind), action.entryIndex)
     if (entry) {
-      if (action.kind === 'spell') {
+      const kind = entryKind(action.kind, entry)
+      if (kind === 'spell') {
         this.engine.selectSpell(
           entry as BattleSpellEntry,
           action.targetId,
           action.scope === 'all' ? 'all' : 'single'
         )
-      } else if (action.kind === 'skill') {
+      } else if (kind === 'skill') {
         this.engine.selectSkill(entry as BattleSkillEntry, action.targetId)
-      } else if (action.kind === 'summon') {
+      } else if (kind === 'summon') {
         this.engine.selectSummon(entry as BattleSummonEntry, action.targetId)
       } else {
         // 所持数を持つアイテムは、実際に使われたとき（selectItem が true）だけ減る。
@@ -3554,8 +3574,9 @@ export class BattleScreen extends Container {
   }
 
   /**
-   * 召喚獣の登場 (#750): 再生中の行動に `summon` があるあいだ、絵（呼んだ側が味方なら左右反転して左向き）・名前の札を中央に出し、
-   * 想像の層なら全面を暗い寒色で沈める。絵が無い／読めないときは名前の札だけ。再生が終われば隠す。効果音はホストへ通知する（始まりに 1 回）。
+   * 召喚獣の演出 (#750/#1268): 再生中の行動に `summon` があるあいだ、味方が消えたあと、絵（呼んだ側が味方なら左右反転して左向き）・名前の札を
+   * 中央に出し、攻撃してから消す（味方の消える・戻るは `applyMotionFrame`）。想像の層なら全面を暗い寒色で沈める。絵が無い／読めないときは名前の札だけ。
+   * 味方が戻り切れば隠す。効果音はホストへ通知する（召喚獣が現れ始めるときに 1 回）。
    * 表示だけで、エンジンの状態・HP 表示は変えない
    */
   private updateSummonCue(): void {
@@ -3571,8 +3592,16 @@ export class BattleScreen extends Container {
     }
     const w = this.screenWidth
     const h = this.screenHeight
-    // 始まりに 1 回だけホストへ知らせる（効果音）
-    if (this.summonCuedSeq !== active.event.seq) {
+    // 味方が戻り切ったら（命中の時刻）層ごと隠す (#1268)
+    if (active.elapsed >= summonTotalMs(this.motionTiming)) {
+      layer.visible = false
+      return
+    }
+    // 召喚獣が現れ始めるときに 1 回だけホストへ知らせる（効果音）
+    if (
+      this.summonCuedSeq !== active.event.seq &&
+      active.elapsed >= summonAppearAtMs(this.motionTiming)
+    ) {
       this.summonCuedSeq = active.event.seq
       this.opts.onSummonCue?.(cue)
     }
@@ -3593,7 +3622,12 @@ export class BattleScreen extends Container {
       tex = this.summonTextures.get(path)
       if (tex === undefined) void this.loadSummonTexture(path)
     }
-    const centerX = w / 2
+    // 相手側へ踏み込む (#1268)。相手がいる（ダメージ・ミスを与える）召喚だけ。回復・補助は踏み込まない
+    const hostile = active.event.hits.some(
+      (hit) => hit.kind !== 'heal' && hit.target.side !== active.event.actor.side
+    )
+    const toward = active.event.actor.side === 'party' ? -1 : 1
+    const centerX = w / 2 + (hostile ? toward * s.lunge * w * 0.14 : 0)
     let plateY = h * 0.42
     if (tex) {
       if (!this.summonSprite) {
@@ -3627,6 +3661,36 @@ export class BattleScreen extends Container {
     plateY = Math.min(plateY, this.summonPlateFloorY - Math.ceil(fontSize * 1.5) - 4)
     plate.position.set(centerX, plateY)
     plate.alpha = s.alpha
+    this.drawSummonFlash(active.event, s)
+  }
+
+  /**
+   * 召喚獣の攻撃の代替の見せ方 (#1268): `effects` の `magic` / `impact` が未宣言（または読めなかった）ときだけ、
+   * ダメージを受ける相手の位置に広がる白い閃光を描く。素材は使わない
+   */
+  private drawSummonFlash(event: BattleActionEvent, s: SummonCueSample): void {
+    const g = this.summonFlash
+    if (!g) return
+    g.clear()
+    const sheet = this.opts.effects?.magic ?? this.opts.effects?.impact
+    if (sheet && this.effectTextures.get(sheet.image) !== null) return
+    if (s.attack === null || s.attack >= SUMMON_FLASH_PORTION) return
+    const p = s.attack / SUMMON_FLASH_PORTION
+    for (const target of summonAttackTargets(event)) {
+      const view = this.viewOf(target.side, target.index)
+      if (!view) continue
+      g.circle(view.anchorX, view.anchorY, view.unit * (0.2 + 0.5 * p)).fill({
+        color: 0xffffff,
+        alpha: 0.85 * Math.sin(Math.PI * p),
+      })
+    }
+  }
+
+  /** 召喚の演出中の味方の見え方 (#1268)。召喚でなければ 1 */
+  private summonPartyPresence(): number {
+    const active = this.playback.active
+    if (!this.summonLayer || !active?.event.summon) return 1
+    return sampleSummonCue(active.elapsed, this.motionTiming).party
   }
 
   /** 宣言したシート画像を先に読み込んでおく。最初の再生から出る（読めなければその種類だけ省く） */
@@ -3681,11 +3745,8 @@ export class BattleScreen extends Container {
     const active = this.playback.active
     if (active && active.event.seq !== this.effectPlanSeq) {
       this.effectPlanSeq = active.event.seq
-      this.effectPending = planEventEffects(
-        active.event,
-        this.opts.effects,
-        this.motionTiming
-      ).filter((p) => p.kind === 'cast' || p.kind === 'summon')
+      this.effectPending = planEventEffects(active.event, this.opts.effects, this.motionTiming) // 呪文の命中の分は発火から出すので詠唱だけ。召喚は詠唱と攻撃の段の分をすべて予定から出す (#1268)
+        .filter((p) => !!active.event.summon || p.kind === 'cast')
     } else if (!active) {
       this.effectPending = []
     }
@@ -4073,6 +4134,8 @@ export class BattleScreen extends Container {
         // アクスタの敵は薄くせず、倒れ切ったあとモザイクで消える（vanish 1 で消える）。アクスタの味方は倒れたまま残る
         const fade = stand || (side === 'party' && hasDownVisual) ? 0 : m.downProgress
         view.container.alpha = 1 - (1 - DEAD_ALPHA) * fade
+        // 召喚の演出 (#1268): 味方は絵・台座・影ごと消えて、終わりに戻る（下のステータス窓は残る）
+        if (side === 'party') view.container.alpha *= this.summonPartyPresence()
         if (stand && side === 'enemy' && m.vanish > 0) {
           if (m.vanish >= 1) view.container.alpha = 0
           else

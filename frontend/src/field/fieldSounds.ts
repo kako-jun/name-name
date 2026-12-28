@@ -49,7 +49,11 @@ export function playFieldSound(
   key: FieldSound,
   volume: number
 ): void {
-  const url = sounds[key]
+  playSoundUrl(sounds[key], volume)
+}
+
+/** URL を指定して 1 回鳴らす (#1239。召喚獣の `効果音:`)。無い・音量 0 なら何もしない */
+export function playSoundUrl(url: string | undefined, volume: number): void {
   if (!url || volume <= 0) return
   try {
     const audio = new Audio(url)
@@ -64,10 +68,16 @@ export function playFieldSound(
 export function createFieldSoundPlayer(
   sounds: Partial<Record<FieldSound, string>>,
   getLevel: () => number | undefined
-): { play: (key: FieldSound) => void; battleStart: (resuming: boolean) => void } {
-  const play = (key: FieldSound): void => playFieldSound(sounds, key, (getLevel() ?? 4) / 5)
+): {
+  play: (key: FieldSound) => void
+  playUrl: (url: string | undefined) => void
+  battleStart: (resuming: boolean) => void
+} {
+  const volume = (): number => (getLevel() ?? 4) / 5
+  const play = (key: FieldSound): void => playFieldSound(sounds, key, volume())
   return {
     play,
+    playUrl: (url) => playSoundUrl(url, volume()),
     battleStart: (resuming) => {
       if (!resuming) play('encounter')
     },

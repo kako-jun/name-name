@@ -206,6 +206,11 @@ export function buildFieldRaw(
   raw.items = itemsRaw(master.items)
   raw.statuses = statusesRaw(master.statuses)
   if (Object.keys(stones).length > 0) raw.magicites = Object.values(structuredClone(stones))
+  // 魔石が参照する召喚獣 (#1239)。絵・効果音の URL は parseConfig が解決する
+  const beasts = [...new Set(Object.values(stones).map((s) => s.summonId ?? ''))]
+    .filter((id) => hasOwn(master.summons ?? {}, id))
+    .map((id) => structuredClone(master.summons![id]))
+  if (beasts.length > 0) raw.beasts = beasts
 
   // ---- 場面・ワープ ----
   const inClosure = new Set(notation.scenes.map((s) => s.id))

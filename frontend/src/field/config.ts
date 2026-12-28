@@ -16,7 +16,7 @@ import {
   normalizeEnemyWindowOverlapBottomSetting,
   type EnemyGridSize,
 } from '../game/enemyGrid'
-import { resolveRpgImagePath } from '../game/novelLayout'
+import { resolveAssetUrl, resolveRpgImagePath } from '../game/novelLayout'
 import {
   parseCommandLabelsConfig,
   parseMenuList,
@@ -32,7 +32,8 @@ import { ASSIST_DEFAULTS, type AssistConfig } from '../game/fieldAssist'
 import { parseFieldMenuConfig, type FieldMenuConfig } from '../game/fieldMenu'
 import { parseGearShopConfig, type GearShopConfig } from '../game/gearShop'
 import { enforceMagiciteRule, type FieldMagicite } from '../game/gearStats'
-import { parseMagicites } from '../battle/configMagicite'
+import { parseBeasts, parseMagicites } from '../battle/configMagicite'
+import { resolveSummonRefs } from '../game/summons'
 import type { ShakeConfig } from '../game/fieldMotion'
 import type { EncounterStepConfig, SceneEncounter } from '../game/fieldEncounter'
 import type { MonsterDef } from '../types'
@@ -964,9 +965,25 @@ export function parseConfig(
   const stonesParsed = parseMagicites(raw.magicites)
   if (!stonesParsed.ok) return fail(stonesParsed.error)
   const magiciteWarnings: string[] = []
+  // 召喚獣 (#1239)。魔石の `summonId` を戦闘設定 JSON と同じ `resolveSummonRefs` で引き当てる（画像は images/、効果音は sounds/ 配下）
+  const beastsParsed = parseBeasts(
+    raw.beasts,
+    (u) => resolveUrl(resolveRpgImagePath(assetBase, u), baseUrl),
+    (u) =>
+      resolveUrl(
+        assetBase && !/^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(u)
+          ? resolveAssetUrl(assetBase.replace(/\/+$/, ''), 'sounds', u)
+          : u,
+        baseUrl
+      )
+  )
+  if (!beastsParsed.ok) return fail(beastsParsed.error)
+  const refs = resolveSummonRefs({ magicites: stonesParsed.value, summons: beastsParsed.value })
+  magiciteWarnings.push(...refs.warnings.map((w) => `召喚獣: ${w}`))
+  const stones = refs.magicites ?? {}
   let magicite: FieldMagicite | undefined
-  if (Object.keys(stonesParsed.value).length > 0) {
-    magicite = { stones: stonesParsed.value, slots: {}, initial: {} }
+  if (Object.keys(stones).length > 0) {
+    magicite = { stones, slots: {}, initial: {} }
     const members = Array.isArray(raw.party) ? raw.party : []
     for (let i = 0; i < members.length; i++) {
       const m = members[i]

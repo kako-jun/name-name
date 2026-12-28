@@ -72,7 +72,25 @@ export interface BattleMenuData {
   skills?: Readonly<Record<string, readonly BattleSkillEntry[]>>
   /** 「しょうかん」(#889)。味方の id ごと（装備中の魔石の召喚獣。枠の順） */
   summons?: Readonly<Record<string, readonly BattleSummonEntry[]>>
+  /**
+   * true = 召喚を「しょうかん」の窓でなく**呪文の一覧の末尾**に並べる (#1239)。一枚絵フィールドが `battle_commands` に `summon` が
+   * 無いときに付ける。省略は従来どおり（`summon` のコマンドの窓だけ）
+   */
+  summonsInSpells?: boolean
   items?: readonly BattleItemEntry[]
+}
+
+/** 呪文の一覧に混ぜた召喚の行 (#1239) */
+export interface SummonRowEntry extends BattleSummonEntry {
+  summonRow: true
+}
+
+/** 呪文の一覧に混ぜた召喚の行の頭の印（呪文と見分ける） */
+export const SUMMON_ROW_MARK = '◆'
+
+/** その行を実際に扱う種類: 呪文の一覧に混ぜた召喚の行は `summon` */
+export function entryKind(kind: MenuKind, entry: BattleMenuEntry): MenuKind {
+  return kind === 'spell' && (entry as SummonRowEntry).summonRow === true ? 'summon' : kind
 }
 
 /** 候補窓の 1 件（呪文・わざ・召喚・アイテムのどれか） */
@@ -138,6 +156,11 @@ export function buildMenuRows(
   actor: Pick<BattleEntity, 'mp' | 'summoned'> | undefined
 ): MenuRow[] {
   return entries.map((e) => {
+    const mixed = entryKind(kind, e) !== kind
+    if (mixed) {
+      const [row] = buildMenuRows('summon', [e], actor)
+      return { ...row, label: `${SUMMON_ROW_MARK}${row.label}` }
+    }
     // わざ (#873) は MP も所持数も無い。常に選べる（コスト列は空）
     if (kind === 'skill') return { label: e.name, cost: '', disabled: !actor }
     // 召喚 (#889): MP を使うのは 0 より大きいときだけ表示する。呼び済み（1 人 1 バトル 1 回）・MP 不足はグレー
@@ -170,7 +193,8 @@ export function buildMenuRows(
   })
 }
 
-export function targetSpecOf(kind: MenuKind, entry: BattleMenuEntry): TargetSpec {
+export function targetSpecOf(listKind: MenuKind, entry: BattleMenuEntry): TargetSpec {
+  const kind = entryKind(listKind, entry)
   const spec =
     kind === 'spell'
       ? parseSpellTarget((entry as BattleSpellEntry).target)
