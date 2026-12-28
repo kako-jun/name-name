@@ -162,7 +162,7 @@ describe('能力値と戦闘', () => {
 describe('開始と再開', () => {
   const resumeWith = (equipment: Record<string, string[]>) => {
     const resumed = reload([member()], equipment)
-    restoreMagicite(resumed.party, input(resumed.equipment))
+    restoreMagicite(resumed.party, input(resumed.equipment), ['p1'])
     return {
       equipment: resumed.equipment,
       entity: applyGearStats(resumed.party, input(resumed.equipment)).party[0],
@@ -171,7 +171,7 @@ describe('開始と再開', () => {
 
   it('新規開始は初期装備ぶんまで HP / MP が満ちる', () => {
     const equipment: Record<string, string[]> = {}
-    restoreMagicite([member()], input(equipment))
+    restoreMagicite([member()], input(equipment), ['p1'])
     const [p] = fillInitialMagicite([member()], input(equipment))
     expect(p).toMatchObject({ hp: 120, mp: 16 })
   })
@@ -435,14 +435,14 @@ describe('restoreMagicite: セーブ再開', () => {
 
   it('セーブで他の人が持つ石は初期装備として入れず、持ち主のまま', () => {
     const equipment: Record<string, string[]> = { p2: ['big'] }
-    const r = restoreMagicite(two(), input(equipment))
+    const r = restoreMagicite(two(), input(equipment), ['p1', 'p2'])
     expect(equipment).toEqual({ p1: [], p2: ['big'] })
     expect(r.warnings).toEqual([])
   })
 
   it('石を外した人物の現在 HP / MP は最大値まで切り詰め、付け直しても戻らない', () => {
     const equipment = { p1: ['big'], p2: ['big'] }
-    const r = restoreMagicite(two({ hp: 120, mp: 16 }), input(equipment))
+    const r = restoreMagicite(two({ hp: 120, mp: 16 }), input(equipment), ['p1', 'p2'])
     expect(r.party[1]).toMatchObject({ hp: 100, mp: 10 })
     expect(applyGearStats([r.party[1]], input({ p2: ['big'] })).party[0]).toMatchObject({
       hp: 100,
@@ -452,7 +452,13 @@ describe('restoreMagicite: セーブ再開', () => {
 
   it('石を残した人物の現在 HP / MP は変えない', () => {
     const equipment = { p1: ['big'], p2: ['big'] }
-    const r = restoreMagicite(two({ hp: 120, mp: 16 }), input(equipment))
+    const r = restoreMagicite(two({ hp: 120, mp: 16 }), input(equipment), ['p1', 'p2'])
     expect(r.party[0]).toMatchObject({ hp: 120, mp: 16 })
+  })
+
+  it('重複は、セーブの並びが逆でも設定の [パーティ] の先の人物が持つ', () => {
+    const equipment = { p2: ['big'], p1: ['big'] }
+    restoreMagicite([...two()].reverse(), input(equipment), ['p1', 'p2'])
+    expect(equipment).toEqual({ p1: ['big'], p2: [] })
   })
 })

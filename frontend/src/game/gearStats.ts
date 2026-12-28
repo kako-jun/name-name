@@ -223,15 +223,16 @@ export function enforceMagiciteRule(
  * 開始・再開のときの魔石 (#1235)。セーブの装備列に規則（`enforceMagiciteRule`）をかけてから、人物のキーが無いところへ
  * `魔石:` の初期装備を入れる（全部外した人物の空の列や、刀・防具だけを持つ旧セーブの列には入れない）。
  * 他の人物が持っている石は入れない（セーブの指定を初期装備より優先する）。石を外したときは現在 HP / MP を
- * 新しい最大値まで切り詰める（残すと付け直したときに戻る）。`input.equipment` は書き換える
+ * 新しい最大値まで切り詰める（残すと付け直したときに戻る）。`input.equipment` は書き換える。
+ * 重複の優先順は `order`（設定の `[パーティ]` の順。セーブの並びではない）
  */
 export function restoreMagicite(
   party: readonly BattleEntity[],
-  input: GearStatsInput & { equipment: Record<string, string[]> }
+  input: GearStatsInput & { equipment: Record<string, string[]> },
+  order: readonly string[]
 ): { party: BattleEntity[]; warnings: string[] } {
   const { magicite, equipment } = input
   if (!magicite) return { party: [...party], warnings: [] }
-  const order = party.map((p) => p.id)
   const warnings = enforceMagiciteRule(equipment, magicite, order)
   const held = new Set(Object.values(equipment).flat())
   for (const [member, ids] of Object.entries(magicite.initial))

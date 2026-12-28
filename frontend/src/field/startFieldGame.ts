@@ -920,7 +920,11 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
   // 現在 HP / MP だけは絶対値（装備込みの最大値まで回復した値が、素の maxHp / maxMp を超えて残りうる）
   const gearStatsInput = { shop: config.gearShop, magicite: config.magicite, equipment }
   // 魔石 (#1235): 初期装備を入れ、1 人 1 つ・同じ石は 1 人だけの規則をかける
-  const magiciteLoaded = restoreMagicite(partyState, gearStatsInput)
+  const magiciteLoaded = restoreMagicite(
+    partyState,
+    gearStatsInput,
+    config.party.map((p) => p.id)
+  )
   partyState = magiciteLoaded.party
   for (const w of magiciteLoaded.warnings) console.warn(`[field] resume: ${w}`)
   if (magiciteLoaded.warnings.length > 0)
