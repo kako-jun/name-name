@@ -1243,6 +1243,9 @@ export class RaycastRenderer {
    *  - 有限でない角度は開始向きへ、有限でない位置は開始位置へ戻す
    *  - 現在点が通行不可なら、最寄りの通行可能タイル中心へ押し出す（同心リング探索）
    * 不変条件が保たれている通常プレイでは何も起きない。
+   * 「最寄り」はチェビシェフ距離のリング順で、同リング内は行優先スキャンの先勝ち
+   * （ユークリッド最短とは限らない）。押し出し先の妥当性には影響しない。
+   * playerPitch / playerJumpZ / playerVZ の NaN は移動を止めないため対象外。
    */
   private recoverPlayerState(): void {
     if (!Number.isFinite(this.playerAngle)) {
@@ -1251,11 +1254,15 @@ export class RaycastRenderer {
     if (!Number.isFinite(this.playerX) || !Number.isFinite(this.playerY)) {
       this.playerX = this.spawnX
       this.playerY = this.spawnY
+      // 強制移動なのでタイルまたぎ扱いしない (押し出し経路と同じく再初期化する)
+      this.prevTileInitialized = false
     }
     if (this.isPassable(this.playerX, this.playerY)) return
     const cx = Math.floor(this.playerX)
     const cy = Math.floor(this.playerY)
-    const maxRing = Math.max(this.mapWidth, this.mapHeight)
+    // 探索上限は宣言寸法と実タイル配列の大きい方 (寸法不一致マップでも全タイルを覆う)
+    const actualWidth = this.mapTiles.reduce((m, r) => Math.max(m, r.length), 0)
+    const maxRing = Math.max(this.mapWidth, this.mapHeight, actualWidth, this.mapTiles.length)
     for (let ring = 1; ring <= maxRing; ring++) {
       for (let ty = cy - ring; ty <= cy + ring; ty++) {
         for (let tx = cx - ring; tx <= cx + ring; tx++) {

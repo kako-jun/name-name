@@ -10,8 +10,10 @@
  * ことを、friday-1930 の町相当データで検証する。通常位置では何も起きないことも固定する。
  */
 import { describe, expect, it, vi } from 'vitest'
+import { Container } from 'pixi.js'
 import { RaycastRenderer } from './RaycastRenderer'
 import { TileType, type RPGProject } from '../types/rpg'
+import type { BattleEntity } from './spellDsl'
 
 vi.mock('./npcSpriteSheet', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./npcSpriteSheet')>()),
@@ -66,6 +68,10 @@ interface Internals {
   playerY: number
   playerAngle: number
   keys: Set<string>
+  prevTileX: number
+  prevTileY: number
+  prevTileInitialized: boolean
+  stepCounter: number
   updateMovement(dt: number): void
   isPassable(x: number, y: number): boolean
 }
@@ -118,6 +124,63 @@ describe('RaycastRenderer: 恒久スタックからの自己回復 (Issue #1276)
     i.updateMovement(1 / 60)
     expect(i.playerX).toBe(5.5)
     expect(i.playerY).toBe(7.5)
+  })
+
+  it('位置 NaN の回復はタイルまたぎ扱いしない（歩数・エンカウント抽選が走らない）', () => {
+    const i = loaded()
+    i.updateMovement(1 / 60) // prevTile を初期化
+    // 別タイルにいた履歴がある状態を再現してから NaN 化する
+    i.prevTileX = 2
+    i.prevTileY = 2
+    i.prevTileInitialized = true
+    i.stepCounter = 3
+    i.playerX = NaN
+    i.playerY = NaN
+    i.updateMovement(1 / 60)
+    expect(i.playerX).toBe(5.5)
+    expect(i.playerY).toBe(7.5)
+    // 強制移動を「1 歩」と数えない: 歩数は不変で prevTile は開始タイルに再初期化される
+    expect(i.stepCounter).toBe(3)
+    expect(i.prevTileX).toBe(5)
+    expect(i.prevTileY).toBe(7)
+  })
+
+  it('戦闘画面を畳むと battleBusy が解け、再び動ける（移動再開の担保）', () => {
+    const r = new RaycastRenderer()
+    const i = r as unknown as Internals & {
+      app: { stage: Container }
+      battleScreen: unknown
+      battleBusy: boolean
+      startBattle(enemies: BattleEntity[]): void
+      closeBattle(): void
+    }
+    i.app = { stage: new Container() }
+    const project = fridayProject()
+    project.party = {
+      hero: { id: 'hero', name: 'ゆうしゃ', hp: 20, mp: 4, atk: 5, def: 2, agi: 3 },
+    } as RPGProject['party']
+    r.load(project)
+    const enemy: BattleEntity = {
+      id: 'slime',
+      name: 'スライム',
+      hp: 5,
+      maxHp: 5,
+      mp: 0,
+      maxMp: 0,
+      atk: 1,
+      def: 0,
+      agi: 1,
+    } as BattleEntity
+    i.startBattle([enemy])
+    expect(i.battleScreen).not.toBeNull()
+    expect(i.battleBusy).toBe(true)
+    i.closeBattle()
+    expect(i.battleScreen).toBeNull()
+    expect(i.battleBusy).toBe(false)
+    const beforeY = i.playerY
+    i.keys.add('forward')
+    for (let f = 0; f < 30; f++) i.updateMovement(1 / 60)
+    expect(i.playerY).toBeLessThan(beforeY)
   })
 
   it('通常位置では回復処理は何もしない（非回帰）', () => {
