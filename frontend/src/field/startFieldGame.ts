@@ -192,6 +192,7 @@ import {
   fillInitialMagicite,
   growWithGear,
   removeGearStats,
+  seedInitialMagicite,
   type GearStatDelta,
 } from '../game/gearStats'
 import { ensureFontLoaded } from '../game/FontLoader'
@@ -916,8 +917,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
       ? structuredClone(resumed.equipment)
       : {}
   // 魔石の初期装備 (#1235)。装備列にその人物が無いときだけ入れる（全部外した人物は空の列が残るので入れ直さない）
-  for (const [member, ids] of Object.entries(config.magicite?.initial ?? {}))
-    if (!hasOwn(equipment, member)) safeAssign(equipment, member, [...ids])
+  seedInitialMagicite(equipment, config.magicite)
   // 装備の能力値 (#1234)。partyState は装備を含まない素の値のまま持ち（セーブもこの値）、戦闘に渡す味方とステータスの表示はここで装備を足して作る。
   // 現在 HP / MP だけは絶対値（装備込みの最大値まで回復した値が、素の maxHp / maxMp を超えて残りうる）
   const gearStatsInput = { shop: config.gearShop, magicite: config.magicite, equipment }

@@ -15,7 +15,12 @@ import type { FieldMenuContentDef, MenuEntry, MenuTab, StatusRow } from './field
 import { applyEffect, parseEffect, type BattleEntity, type EffectContext } from './spellDsl'
 import { buildAppStoreTabs, buildEquipContent, displayName, type GearMenuContext } from './gearMenu'
 import { hasOwn, safeAssign } from './ownProperty'
-import { buildMagiciteContent, MAGICITE_LABEL, type MagiciteMenuContext } from './magiciteMenu'
+import {
+  buildMagiciteContent,
+  equippedStones,
+  MAGICITE_LABEL,
+  type MagiciteMenuContext,
+} from './magiciteMenu'
 import { spellsForMember, type LevelUpDef } from './levelUp'
 
 /** 実行時の RPG 状態（メニューが読む分） */
@@ -433,14 +438,15 @@ export function buildStatusRows(rpg: LiveRpg): Record<string, StatusRow[]> {
     // 魔石は装備列に混ざっているので「ませき」の行に分ける (#1235)
     const stones = rpg.magicite?.magicite.stones
     const isStone = (id: string): boolean => !!stones && hasOwn(stones, id)
-    const eq = all.filter((id) => !isStone(id))
+    // 魔石を宣言したゲームでは、定義から消えた石（どこにも名前が無い id）を生の id で出さない
+    const isKnown = (id: string): boolean =>
+      hasOwn(itemNames, id) || !!rpg.gear?.cfg.entries.some((e) => e.id === id)
+    const eq = all.filter((id) => !isStone(id) && (!rpg.magicite || isKnown(id)))
     if (eq.length > 0) rows.push({ label: 'そうび', value: eq.map(nameOf).join('、') })
-    const worn = all.filter(isStone)
+    // 枠超過・装備可外で効いていない魔石は出さない
+    const worn = rpg.magicite ? equippedStones(rpg.magicite, m.id, all) : []
     if (worn.length > 0)
-      rows.push({
-        label: MAGICITE_LABEL,
-        value: worn.map((id) => (stones as NonNullable<typeof stones>)[id].name).join('、'),
-      })
+      rows.push({ label: MAGICITE_LABEL, value: worn.map((s) => s.name).join('、') })
     // 設定の `skills`（わざ）は全員共通の一覧。人物ごとの「そうぞうのやいば」などは定義側が `statusByParty` で差し込む
     if (rpg.skills.length > 0)
       rows.push({ label: 'わざ', value: rpg.skills.map((s) => s.name).join('、') })

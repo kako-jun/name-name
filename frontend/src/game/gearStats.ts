@@ -183,6 +183,18 @@ export function growWithGear(
 }
 
 /**
+ * `魔石:` の初期装備を装備列へ入れる (#1235)。人物のキーが無いときだけ（全部外した人物の空の列や、
+ * 刀・防具だけを持つ旧セーブの列には入れない）。`equipment` を書き換える
+ */
+export function seedInitialMagicite(
+  equipment: Record<string, string[]>,
+  magicite: FieldMagicite | undefined
+): void {
+  for (const [member, ids] of Object.entries(magicite?.initial ?? {}))
+    if (!hasOwn(equipment, member)) safeAssign(equipment, member, [...ids])
+}
+
+/**
  * 始めからの開始で、`魔石:` の初期装備がある味方の HP / MP を装備込みの最大値にする (#1235)。
  * 戦闘設定（戦闘サンプル）の魔石と同じく、最大値が増えた分は最初から満ちている。満タンでない値は変えない。渡した味方は書き換えない
  */

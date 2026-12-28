@@ -4,11 +4,12 @@
  * 装備列の計算は `equipment.ts` の `equipItem` / `unequipItem`、能力値は戦闘と同じ `resolveMemberEquipment`。
  * 宣言した魔石は、`装備可` の範囲で最初から選べる（入手の仕組みは無い）。
  */
-import { equipItem, resolveMemberEquipment, unequipItem } from './equipment'
+import { equipItem, resolveMemberEquipment, slotPlan, unequipItem } from './equipment'
 import { bonusDelta, EMPTY_SLOT_TEXT, formatDelta } from './gearMenu'
 import { magiciteMemberDef, type FieldMagicite } from './gearStats'
-import { totalEquipBonus } from './magicite'
+import { elementLayers, totalEquipBonus } from './magicite'
 import type { MenuEntry, StatusRow } from './fieldMenuScreens'
+import type { MagiciteDef } from '../types'
 import { hasOwn, safeAssign } from './ownProperty'
 
 /** 見出し行とステータス画面の行の名前 */
@@ -30,8 +31,8 @@ const listOf = (ctx: MagiciteMenuContext, member: string): string[] => [
   ...(hasOwn(ctx.equipment, member) ? ctx.equipment[member] : []),
 ]
 
-/** 装備列のうち、実際に枠に入っている魔石 */
-function equippedStones(ctx: MagiciteMenuContext, member: string, ids: readonly string[]) {
+/** 装備列のうち、実際に枠に入っていて効いている魔石（枠超過・装備可外・定義の無い id は含まない） */
+export function equippedStones(ctx: MagiciteMenuContext, member: string, ids: readonly string[]) {
   return resolveMemberEquipment(
     magiciteMemberDef(member, ctx.magicite),
     { magicites: ctx.magicite.stones },
@@ -50,7 +51,22 @@ export interface MagiciteChange {
   delta?: string
 }
 
-/** 魔石を付ける。装備中なら外す */
+/** 枠が無い人物の理由の文 */
+const NO_SLOT_TEXT = 'ませきの枠がありません'
+
+const hasNoSlot = (ctx: MagiciteMenuContext, member: string): boolean =>
+  slotPlan(magiciteMemberDef(member, ctx.magicite)).stones <= 0
+
+/** 能力値の変化の文。能力値が同じで属性だけ変わるときは、そう書く */
+function deltaText(before: readonly MagiciteDef[], after: readonly MagiciteDef[]): string {
+  const delta = bonusDelta(totalEquipBonus(before), totalEquipBonus(after))
+  const layers = (stones: readonly MagiciteDef[]) => elementLayers(stones).layers.sort().join()
+  if (Object.keys(delta).length === 0 && layers(before) !== layers(after))
+    return 'ぞくせいが かわります'
+  return formatDelta(delta)
+}
+
+/** 魔石を付ける。装備中なら外す。効いていない魔石（枠超過など）は、付け外しのときに列から除く */
 export function changeMagicite(
   ctx: MagiciteMenuContext,
   member: string,
@@ -60,23 +76,24 @@ export function changeMagicite(
   const fail = (notice: string): MagiciteChange => ({ ok: false, notice, equipment: before })
   if (!hasOwn(ctx.magicite.stones, id)) return fail('その魔石はありません')
   const stone = ctx.magicite.stones[id]
+  if (hasNoSlot(ctx, member)) return fail(NO_SLOT_TEXT)
   const worn = equippedStones(ctx, member, before)
   const removing = worn.some((s) => s.id === id)
+  // 効いていない魔石を残すと、枠の入れ替え先の判定に入らず付け替えできなくなる
+  const live = before.filter((e) => !hasOwn(ctx.magicite.stones, e) || worn.some((s) => s.id === e))
   let after: string[]
-  if (removing) after = unequipItem(before, id)
+  if (removing) after = unequipItem(live, id)
   else {
     const r = equipItem(
       magiciteMemberDef(member, ctx.magicite),
       { magicites: ctx.magicite.stones },
-      before.filter((e) => e !== id),
+      live,
       id
     )
     if (!r.ok) return fail(`${stone.name} は装備できません`)
     after = r.equipment
   }
-  const delta = formatDelta(
-    bonusDelta(totalEquipBonus(worn), totalEquipBonus(equippedStones(ctx, member, after)))
-  )
+  const delta = deltaText(worn, equippedStones(ctx, member, after))
   return {
     ok: true,
     notice: removing ? `${stone.name} を はずしました` : `${stone.name} を そうびしました`,
@@ -104,10 +121,12 @@ export function buildMagiciteContent(ctx: MagiciteMenuContext): {
         id: stone.id,
         label: stone.name,
         detail: equipped ? EQUIPPED_DETAIL : '',
-        enabled: true,
-        description: equipped
-          ? `${stone.name}  はずすと ${result}`
-          : `${stone.name}  そうびすると ${result}`,
+        enabled: !hasNoSlot(ctx, member),
+        description: hasNoSlot(ctx, member)
+          ? `${stone.name}  ${NO_SLOT_TEXT}`
+          : equipped
+            ? `${stone.name}  はずすと ${result}`
+            : `${stone.name}  そうびすると ${result}`,
       })
     }
     safeAssign(entriesByParty, member, rows)

@@ -60,10 +60,12 @@ export function monstersRaw(monsters: Readonly<Record<string, MonsterDef>>): Raw
   return out
 }
 
-/** `[パーティ]` のうち一枚絵フィールドの味方(BattleEntity)が読まないキー(記法名) */
-const UNUSED_PARTY_KEYS: ReadonlyArray<[string, (m: PartyMemberDef) => boolean]> = [
+/** `[パーティ]` のうち一枚絵フィールドの味方(BattleEntity)が読まないキー(記法名)。`装備:` は魔石の id だけ読む */
+const UNUSED_PARTY_KEYS: ReadonlyArray<
+  [string, (m: PartyMemberDef, stones: Readonly<Record<string, MagiciteDef>>) => boolean]
+> = [
   ['隊列', (m) => m.row !== undefined],
-  ['装備', (m) => (m.equipment?.length ?? 0) > 0],
+  ['装備', (m, stones) => (m.equipment ?? []).some((e) => !hasOwn(stones, e))],
   ['ジョブ', (m) => (m.jobs?.length ?? 0) > 0],
 ]
 
@@ -107,14 +109,16 @@ export function partyRaw(
     // 魔石 (#1235): 装備できない指定（宣言なし・装備可・枠超過）は読み込みで知らせて落とす
     const slots = slotPlan(m).stones
     if (m.magiciteSlots !== undefined || m.equipmentSlots !== undefined) r.magiciteSlots = slots
-    if (m.magicites && m.magicites.length > 0) {
-      const worn = resolveEquipped({ id, magicites: m.magicites, magiciteSlots: slots }, stones)
+    // `装備:` に書いた魔石の id は `魔石:` の後ろに続ける（戦闘の装備の解決と同じ順）
+    const listed = [...(m.magicites ?? []), ...(m.equipment ?? []).filter((e) => hasOwn(stones, e))]
+    if (listed.length > 0) {
+      const worn = resolveEquipped({ id, magicites: listed, magiciteSlots: slots }, stones)
       for (const w of worn.warnings) warnings.push(`[パーティ] ${w}`)
       if (worn.stones.length > 0) r.magicites = worn.stones.map((s) => s.id)
     }
     out.push(r)
     for (const [label, has] of UNUSED_PARTY_KEYS) {
-      if (has(m))
+      if (has(m, stones))
         warnings.push(`[パーティ ${id}] の ${label} は一枚絵フィールドでは使えません（無視します）`)
     }
   }
