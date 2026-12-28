@@ -100,8 +100,9 @@ describe('slotPlan: 枠の割り当て', () => {
     expect(p.counts.武器).toBe(MAX_SLOTS_PER_KIND)
   })
   it('魔石の枠: 魔石枠 > 装備枠の魔石の数 > 既定 1（0 は有効、上限あり）', () => {
-    expect(slotPlan({ id: 'a', equipmentSlots: ['魔石', '魔石'] }).stones).toBe(2)
-    expect(slotPlan({ id: 'a', equipmentSlots: ['魔石', '魔石'], magiciteSlots: 3 }).stones).toBe(3)
+    // 魔石は 1 人 1 つ (#1264)
+    expect(slotPlan({ id: 'a', equipmentSlots: ['魔石', '魔石'] }).stones).toBe(1)
+    expect(slotPlan({ id: 'a', equipmentSlots: ['魔石', '魔石'], magiciteSlots: 3 }).stones).toBe(1)
     expect(slotPlan({ id: 'a', equipmentSlots: ['魔石'], magiciteSlots: 0 }).stones).toBe(0)
     expect(slotPlan({ id: 'a', magiciteSlots: 999 }).stones).toBe(MAX_MAGICITE_SLOTS)
   })
@@ -286,7 +287,7 @@ describe('resolveMemberEquipment: 装備の解決', () => {
   })
 
   it('魔石だけの装備は resolveMemberMagicite と同じ結果（互換）', () => {
-    const def = { id: 'a', magicites: ['sea', 'sea2', 'twin'], magiciteSlots: 2 }
+    const def = { id: 'a', magicites: ['sea', 'sea2'] }
     const legacy = resolveMemberMagicite(def, { magicites: STONES, extraElements: { a: ['wind'] } })
     const unified = resolveMemberEquipment(def, {
       magicites: STONES,

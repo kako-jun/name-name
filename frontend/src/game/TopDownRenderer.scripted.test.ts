@@ -218,10 +218,11 @@ describe('魔石 (#889) は脚本の戦闘でも効く', () => {
     equipBonus: 'atk+50, hp+30',
   }
   const withSea = (rules: string[]): Partial<RPGProject> => ({
-    magicites: { sea: SEA },
+    // 同じ石は 1 人だけ (#1264) なので、ally には同じ中身の別の石
+    magicites: { sea: SEA, sea2: { ...SEA, id: 'sea2' } },
     party: {
       hero: { ...PARTY.hero, def: 0, magicites: ['sea'] },
-      ally: { ...PARTY.ally, def: 0, magicites: ['sea'] },
+      ally: { ...PARTY.ally, def: 0, magicites: ['sea2'] },
     },
     battleScripts: {
       duel: { id: 'duel', enemies: 'boss', party: ['hero'], rules },

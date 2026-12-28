@@ -43,6 +43,7 @@ const MASTER: Record<string, MagiciteDef> = {
   sea2: stone({ id: 'sea2', elements: ['water'] }),
   tiger: stone({ id: 'tiger', elements: ['fire'], mp: 5, equipBonus: 'atk+6', growth: 'atk+1' }),
   ice: stone({ id: 'ice', elements: ['ice'] }),
+  dual: stone({ id: 'dual', elements: ['water', 'fire'], equipBonus: 'hp+30, atk+8' }),
   only: stone({ id: 'only', elements: ['wind'], equippableBy: ['mage'] }),
   plain: stone({ id: 'plain' }),
 }
@@ -140,10 +141,10 @@ describe('装備時ボーナスと成長', () => {
 describe('魔石枠と装備の解決', () => {
   it('slotCount: 省略は 1、負・非整数・非有限は丸め、上限で頭打ち', () => {
     expect(slotCount({})).toBe(DEFAULT_MAGICITE_SLOTS)
-    expect(slotCount({ magiciteSlots: 3 })).toBe(3)
+    expect(slotCount({ magiciteSlots: 3 })).toBe(1) // 魔石は 1 人 1 つ (#1264)
     expect(slotCount({ magiciteSlots: 0 })).toBe(0)
     expect(slotCount({ magiciteSlots: -2 })).toBe(0)
-    expect(slotCount({ magiciteSlots: 2.9 })).toBe(2)
+    expect(slotCount({ magiciteSlots: 2.9 })).toBe(1)
     expect(slotCount({ magiciteSlots: Number.NaN })).toBe(DEFAULT_MAGICITE_SLOTS)
     expect(slotCount({ magiciteSlots: 99999 })).toBe(MAX_MAGICITE_SLOTS)
   })
@@ -152,19 +153,15 @@ describe('魔石枠と装備の解決', () => {
     expect(r.stones.map((s) => s.id)).toEqual(['sea'])
     expect(r.warnings).toEqual(["a: 魔石枠 1 を超えるため 'tiger' は装備できない"])
     const two = resolveEquipped({ id: 'a', magicites: ['sea', 'tiger'], magiciteSlots: 2 }, MASTER)
-    expect(two.stones.map((s) => s.id)).toEqual(['sea', 'tiger'])
-    expect(two.warnings).toEqual([])
+    expect(two.stones.map((s) => s.id)).toEqual(['sea'])
   })
   it('宣言の無い id・重複・装備可に無い味方は警告して捨てる（枠は消費しない）', () => {
-    const r = resolveEquipped(
-      { id: 'a', magicites: ['nope', 'sea', 'sea', 'only', 'tiger'], magiciteSlots: 2 },
-      MASTER
-    )
-    expect(r.stones.map((s) => s.id)).toEqual(['sea', 'tiger'])
+    const r = resolveEquipped({ id: 'a', magicites: ['nope', 'only', 'sea', 'sea'] }, MASTER)
+    expect(r.stones.map((s) => s.id)).toEqual(['sea'])
     expect(r.warnings.map((w) => w.split('魔石 ')[1]?.split(' ')[0] ?? w)).toEqual([
       "'nope'",
-      "'sea'",
       "'only'",
+      "'sea'",
     ])
     // 装備可に入っている味方は装備できる
     const mage = resolveEquipped({ id: 'mage', magicites: ['only'] }, MASTER)
@@ -217,11 +214,11 @@ describe('属性の層と耐性', () => {
 })
 
 describe('resolveMemberMagicite / applyMemberMagicite', () => {
-  const def = { id: 'a', magicites: ['sea', 'tiger'], magiciteSlots: 2 }
+  const def = { id: 'a', magicites: ['dual'] }
 
   it('装備時ボーナス・属性の層・耐性をまとめて返す', () => {
     const m = resolveMemberMagicite(def, { magicites: MASTER })
-    expect(m.stones.map((s) => s.id)).toEqual(['sea', 'tiger'])
+    expect(m.stones.map((s) => s.id)).toEqual(['dual'])
     expect(m.bonus).toEqual({ hp: 30, atk: 8 })
     expect(m.layers).toEqual(['water', 'fire'])
     expect(m.affinity).toEqual({ halve: ['water', 'fire'] })

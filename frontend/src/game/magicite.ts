@@ -26,8 +26,8 @@ export type StatBonus = Partial<Record<MagiciteStat, number>>
 
 /** 既定の魔石枠の数（`魔石枠:` を書かない味方）。FF6 と同じ 1 つ */
 export const DEFAULT_MAGICITE_SLOTS = 1
-/** 魔石枠の上限。誤記（`魔石枠: 99999`）で巨大な配列を作らないための安全弁 */
-export const MAX_MAGICITE_SLOTS = 8
+/** 魔石枠の上限。魔石は 1 人 1 つ (#1264) */
+export const MAX_MAGICITE_SLOTS = 1
 /** 属性の層の上限。魔石と防具の属性を合わせて 1 人 2 つまで（sit-by-me の決定）。超えた分は捨てる */
 export const MAX_ELEMENT_LAYERS = 2
 /** ボーナス 1 項目の絶対値の上限。誤記で能力値が溢れないための安全弁 */
@@ -125,7 +125,7 @@ export function applyLevelUp(
   return { ...growth, [memberId]: addBonus(prev, add) }
 }
 
-/** 魔石枠の数。省略は `DEFAULT_MAGICITE_SLOTS`。負・非整数は 0 以上の整数に丸め、`MAX_MAGICITE_SLOTS` で頭打ち */
+/** 魔石枠の数（0 か 1）。省略は `DEFAULT_MAGICITE_SLOTS`。負・非整数は 0 以上の整数に丸め、`MAX_MAGICITE_SLOTS` で頭打ち */
 export function slotCount(def: Pick<PartyMemberDef, 'magiciteSlots'>): number {
   const raw = def.magiciteSlots
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return DEFAULT_MAGICITE_SLOTS
@@ -134,7 +134,8 @@ export function slotCount(def: Pick<PartyMemberDef, 'magiciteSlots'>): number {
 
 /**
  * 味方が装備している魔石を決める。`ids` は装備の指定（`roster.equipment` の上書き、無ければ `def.magicites`）。
- * 定義の無い id・同じ石の重複・`装備可` に入っていない・枠を超える分は、警告して捨てる（書いた順に枠が埋まる）
+ * 定義の無い id・同じ石の重複・`装備可` に入っていない・枠を超える分は、警告して捨てる（書いた順に枠が埋まる）。
+ * 同じ石を別の味方が持てない規則は `gearStats.ts` の `enforceMagiciteRule` (#1264)
  */
 export function resolveEquipped(
   def: Pick<PartyMemberDef, 'id' | 'magicites' | 'magiciteSlots'>,

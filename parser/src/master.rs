@@ -772,7 +772,7 @@ fn collect_elements(label: &str, entries: &[(String, String)]) -> Vec<String> {
                     "[name-name-parser] warning: [{label}] の属性 '{token}' (無属性) は書けないため無視した"
                 ));
             } else if elements.contains(&token) {
-                // 同じ属性の重複は 1 つにまとめる（2 重の吸収は、魔石 2 個や防具との重なりで作る）
+                // 同じ属性の重複は 1 つにまとめる（2 重の吸収は、魔石と防具との重なりで作る）
             } else if elements.len() >= MAX_ELEMENTS_PER_DECL {
                 emit_warning(&format!(
                     "[name-name-parser] warning: [{label}] の属性は最大 {MAX_ELEMENTS_PER_DECL} つのため '{token}' は無視した"

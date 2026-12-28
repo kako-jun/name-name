@@ -63,8 +63,7 @@
       "atk": 18,
       "def": 3,
       "agi": 5,
-      "magicites": ["gate-stone", "plain-stone"],
-      "magiciteSlots": 2
+      "magicites": ["gate-stone"]
     }
   ],
   "enemies": [

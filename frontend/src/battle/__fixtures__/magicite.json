@@ -73,8 +73,7 @@
       "atk": 18,
       "def": 3,
       "agi": 5,
-      "magicites": ["sea", "tiger"],
-      "magiciteSlots": 2
+      "magicites": ["tiger"]
     },
     {
       "id": "mage",
@@ -85,8 +84,7 @@
       "def": 2,
       "agi": 5,
       "row": "back",
-      "magicites": ["sea", "spring"],
-      "magiciteSlots": 2
+      "magicites": ["spring"]
     }
   ],
   "enemies": [
