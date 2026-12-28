@@ -388,7 +388,7 @@ export interface SkillDef {
 
 /**
  * 召喚獣の演出の元 (#750)。戦闘の行動の記録（`BattleActionEvent.summon`）に載り、画面が登場の演出に使う。
- * 画像・効果音は素材の相対パス（無い／読めないときは名前の札だけで演出する）。
+ * 画像・効果音は素材の相対パス（絵が無い／読めないときは、絵の代わりに名前の札で演出する）。
  */
 export interface SummonCue {
   /** `[召喚獣 id]` の id */
