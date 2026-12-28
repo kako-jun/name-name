@@ -656,13 +656,14 @@ export class FieldMenuScreen extends Container {
     // 説明バー（上端）
     this.panel(C, sl.desc, lay)
     C.addChild(
-      this.text(
+      this.fitText(
         screenDescription(nav, ctx, notice),
         sl.fonts.desc,
         notice ? NOTICE_COLOR : WHITE,
         sl.desc.x + sl.desc.h * 0.4,
         sl.desc.y + sl.desc.h / 2,
-        'left'
+        'left',
+        sl.desc.w - sl.desc.h * 0.8
       )
     )
     // 指の列（階層ごとの選択位置。いまの階層は常時、上の階層は点滅 #1223）と、各階層の指の置き場
@@ -944,11 +945,27 @@ export class FieldMenuScreen extends Container {
     sl.header.forEach((r, i) => {
       const row = rows[i]
       if (!row) return
-      C.addChild(
-        this.text(row.label, sl.fonts.row, NOTICE_COLOR, r.x + r.h * 0.5, r.y + r.h / 2, 'left')
+      const inset = sl.fonts.row
+      const label = this.text(
+        row.label,
+        sl.fonts.row,
+        NOTICE_COLOR,
+        r.x + inset,
+        r.y + r.h / 2,
+        'left'
       )
+      C.addChild(label)
+      // 値は項目名に重ならない幅に収める
       C.addChild(
-        this.text(row.value, sl.fonts.row, WHITE, r.x + r.w - r.h * 0.5, r.y + r.h / 2, 'right')
+        this.fitText(
+          row.value,
+          sl.fonts.row,
+          WHITE,
+          r.x + r.w - inset,
+          r.y + r.h / 2,
+          'right',
+          r.w - inset * 3 - textWidth(label)
+        )
       )
     })
   }
@@ -1303,6 +1320,23 @@ export class FieldMenuScreen extends Container {
     t.position.set(x, y)
     t.eventMode = 'none'
     return t
+  }
+
+  /** `room` の幅を超える文は、超えた比率だけ字を縮めて作り直す */
+  private fitText(
+    s: string,
+    size: number,
+    color: number,
+    x: number,
+    y: number,
+    align: 'left' | 'center' | 'right',
+    room: number
+  ): PixiText {
+    const t = this.text(s, size, color, x, y, align)
+    const natural = textWidth(t)
+    if (natural <= room) return t
+    t.destroy()
+    return this.text(s, Math.max(1, size * (room / natural)), color, x, y, align)
   }
 
   /** 手の形カーソル (#744・#1067)。戦闘の手と同じ共通部品（右向き）を行の高さに合わせて拡大する。画像があれば画像、無ければドット絵。`cy` は文字の縦中心で、指の先をそこへ合わせる (#1188) */

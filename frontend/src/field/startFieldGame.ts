@@ -189,8 +189,10 @@ import { resolveGear, type GearState } from '../game/gearShop'
 import {
   applyGearStats,
   clampToGear,
+  fillInitialMagicite,
   growWithGear,
   removeGearStats,
+  restoreMagicite,
   type GearStatDelta,
 } from '../game/gearStats'
 import { ensureFontLoaded } from '../game/FontLoader'
@@ -916,7 +918,26 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
       : {}
   // 装備の能力値 (#1234)。partyState は装備を含まない素の値のまま持ち（セーブもこの値）、戦闘に渡す味方とステータスの表示はここで装備を足して作る。
   // 現在 HP / MP だけは絶対値（装備込みの最大値まで回復した値が、素の maxHp / maxMp を超えて残りうる）
-  const gearStatsInput = { shop: config.gearShop, equipment }
+  const gearStatsInput = { shop: config.gearShop, magicite: config.magicite, equipment }
+  // 魔石 (#1235): 初期装備を入れ、1 人 1 つ・同じ石は 1 人だけの規則をかける
+  const magiciteLoaded = restoreMagicite(
+    partyState,
+    gearStatsInput,
+    config.party.map((p) => p.id)
+  )
+  partyState = magiciteLoaded.party
+  for (const w of magiciteLoaded.warnings) console.warn(`[field] resume: ${w}`)
+  if (magiciteLoaded.warnings.length > 0)
+    setResumeNotice(
+      [
+        resumeNotice,
+        `魔石のセーブの一部を反映できませんでした\n${magiciteLoaded.warnings.join('\n')}`,
+      ]
+        .filter(Boolean)
+        .join('\n')
+    )
+  // 始めからなら、初期装備の魔石で増えた最大 HP / MP まで満たす (#1235)
+  if (!resumed) partyState = fillInitialMagicite(partyState, gearStatsInput)
   /** 装備込みの味方（戦闘を始めるときと同じ値。メニューの `prepare` のパーティ欄・ステータスの値に使う） */
   const equippedParty = (): BattleEntity[] => applyGearStats(partyState, gearStatsInput).party
   let gold = resumed ? resumed.gold : 0
@@ -1722,6 +1743,18 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
                   ...(config.battle.currencyName
                     ? { currencyName: config.battle.currencyName }
                     : {}),
+                },
+              }
+            : {}),
+          // ませき (#1235)。`[魔石]` があるゲームだけ
+          ...(config.magicite
+            ? {
+                magicite: {
+                  def: config.magicite,
+                  setEquipment: (member: string, list: string[]) => {
+                    safeAssign(equipment, member, list)
+                    partyState = clampToGear(partyState, gearStatsInput)
+                  },
                 },
               }
             : {}),

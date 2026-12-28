@@ -16,6 +16,7 @@ import type {
 } from './FieldMenuScreen'
 import {
   applyLiveContent,
+  isLiveMagicite,
   sortItemsByCategory,
   useFieldItem,
   useFieldSpell,
@@ -33,9 +34,11 @@ import type { GearShopConfig, GearState } from './gearShop'
 import {
   applyGearStats,
   removeGearStats,
+  type FieldMagicite,
   type GearStatDelta,
   type GearStatsInput,
 } from './gearStats'
+import { changeMagicite, type MagiciteMenuContext } from './magiciteMenu'
 
 /** 刀・防具の購入・持ち替えの接続 (#881)。`gearShop` を設定したゲームだけ渡す。正本（状態・所持金・装備列）は呼び出し側 */
 export interface FieldMenuGearDeps {
@@ -81,6 +84,11 @@ export interface FieldMenuRuntimeDeps {
   getEquipment(): Record<string, string[]>
   /** 刀・防具の売り物と購入・持ち替え (#881)。無いゲームは渡さない（アプリストア・そうびは枠だけ） */
   gear?: FieldMenuGearDeps
+  /** 魔石の付け外し (#1235)。`[魔石]` を宣言したゲームだけ渡す。装備列の正本は呼び出し側 */
+  magicite?: {
+    def: FieldMagicite
+    setEquipment(member: string, equipment: string[]): void
+  }
   /** 設定が変わったあとに呼ぶ（会話窓の速さなど、すぐ反映するもの） */
   onSettingsChanged?(settings: Readonly<Record<string, number>>): void
   rng?: () => number
@@ -138,6 +146,17 @@ export class FieldMenuRuntime {
     }
   }
 
+  private magiciteCtx(): MagiciteMenuContext | undefined {
+    const m = this.d.magicite
+    if (!m) return undefined
+    return {
+      magicite: m.def,
+      equipment: this.d.getEquipment(),
+      members: this.d.getParty().map((p) => p.id),
+      names: Object.fromEntries(this.d.getParty().map((p) => [p.id, p.name])),
+    }
+  }
+
   /** 装備込みの味方と足した分。`gearStats` が無ければ素の値のまま（足した分なし） */
   private equipped(): { party: BattleEntity[]; deltas: Record<string, GearStatDelta> } {
     const input = this.d.gearStats?.()
@@ -148,8 +167,10 @@ export class FieldMenuRuntime {
 
   private rpg(party: BattleEntity[] = this.equipped().party): LiveRpg {
     const gear = this.gearCtx()
+    const magicite = this.magiciteCtx()
     return {
       ...(gear ? { gear } : {}),
+      ...(magicite ? { magicite } : {}),
       party,
       items: this.d.items,
       inventory: this.d.getInventory(),
@@ -211,6 +232,14 @@ export class FieldMenuRuntime {
     const def = this.d.menu.items.find((i) => i.id === req.screen)
     if (!def || req.entryId === undefined) return null
     const kind = screenKindOfItem(def)
+    const m = this.d.magicite
+    if (m && isLiveMagicite(def, kind)) {
+      if (req.casterId === undefined) return null
+      const ctx = this.magiciteCtx() as MagiciteMenuContext
+      const r = changeMagicite(ctx, req.casterId, req.entryId)
+      if (r.ok) m.setEquipment(req.casterId, r.equipment)
+      return { ok: r.ok, notice: r.notice, items: this.items(), party: this.partyStats() }
+    }
     const g = this.d.gear
     if (g && (kind === 'appstore' || kind === 'equip')) {
       if (req.casterId === undefined) return null

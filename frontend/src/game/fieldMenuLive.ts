@@ -15,6 +15,12 @@ import type { FieldMenuContentDef, MenuEntry, MenuTab, StatusRow } from './field
 import { applyEffect, parseEffect, type BattleEntity, type EffectContext } from './spellDsl'
 import { buildAppStoreTabs, buildEquipContent, displayName, type GearMenuContext } from './gearMenu'
 import { hasOwn, safeAssign } from './ownProperty'
+import {
+  buildMagiciteContent,
+  equippedStones,
+  MAGICITE_LABEL,
+  type MagiciteMenuContext,
+} from './magiciteMenu'
 import { spellsForMember, type LevelUpDef } from './levelUp'
 
 /** 実行時の RPG 状態（メニューが読む分） */
@@ -34,6 +40,8 @@ export interface LiveRpg {
   equipment: Readonly<Record<string, string[]>>
   /** 刀・防具の売り物の状態 (#881)。`gearShop` を設定したゲームだけ（アプリストア・そうびの中身の元） */
   gear?: GearMenuContext
+  /** 魔石 (#1235)。`[魔石]` を宣言したゲームだけ（「ませき」の中身とステータスの行の元） */
+  magicite?: MagiciteMenuContext
 }
 
 // ---------------------------------------------------------------------------
@@ -426,8 +434,18 @@ export function buildStatusRows(rpg: LiveRpg): Record<string, StatusRow[]> {
       : (rpg.items.find((i) => i.id === id)?.name ?? id)
   for (const m of rpg.party) {
     const rows: StatusRow[] = []
-    const eq = hasOwn(rpg.equipment, m.id) ? rpg.equipment[m.id] : []
+    const all = hasOwn(rpg.equipment, m.id) ? rpg.equipment[m.id] : []
+    // 魔石は装備列に混ざっているので「ませき」の行に分ける (#1235)
+    const stones = rpg.magicite?.magicite.stones
+    const isStone = (id: string): boolean => !!stones && hasOwn(stones, id)
+    // 魔石を宣言したゲームでは、定義から消えた石（どこにも名前が無い id）を生の id で出さない
+    const isKnown = (id: string): boolean =>
+      hasOwn(itemNames, id) || !!rpg.gear?.cfg.entries.some((e) => e.id === id)
+    const eq = all.filter((id) => !isStone(id) && (!rpg.magicite || isKnown(id)))
     if (eq.length > 0) rows.push({ label: 'そうび', value: eq.map(nameOf).join('、') })
+    // 枠超過・装備可外で効いていない魔石は出さない
+    const worn = rpg.magicite ? equippedStones(rpg.magicite, m.id, all) : []
+    if (worn.length > 0) rows.push({ label: MAGICITE_LABEL, value: worn[0].name })
     // 設定の `skills`（わざ）は全員共通の一覧。人物ごとの「そうぞうのやいば」などは定義側が `statusByParty` で差し込む
     if (rpg.skills.length > 0)
       rows.push({ label: 'わざ', value: rpg.skills.map((s) => s.name).join('、') })
@@ -435,6 +453,16 @@ export function buildStatusRows(rpg: LiveRpg): Record<string, StatusRow[]> {
   }
   return out
 }
+
+/** 定義側が一覧の中身を書いた項目か */
+const hasAuthoredEntries = (d: FieldMenuItemDef): boolean => {
+  const c = d.content
+  return (c?.entries?.length ?? 0) > 0 || Object.keys(c?.entriesByParty ?? {}).length > 0
+}
+
+/** エンジンが中身を作る「ませき」の項目か（定義側が一覧を書いた項目は定義のまま） */
+export const isLiveMagicite = (d: FieldMenuItemDef, kind: string): boolean =>
+  d.id === 'magicite' && kind === 'party-list' && !hasAuthoredEntries(d)
 
 /** 定義側の行（固有素質など）を先に、実状態から作った行を後ろに足す */
 function mergeStatus(
@@ -459,6 +487,7 @@ export interface LiveContentInput {
  * - まほう（id: magic）: entries・entriesByParty が無いとき人物ごとの一覧を差し込む
  * - アプリストア（kind: appstore）: tabs が無く売り物の定義（`rpg.gear`）があるとき、刀／防具のタブを人物ごとの一覧で差し込む
  * - そうび（kind: equip）: entries・entriesByParty が無く売り物の定義があるとき、持っている品の一覧と 2 枠の見出しを差し込む
+ * - ませき（id: magicite）: 魔石の定義（`rpg.magicite`）があり entries・entriesByParty が無いとき、そうびと同じ形の画面（kind: equip）にする (#1235)
  * - ステータス（kind: status）: 実状態の行を足す（定義側の行が先）
  * - せってい（kind: config）: options が無いとき `configOptions` を差し込む
  */
@@ -483,8 +512,17 @@ export function applyLiveContent(
     const authoredTabs = !!c?.tabs?.some(
       (t) => t.entries.length > 0 || Object.keys(t.entriesByParty ?? {}).length > 0
     )
-    const authoredEquip =
-      (c?.entries?.length ?? 0) > 0 || Object.keys(c?.entriesByParty ?? {}).length > 0
+    const authoredEquip = hasAuthoredEntries(d)
+    if (input.rpg.magicite && isLiveMagicite(d, kind))
+      return {
+        ...d,
+        kind: 'equip',
+        content: {
+          description: 'ませきを変える人物を選んでください',
+          ...c,
+          ...buildMagiciteContent(input.rpg.magicite),
+        },
+      }
     if (kind === 'appstore' && input.rpg.gear && !authoredTabs)
       return { ...d, content: { ...c, tabs: buildAppStoreTabs(input.rpg.gear) } }
     if (kind === 'equip' && input.rpg.gear && !authoredEquip)

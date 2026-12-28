@@ -3,7 +3,7 @@
  * 画像は URL で指す（相対 URL は設定 JSON の URL を基準に解決。assetBaseUrl があれば RPG の画像と同じく
  * `${base}/images/...` に解決する (#746/#785)）。
  */
-import { hasOwn } from '../game/ownProperty'
+import { hasOwn, safeAssign } from '../game/ownProperty'
 import { parseEncounterGroup } from '../game/enemyGroup'
 import {
   formatEncounterGroupErrors,
@@ -31,6 +31,8 @@ import { WARP_DEFAULTS, type WarpEffectKind, type WarpTiming } from '../game/fie
 import { ASSIST_DEFAULTS, type AssistConfig } from '../game/fieldAssist'
 import { parseFieldMenuConfig, type FieldMenuConfig } from '../game/fieldMenu'
 import { parseGearShopConfig, type GearShopConfig } from '../game/gearShop'
+import { enforceMagiciteRule, type FieldMagicite } from '../game/gearStats'
+import { parseMagicites } from '../battle/configMagicite'
 import type { ShakeConfig } from '../game/fieldMotion'
 import type { EncounterStepConfig, SceneEncounter } from '../game/fieldEncounter'
 import type { MonsterDef } from '../types'
@@ -364,6 +366,8 @@ export interface FieldConfig {
    * 未指定・不正は undefined＝キーなし（従来どおり）。UI（アプリストア）は #881 段階2
    */
   gearShop?: GearShopConfig
+  /** 魔石 (#1235)。`magicites`（`[魔石]` と同じキーの配列）と `party[].magicites` / `magiciteSlots`。宣言しないゲームは無し */
+  magicite?: FieldMagicite
   /**
    * UI 部品の画像 (#1067・#1087)。`ui: { handImage?, selectMarkImage?, markScale? }`（URL は他の画像と同じく assetBaseUrl 基準）。
    * `handImage` = 手のカーソル（右向きの絵。フィールドメニューと戦闘メニュー共通）、`selectMarkImage` = 「選択中」の円錐（頂点が下）、
@@ -922,6 +926,35 @@ export function parseConfig(
       if (lu.value) levelUp[partyIdAt(m, i)] = lu.value
     }
   }
+  const stonesParsed = parseMagicites(raw.magicites)
+  if (!stonesParsed.ok) return fail(stonesParsed.error)
+  const magiciteWarnings: string[] = []
+  let magicite: FieldMagicite | undefined
+  if (Object.keys(stonesParsed.value).length > 0) {
+    magicite = { stones: stonesParsed.value, slots: {}, initial: {} }
+    const members = Array.isArray(raw.party) ? raw.party : []
+    for (let i = 0; i < members.length; i++) {
+      const m = members[i]
+      if (!isObj(m)) continue
+      const pid = partyIdAt(m, i)
+      const slots = m.magiciteSlots
+      if (slots !== undefined) {
+        if (slots !== 0 && slots !== 1)
+          return fail(`party[${i}].magiciteSlots は 0 か 1 が必要です（魔石は 1 人 1 つ）`)
+        safeAssign(magicite.slots, pid, slots)
+      }
+      const ids = m.magicites
+      if (ids === undefined) continue
+      if (!Array.isArray(ids) || !ids.every((x): x is string => typeof x === 'string'))
+        return fail(`party[${i}].magicites は文字列の配列が必要です`)
+      safeAssign(magicite.initial, pid, [...ids])
+    }
+    // 1 人 1 つ・同じ石は 1 人だけ。先の人物を優先する
+    const order = members.map((m, i) => partyIdAt(m, i))
+    magiciteWarnings.push(...enforceMagiciteRule(magicite.initial, magicite, order, true))
+    for (const [pid, ids] of Object.entries(magicite.initial))
+      if (ids.length === 0) delete magicite.initial[pid]
+  }
   if (party.length === 0) {
     party.push({
       id: 'hero',
@@ -1024,7 +1057,7 @@ export function parseConfig(
   if (b.atbMode !== undefined && b.atbMode !== 'wait' && b.atbMode !== 'active')
     return fail(`battle.atbMode は "wait" か "active": ${JSON.stringify(b.atbMode)}`)
   // front では効かない設定の組（静かに無視されるので警告する。読み込みは成功のまま）
-  const warnings: string[] = [...monsterWarnings]
+  const warnings: string[] = [...monsterWarnings, ...magiciteWarnings]
   let currencyName: string | undefined
   if (b.currencyName !== undefined) {
     if (typeof b.currencyName === 'string' && b.currencyName.trim() !== '')
@@ -1204,6 +1237,12 @@ export function parseConfig(
   warnings.push(...menuParsed.warnings)
   const gearShopParsed = parseGearShopConfig(raw.gearShop)
   warnings.push(...gearShopParsed.warnings)
+  // 装備列は魔石と店の品で共通なので、同じ id は魔石として扱われて店の品が装備できない
+  for (const e of gearShopParsed.value?.entries ?? [])
+    if (magicite && hasOwn(magicite.stones, e.id))
+      warnings.push(
+        `id "${e.id}" は魔石と gearShop の品の両方にあります（装備列では魔石として扱います。どちらかの id を変えてください）`
+      )
   // 刀のアビリティの突き合わせ: `skills` に無い特技を指していたら、また刀のアビリティがあるのにどの刀にも挙がっていない `skills` があれば知らせる（書き漏れ）
   const bladeEntries = (gearShopParsed.value?.entries ?? []).filter((e) => e.kind === 'blade')
   const gated = new Set<string>()
@@ -1358,6 +1397,7 @@ export function parseConfig(
       ...(tiltShift ? { tiltShift } : {}),
       ...(ui ? { ui } : {}),
       ...(menuParsed.value ? { menu: menuParsed.value } : {}),
+      ...(magicite ? { magicite } : {}),
       ...(gearShopParsed.value
         ? {
             // 一覧の画像のパスは他の画像と同じ規則で URL にする（アプリストアの品。派生画像は未作成で、無ければ文字だけ）
