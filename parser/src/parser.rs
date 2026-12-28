@@ -1124,19 +1124,11 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                         let cmd_line = lines[pos].trim();
                         // [フィールド終了] (#1100)。値なし。呼び出し位置へ戻らず、`[フィールド: …]` の次の行へ進むだけ
                         if cmd_line == "[フィールド終了]" {
-                            if let Some(char) = pending_dialog_char.take() {
-                                if !pending_dialog_lines.is_empty() {
-                                    commands.push(EventCommand::Dialog {
-                                        character: Some(char),
-                                        text: std::mem::take(&mut pending_dialog_lines),
-                                    });
-                                }
-                            } else if !pending_dialog_lines.is_empty() {
-                                commands.push(EventCommand::Dialog {
-                                    character: None,
-                                    text: std::mem::take(&mut pending_dialog_lines),
-                                });
-                            }
+                            flush_pending_dialog(
+                                &mut commands,
+                                &mut pending_dialog_char,
+                                &mut pending_dialog_lines,
+                            );
                             commands.push(EventCommand::FieldEnd);
                             pos += 1;
                             continue;
@@ -1146,19 +1138,11 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                             .strip_prefix("[ワープ:")
                             .and_then(|r| r.strip_suffix(']'))
                         {
-                            if let Some(char) = pending_dialog_char.take() {
-                                if !pending_dialog_lines.is_empty() {
-                                    commands.push(EventCommand::Dialog {
-                                        character: Some(char),
-                                        text: std::mem::take(&mut pending_dialog_lines),
-                                    });
-                                }
-                            } else if !pending_dialog_lines.is_empty() {
-                                commands.push(EventCommand::Dialog {
-                                    character: None,
-                                    text: std::mem::take(&mut pending_dialog_lines),
-                                });
-                            }
+                            flush_pending_dialog(
+                                &mut commands,
+                                &mut pending_dialog_char,
+                                &mut pending_dialog_lines,
+                            );
                             let name = rest.trim();
                             if name.is_empty() || name.contains(char::is_whitespace) {
                                 emit_warning(&format!(
@@ -1179,19 +1163,11 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                             .strip_prefix("[場面移動:")
                             .and_then(|r| r.strip_suffix(']'))
                         {
-                            if let Some(char) = pending_dialog_char.take() {
-                                if !pending_dialog_lines.is_empty() {
-                                    commands.push(EventCommand::Dialog {
-                                        character: Some(char),
-                                        text: std::mem::take(&mut pending_dialog_lines),
-                                    });
-                                }
-                            } else if !pending_dialog_lines.is_empty() {
-                                commands.push(EventCommand::Dialog {
-                                    character: None,
-                                    text: std::mem::take(&mut pending_dialog_lines),
-                                });
-                            }
+                            flush_pending_dialog(
+                                &mut commands,
+                                &mut pending_dialog_char,
+                                &mut pending_dialog_lines,
+                            );
                             if let Some(Event::Field {
                                 scene,
                                 x,
@@ -1217,20 +1193,11 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                         if let Some(rest) = cmd_line.strip_prefix("[NPC移動:") {
                             if rest.ends_with(']') {
                                 // flush pending dialog
-                                if let Some(char) = pending_dialog_char.take() {
-                                    if !pending_dialog_lines.is_empty() {
-                                        commands.push(EventCommand::Dialog {
-                                            character: Some(char),
-                                            text: std::mem::take(&mut pending_dialog_lines),
-                                        });
-                                    }
-                                    // text が空の場合は話者行だけで終わったとみなし、skip
-                                } else if !pending_dialog_lines.is_empty() {
-                                    commands.push(EventCommand::Dialog {
-                                        character: None,
-                                        text: std::mem::take(&mut pending_dialog_lines),
-                                    });
-                                }
+                                flush_pending_dialog(
+                                    &mut commands,
+                                    &mut pending_dialog_char,
+                                    &mut pending_dialog_lines,
+                                );
                                 let inner = rest.trim_end_matches(']').trim();
                                 if let Some(cmd) = parse_npc_move_command(inner) {
                                     commands.push(cmd);
@@ -1242,19 +1209,11 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                         // [待機: N]
                         if let Some(rest) = cmd_line.strip_prefix("[待機:") {
                             if rest.ends_with(']') {
-                                if let Some(char) = pending_dialog_char.take() {
-                                    if !pending_dialog_lines.is_empty() {
-                                        commands.push(EventCommand::Dialog {
-                                            character: Some(char),
-                                            text: std::mem::take(&mut pending_dialog_lines),
-                                        });
-                                    }
-                                } else if !pending_dialog_lines.is_empty() {
-                                    commands.push(EventCommand::Dialog {
-                                        character: None,
-                                        text: std::mem::take(&mut pending_dialog_lines),
-                                    });
-                                }
+                                flush_pending_dialog(
+                                    &mut commands,
+                                    &mut pending_dialog_char,
+                                    &mut pending_dialog_lines,
+                                );
                                 let ms_str = rest.trim_end_matches(']').trim();
                                 if let Ok(ms) = ms_str.parse::<u32>() {
                                     commands.push(EventCommand::Wait { ms });
@@ -1266,19 +1225,11 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                         // [戦闘: <id>] (#741)。脚本制御の戦闘 `[戦闘 <id>]` を始めて、終わるまで待つ
                         if let Some(rest) = cmd_line.strip_prefix("[戦闘:") {
                             if rest.ends_with(']') {
-                                if let Some(char) = pending_dialog_char.take() {
-                                    if !pending_dialog_lines.is_empty() {
-                                        commands.push(EventCommand::Dialog {
-                                            character: Some(char),
-                                            text: std::mem::take(&mut pending_dialog_lines),
-                                        });
-                                    }
-                                } else if !pending_dialog_lines.is_empty() {
-                                    commands.push(EventCommand::Dialog {
-                                        character: None,
-                                        text: std::mem::take(&mut pending_dialog_lines),
-                                    });
-                                }
+                                flush_pending_dialog(
+                                    &mut commands,
+                                    &mut pending_dialog_char,
+                                    &mut pending_dialog_lines,
+                                );
                                 let id = rest.trim_end_matches(']').trim();
                                 if id.is_empty() {
                                     emit_warning(
@@ -1296,19 +1247,11 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                             .strip_prefix("[買い物:")
                             .and_then(|r| r.strip_suffix(']'))
                         {
-                            if let Some(char) = pending_dialog_char.take() {
-                                if !pending_dialog_lines.is_empty() {
-                                    commands.push(EventCommand::Dialog {
-                                        character: Some(char),
-                                        text: std::mem::take(&mut pending_dialog_lines),
-                                    });
-                                }
-                            } else if !pending_dialog_lines.is_empty() {
-                                commands.push(EventCommand::Dialog {
-                                    character: None,
-                                    text: std::mem::take(&mut pending_dialog_lines),
-                                });
-                            }
+                            flush_pending_dialog(
+                                &mut commands,
+                                &mut pending_dialog_char,
+                                &mut pending_dialog_lines,
+                            );
                             let items: Vec<String> = rest
                                 .split([',', '、', '，'])
                                 .map(str::trim)
@@ -1360,19 +1303,11 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                         }
                         // > テキスト → Narration
                         if cmd_line.starts_with("> ") {
-                            if let Some(char) = pending_dialog_char.take() {
-                                if !pending_dialog_lines.is_empty() {
-                                    commands.push(EventCommand::Dialog {
-                                        character: Some(char),
-                                        text: std::mem::take(&mut pending_dialog_lines),
-                                    });
-                                }
-                            } else if !pending_dialog_lines.is_empty() {
-                                commands.push(EventCommand::Dialog {
-                                    character: None,
-                                    text: std::mem::take(&mut pending_dialog_lines),
-                                });
-                            }
+                            flush_pending_dialog(
+                                &mut commands,
+                                &mut pending_dialog_char,
+                                &mut pending_dialog_lines,
+                            );
                             let mut narr_lines: Vec<String> = Vec::new();
                             while pos < len {
                                 let l = lines[pos].trim();
@@ -1388,20 +1323,11 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                         }
                         // **キャラ**: → Dialog speaker
                         if cmd_line.starts_with("**") && is_speaker_line(cmd_line) {
-                            if let Some(char) = pending_dialog_char.take() {
-                                if !pending_dialog_lines.is_empty() {
-                                    commands.push(EventCommand::Dialog {
-                                        character: Some(char),
-                                        text: std::mem::take(&mut pending_dialog_lines),
-                                    });
-                                }
-                                // text が空の場合は話者行だけで終わったとみなし、skip
-                            } else if !pending_dialog_lines.is_empty() {
-                                commands.push(EventCommand::Dialog {
-                                    character: None,
-                                    text: std::mem::take(&mut pending_dialog_lines),
-                                });
-                            }
+                            flush_pending_dialog(
+                                &mut commands,
+                                &mut pending_dialog_char,
+                                &mut pending_dialog_lines,
+                            );
                             let after_stars = &cmd_line[2..];
                             let name_end = after_stars.find("**").unwrap_or(after_stars.len());
                             pending_dialog_char = Some(after_stars[..name_end].to_string());
@@ -1410,19 +1336,11 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                         }
                         // empty line flushes dialog
                         if cmd_line.is_empty() {
-                            if let Some(char) = pending_dialog_char.take() {
-                                if !pending_dialog_lines.is_empty() {
-                                    commands.push(EventCommand::Dialog {
-                                        character: Some(char),
-                                        text: std::mem::take(&mut pending_dialog_lines),
-                                    });
-                                }
-                            } else if !pending_dialog_lines.is_empty() {
-                                commands.push(EventCommand::Dialog {
-                                    character: None,
-                                    text: std::mem::take(&mut pending_dialog_lines),
-                                });
-                            }
+                            flush_pending_dialog(
+                                &mut commands,
+                                &mut pending_dialog_char,
+                                &mut pending_dialog_lines,
+                            );
                             pos += 1;
                             continue;
                         }
@@ -4556,6 +4474,21 @@ const KNOWN_DIRECTIVE_HEADS: &[&str] = &[
     "ジョブ",
     "パーティ",
 ];
+
+/// `[イベント]` 内のコマンドの前に、溜めている台詞を確定する。本文の無い話者行は捨てる。
+fn flush_pending_dialog(
+    commands: &mut Vec<EventCommand>,
+    speaker: &mut Option<String>,
+    lines: &mut Vec<String>,
+) {
+    let character = speaker.take();
+    if !lines.is_empty() {
+        commands.push(EventCommand::Dialog {
+            character,
+            text: std::mem::take(lines),
+        });
+    }
+}
 
 /// `[イベント]` ブロック内でだけ解釈されるコロン付きコマンド（`[NPC移動: …]` `[戦闘: …]`）なら、その名前を返す。
 /// コロンなしの `[戦闘 id]`（マスターデータのブロック）や `[NPC …]`（NPC ブロック）は含まない。

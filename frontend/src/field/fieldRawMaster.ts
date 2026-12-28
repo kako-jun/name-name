@@ -214,6 +214,8 @@ export function itemsRaw(items: Readonly<Record<string, ItemDef>>): Raw[] {
     put(r, 'category', it.category)
     put(r, 'fieldUse', it.fieldUse)
     if (it.key === true) r.key = true
+    // 店 (#1085): 鍵は 1 つだけ
+    if (it.kind === '鍵') r.unique = true
     out.push(r)
   }
   return out

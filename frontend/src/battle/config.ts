@@ -734,6 +734,7 @@ export function parseMenuList<T extends BattleSpellEntry | BattleItemEntry | Bat
         ...(typeof r.category === 'string' && r.category ? { category: r.category } : {}),
         ...(typeof r.fieldUse === 'boolean' ? { fieldUse: r.fieldUse } : {}),
         ...(r.key === true ? { key: true } : {}),
+        ...(r.unique === true ? { unique: true } : {}),
         // 店 (#1085) の値段。0 以上の整数だけ（それ以外は値段なし = 買えない）
         ...(typeof r.price === 'number' && Number.isSafeInteger(r.price) && r.price >= 0
           ? { price: r.price }

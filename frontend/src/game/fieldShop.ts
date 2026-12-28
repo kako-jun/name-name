@@ -3,7 +3,9 @@
  * （一覧 → 「買う／やめる」の確認）にそのまま載せる。DOM / PixiJS に触れない。
  * 値段は `[アイテム]` の `価格`。刀・防具（`売り物:`）は `items` に入らないので、ここでは扱わない（アプリストア #881 だけ）。
  */
+import type { EventCommand } from '../types'
 import type { BattleItemEntry } from './battleMenu'
+import type { FieldScriptEvents } from './fieldScript'
 import type { FieldMenuItemDef } from './fieldMenu'
 import type { FieldUseOutcome, FieldUseRequest } from './FieldMenuScreen'
 import type { MenuEntry } from './fieldMenuScreens'
@@ -50,8 +52,11 @@ export function createFieldShop(
     const inv = deps.getInventory()
     return hasOwn(inv, id) ? inv[id] : 0
   }
+  const soldOut = (item: BattleItemEntry): boolean =>
+    !!(item.key || item.unique) && owned(item.id) > 0
   /** 買えない理由。買えるなら undefined */
   const blocked = (item: BattleItemEntry): string | undefined => {
+    if (soldOut(item)) return '売り切れです'
     if (item.price === undefined) return '値段が決まっていません'
     if (owned(item.id) >= MAX_OWNED_PER_ITEM) return 'これ以上持てません'
     if (deps.getGold() < item.price)
@@ -70,7 +75,11 @@ export function createFieldShop(
     return {
       id: item.id,
       label: item.name,
-      detail: item.price === undefined ? '値段未定' : formatPrice(item.price, deps.currencyName),
+      detail: soldOut(item)
+        ? '売り切れ'
+        : item.price === undefined
+          ? '値段未定'
+          : formatPrice(item.price, deps.currencyName),
       enabled: reason === undefined,
       description: reason === undefined ? about : `${item.name}  ${reason}`,
     }
@@ -106,4 +115,72 @@ export function createFieldShop(
     )
   }
   return { screen, use }
+}
+
+export interface FieldShopControllerDeps extends FieldShopDeps {
+  /** 店の画面を開き、閉じたら resolve する */
+  openScreen(screen: FieldMenuItemDef): Promise<void>
+}
+
+/** 開いている店の持ち主。`startFieldGame` は脚本の `[買い物:]` を `openShop` へ、画面の「買う」を `use` へ渡す */
+export function createFieldShopController(deps: FieldShopControllerDeps): {
+  openShop(ids: readonly string[]): Promise<void>
+  /** 店を開いていなければ null（メニューの項目の「使う」へ回す） */
+  use(req: FieldUseRequest): FieldUseOutcome | null
+} {
+  let shop: FieldShop | null = null
+  return {
+    async openShop(ids) {
+      if (shop) {
+        console.warn('[field] 店はすでに開いています（読み飛ばします）')
+        return
+      }
+      shop = createFieldShop(ids, deps)
+      if (!shop) return
+      try {
+        await deps.openScreen(shop.screen())
+      } finally {
+        shop = null
+      }
+    },
+    use: (req) => (shop ? shop.use(req) : null),
+  }
+}
+
+/**
+ * 脚本の読み込み時に `[買い物:]` を確かめる。開けない買い物（`[メニュー]` なし・並ぶ品が無い）は取り除き、
+ * 買い物だけの NPC が固定の `line` に戻るようにする。`events` は書き換えない
+ */
+export function checkShopCommands(
+  events: FieldScriptEvents,
+  items: readonly BattleItemEntry[],
+  hasMenu: boolean
+): { events: FieldScriptEvents; warnings: string[] } {
+  const warnings: string[] = []
+  const out: FieldScriptEvents = new Map()
+  for (const [name, commands] of events) {
+    const where = `[field] [イベント ${name}] の [買い物:]`
+    out.set(
+      name,
+      commands.flatMap<EventCommand>((c) => {
+        if (c.type !== 'Shop') return [c]
+        if (!hasMenu) {
+          warnings.push(`${where} には [メニュー] が必要です（読み飛ばします）`)
+          return []
+        }
+        const known = c.items.filter((id) => {
+          const item = items.find((i) => i.id === id)
+          if (!item)
+            warnings.push(
+              `${where} の "${id}" は店で売れる [アイテム] にありません（並べません。刀・防具はアプリストアだけ）`
+            )
+          else if (item.price === undefined)
+            warnings.push(`${where} の "${id}" に 価格 がありません（買えません）`)
+          return !!item
+        })
+        return known.length > 0 ? [{ ...c, items: known }] : []
+      })
+    )
+  }
+  return { events: out, warnings }
 }

@@ -96,6 +96,8 @@ export class FieldMenuHost {
   private opening = false
   /** 店 (#1085) を閉じたときに呼ぶ */
   private shopClosed: (() => void) | null = null
+  /** 画面の演出が終わるのを待っている店。待つ間は `busy` にしない（演出を進めるのは呼び出し側の ticker） */
+  private waitingShop: FieldMenuItemDef | null = null
   private settings: Record<string, number> = {}
   private pointerBlocked = false
   private lastInfo = ''
@@ -120,16 +122,38 @@ export class FieldMenuHost {
 
   /**
    * 店 (#1085)。脚本のイベント・会話の最中に開くので「会話中は開けない」だけを外す。
-   * 閉じたら resolve する（開けなかったときはすぐ resolve）
+   * 戦闘の終了・場面移動・ワープの演出中は、終わってから開く（`tick`）。閉じたら resolve する（開けなかったときは警告してすぐ resolve）
    */
   openShop(shop: FieldMenuItemDef): Promise<void> {
-    if (this.busy || !this.canOpenIn(true)) return Promise.resolve()
+    if (this.shopClosed || this.busy) {
+      this.warnShop()
+      return Promise.resolve()
+    }
     return new Promise((resolve) => {
       this.shopClosed = resolve
-      void this.openScreen(() => this.canOpenIn(true), shop).then((opened) => {
-        if (!opened) this.finishShop()
-      })
+      this.waitingShop = shop
+      this.openWaitingShop()
     })
+  }
+
+  private openWaitingShop(): void {
+    const shop = this.waitingShop
+    if (!shop) return
+    const s = this.d.fieldState()
+    if (s.battleTransition || s.transition || s.warp) return
+    this.waitingShop = null
+    const failed = (): void => {
+      this.warnShop()
+      this.finishShop()
+    }
+    if (this.busy || !this.canOpenIn(true)) return failed()
+    void this.openScreen(() => this.canOpenIn(true), shop).then((opened) => {
+      if (!opened) failed()
+    })
+  }
+
+  private warnShop(): void {
+    console.warn('[field-menu] 店を開けませんでした（読み飛ばします）')
   }
 
   private canOpenIn(inEvent: boolean): boolean {
@@ -259,6 +283,7 @@ export class FieldMenuHost {
    * （呼び出し側はフィールドの時間・入力を進めない）。プレイ時間は塞いでいても進む（情報帯に反映する）。
    */
   tick(dtMs: number): boolean {
+    this.openWaitingShop()
     this.syncButton()
     if (!this.busy) return false
     if (this.d.screen.isOpen || this.d.screen.transitioning) {

@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createFieldShop, SHOP_SCREEN_ID, type FieldShopDeps } from './fieldShop'
+import {
+  checkShopCommands,
+  createFieldShop,
+  createFieldShopController,
+  SHOP_SCREEN_ID,
+  type FieldShopDeps,
+} from './fieldShop'
+import { resolveNpcCommands, resolveTriggerCommands, type FieldScriptEvents } from './fieldScript'
+import { itemsRaw } from '../field/fieldRawMaster'
+import { buildRpgSaveSlot, type RpgSaveState } from './rpgSave'
+import type { ItemDef } from '../types'
 import { stepFieldMenu, type FieldMenuCtx, type FieldMenuState } from './fieldMenu'
 import { initialNav, resolveContent, type NavFocus } from './fieldMenuScreens'
 
@@ -87,5 +97,90 @@ describe('店 (#1085)', () => {
     expect(stepFieldMenu(at('list'), { type: 'back' }, ctx).effect).toBe('closed')
     const r = stepFieldMenu(at('confirm'), { type: 'back' }, ctx)
     expect(r.state).toMatchObject({ open: true, nav: { focus: 'list' } })
+  })
+})
+
+describe('店: 1 つだけの品 (#1085)', () => {
+  it.each([{ key: true }, { unique: true }])('%o は 1 つ持つと売り切れ', (flag) => {
+    const { state, deps } = setup(1000)
+    const shop = createFieldShop(['k'], {
+      ...deps,
+      items: [{ id: 'k', name: '鍵', price: 10, ...flag }],
+    })!
+    expect(shop.use(buy('k')).ok).toBe(true)
+    expect(shop.use(buy('k'))).toMatchObject({ ok: false, notice: '売り切れです' })
+    expect(state).toEqual({ gold: 990, inventory: { k: 1 } })
+    expect(rows(shop)[0]).toMatchObject({ enabled: false, detail: '売り切れ' })
+  })
+
+  it('[アイテム] の 種別 鍵 は unique になる', () => {
+    const items = { k: { id: 'k', name: '鍵', kind: '鍵' } as ItemDef }
+    expect(itemsRaw(items)[0]).toMatchObject({ unique: true })
+  })
+})
+
+describe('checkShopCommands: 読み込み時の確認 (#1085)', () => {
+  const items = [
+    { id: 'a', name: '品A', price: 100 },
+    { id: 'b', name: '品B' },
+  ]
+  const shopOnly = (...ids: string[]): FieldScriptEvents =>
+    new Map([['e', [{ type: 'Shop' as const, items: ids }]]])
+
+  it('[買い物:] だけのイベントは NPC でもトリガーでも起きる', () => {
+    const { events, warnings } = checkShopCommands(shopOnly('a'), items, true)
+    expect(warnings).toEqual([])
+    expect(resolveNpcCommands('e', events)).toEqual([{ type: 'Shop', items: ['a'] }])
+    expect(resolveTriggerCommands('e', events)).toEqual([{ type: 'Shop', items: ['a'] }])
+  })
+
+  it('id 誤り・価格なしは警告する', () => {
+    const { events, warnings } = checkShopCommands(shopOnly('a', 'x', 'b'), items, true)
+    expect(warnings).toHaveLength(2)
+    expect(events.get('e')).toEqual([{ type: 'Shop', items: ['a', 'b'] }])
+  })
+
+  it.each([
+    ['全 id が無効', shopOnly('x'), true],
+    ['[メニュー] なし', shopOnly('a'), false],
+  ])('%s の買い物だけの NPC は固定の line に戻る', (_, source, hasMenu) => {
+    const { events, warnings } = checkShopCommands(source, items, hasMenu)
+    expect(warnings.length).toBeGreaterThan(0)
+    expect(resolveNpcCommands('e', events, () => {})).toBeUndefined()
+    expect(source.get('e')).toHaveLength(1)
+  })
+})
+
+describe('createFieldShopController (#1085)', () => {
+  it('開いている間だけ「買う」を受け、所持金・所持品を書き戻してセーブに載る', async () => {
+    const { state, deps } = setup()
+    let close: () => void = () => {}
+    const c = createFieldShopController({
+      ...deps,
+      openScreen: () => new Promise<void>((res) => (close = res)),
+    })
+    expect(c.use(buy('a'))).toBeNull()
+    const p = c.openShop(['a'])
+    expect(c.use(buy('a'))?.ok).toBe(true)
+    close()
+    await p
+    expect(c.use(buy('a'))).toBeNull()
+    const saved = buildRpgSaveSlot({
+      version: 1,
+      party: [],
+      items: state.inventory,
+      equipment: {},
+      gold: state.gold,
+    } as RpgSaveState)
+    expect(saved.rpg).toMatchObject({ gold: 150, items: { a: 1 } })
+  })
+
+  it('品が無ければ画面を開かない', async () => {
+    const { deps } = setup()
+    const openScreen = vi.fn(async () => {})
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await createFieldShopController({ ...deps, openScreen }).openShop(['x'])
+    expect(openScreen).not.toHaveBeenCalled()
+    warn.mockRestore()
   })
 })

@@ -51,6 +51,8 @@ export interface BattleItemEntry extends ItemExecution {
   key?: boolean
   /** 店 (#1085) で買うときの値段（`[アイテム]` の `価格`）。無ければ買えない。戦闘は読まない */
   price?: number
+  /** 店 (#1085) で 1 つしか持てない品（`種別: 鍵`）。`key` の品も同じ */
+  unique?: boolean
 }
 
 /** 「わざ」(#873) の候補。`SkillExecution`（エンジンへ渡す形）に一覧用の id を足したもの。MP は持たない */

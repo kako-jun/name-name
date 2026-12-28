@@ -317,4 +317,29 @@ describe('Shop (#1085)', () => {
     expect(dialogBox.show).toHaveBeenCalled()
     warn.mockRestore()
   })
+
+  it.each(['destroy', 'run'] as const)(
+    '店を開いている間の %s のあと、閉じても古い続きは動かない',
+    async (how) => {
+      const dialogBox = makeDialogBox()
+      let close: () => void = () => {}
+      const openShop = vi.fn(() => new Promise<void>((res) => (close = res)))
+      const r = new EventRunner(
+        dialogBox as unknown as DialogBox,
+        makeNpcMover(),
+        undefined,
+        undefined,
+        undefined,
+        { openShop }
+      )
+      r.run(commands)
+      if (how === 'destroy') r.destroy()
+      else r.run([{ type: 'Wait', ms: 100000 }])
+      close()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(dialogBox.show).not.toHaveBeenCalled()
+      r.destroy()
+    }
+  )
 })

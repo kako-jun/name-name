@@ -196,7 +196,7 @@ import {
   restoreMagicite,
   type GearStatDelta,
 } from '../game/gearStats'
-import { createFieldShop, type FieldShop } from '../game/fieldShop'
+import { checkShopCommands, createFieldShopController } from '../game/fieldShop'
 import { ensureFontLoaded } from '../game/FontLoader'
 import { loadUiTexture } from '../game/uiImages'
 import { MENU_IMAGE_TIMEOUT_MS, loadMenuFont, waitUpTo } from '../game/menuFont'
@@ -660,7 +660,12 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
   const companionTex = (rCompanion as PromiseFulfilledResult<Partial<Record<Facing, Texture[]>>>)
     .value
   const emotionSheets = (rEmotion as PromiseFulfilledResult<Awaited<typeof pEmotion>>).value
-  const scriptEvents = (rScript as PromiseFulfilledResult<Awaited<typeof pScript>>).value
+  const loadedEvents = (rScript as PromiseFulfilledResult<Awaited<typeof pScript>>).value
+  // 店 (#1085): 開けない `[買い物:]` はここで取り除く（買い物だけの NPC は固定の line になる）
+  const shopCheck = loadedEvents
+    ? checkShopCommands(loadedEvents, config.items, !!config.menu)
+    : undefined
+  const scriptEvents = shopCheck?.events
   /** 左右反転して描く向き (#811)。反転元の画像を共有する */
   const flipped = new Set<Facing8>()
   for (const f of DIAGONAL_FACINGS) {
@@ -686,6 +691,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
           scriptWarnings.push(
             `[field] 場面 ${sid} のトリガーの [イベント ${t.event}] が見つかりません（何も起こしません）`
           )
+    scriptWarnings.push(...(shopCheck?.warnings ?? []))
     for (const w of scriptWarnings) console.warn(w)
     if (scriptWarnings.length > 0)
       showError([configNotice(config), ...scriptWarnings].filter(Boolean).join('\n'))
@@ -1094,32 +1100,20 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     return npcMoves.start(npc, { x, y }, resolveNpcSpeed(speed) * config.encounter.stepDistance)
   }
   // ---- 店 (#1085) ----
-  /** 開いている店。画面の「買う」はこれが受ける */
-  let shop: FieldShop | null = null
-  const openShop = async (ids: readonly string[]): Promise<void> => {
-    if (!menuHost) {
-      console.warn('[field] [買い物:] には [メニュー] が必要です（読み飛ばします）')
-      return
-    }
-    shop = createFieldShop(ids, {
-      items: config.items,
-      getInventory: () => inventory,
-      setInventory: (inv) => {
-        inventory = inv
-      },
-      getGold: () => gold,
-      setGold: (g) => {
-        gold = g
-      },
-      ...(config.battle.currencyName ? { currencyName: config.battle.currencyName } : {}),
-    })
-    if (!shop) return
-    try {
-      await menuHost.openShop(shop.screen())
-    } finally {
-      shop = null
-    }
-  }
+  const shopController = createFieldShopController({
+    items: config.items,
+    getInventory: () => inventory,
+    setInventory: (inv) => {
+      inventory = inv
+    },
+    getGold: () => gold,
+    setGold: (g) => {
+      gold = g
+    },
+    ...(config.battle.currencyName ? { currencyName: config.battle.currencyName } : {}),
+    // `[メニュー]` の無いゲームの `[買い物:]` は読み込み時に取り除いてある（`checkShopCommands`）
+    openScreen: (screen) => menuHost?.openShop(screen) ?? Promise.resolve(),
+  })
   // 会話の実行器 (#841 段階2)。NpcMove (#1073)・Battle (#1073)・SceneMove (#1072) は下のホストが実行する
   const conversation = new FieldConversation(
     dialogBox,
@@ -1142,7 +1136,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
         showEmotion
       ),
       { moveScene: (to, x, y, dir) => moveSceneFromEvent(to, x, y, dir) },
-      { openShop }
+      { openShop: (ids) => shopController.openShop(ids) }
     )
   )
   const startTalk = (npc: NpcRuntime): void => {
@@ -1811,7 +1805,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
         ...(config.menuExp ? { exp: true } : {}),
         transition: menuCfg.transition,
         onClose: () => menuHost?.onScreenClosed(),
-        onUse: (req) => (shop ? shop.use(req) : (menuRuntime?.use(req) ?? null)),
+        onUse: (req) => shopController.use(req) ?? menuRuntime?.use(req) ?? null,
         onSort: () => menuRuntime?.sort() ?? null,
         onSetting: (key, value) => menuRuntime?.setSetting(key, value),
         onLoad: (slot) => {
