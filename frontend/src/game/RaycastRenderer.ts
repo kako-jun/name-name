@@ -2203,8 +2203,12 @@ export class RaycastRenderer {
     for (const npc of this.npcs) {
       const sheet = npc.sheet
       if (!sheet) continue
-      if (sheet.frames < 2) continue
-      const frame = Math.floor((nowMs + npc.phaseOffset) / NPC_ANIM_PERIOD_MS) % sheet.frames
+      // 1 フレームだけのシートでも向きの行は切り替える（NpcMove 後の向きを絵に反映する）。
+      // フレームの周期切り替えだけが 2 フレーム以上を必要とする
+      const frame =
+        sheet.frames < 2
+          ? 0
+          : Math.floor((nowMs + npc.phaseOffset) / NPC_ANIM_PERIOD_MS) % sheet.frames
       const row = directionToRow(npc.direction)
       npc.sprite.texture = sheet.textures[row][frame]
     }

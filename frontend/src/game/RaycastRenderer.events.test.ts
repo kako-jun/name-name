@@ -7,7 +7,7 @@
  * EventRunner は本物を使い、DialogBox への表示と inputLocked の遷移を観測する。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Container } from 'pixi.js'
+import { Container, Texture } from 'pixi.js'
 import { RaycastRenderer } from './RaycastRenderer'
 import type { EventRunner } from './eventRunner'
 import type { BattleResult } from './loot'
@@ -69,6 +69,7 @@ interface Internals {
   tryTalk(): void
   snapStep(forward: number): void
   updateMovement(dt: number): void
+  updateNpcAnimations(nowMs: number): void
   handleKeyDown(e: KeyboardEvent): void
   handleMenuSelect(id: string): void
   handleTap(): void
@@ -243,6 +244,39 @@ describe('RaycastRenderer: NPC scene のイベント実行 (#1080)', () => {
     expect(i.npcs[0].direction).toBe('down')
     // 移動が終わるとイベントが次へ進む
     expect(i.dialogBox!.shown).toEqual([{ name: '', text: 'うごいた' }])
+    i.handleKeyDown(enter())
+    expect(i.inputLocked).toBe(false)
+  })
+
+  it('NpcMove 後の向きが 1 フレームシートのスプライト行にも反映される', async () => {
+    const { i } = makeRenderer({
+      npcs: [npcData({ scene: 'walk' })],
+      rpgEvents: [
+        {
+          name: 'walk',
+          commands: [
+            { type: 'NpcMove', npc: 'ガイド', x: 0, y: 0, speed: 100 },
+            { type: 'Narration', text: ['うごいた'] },
+          ],
+        },
+      ],
+    })
+    // 1 フレーム × 4 方向のシートを差し込む（行順は down / left / right / up）
+    const rows = [new Texture(), new Texture(), new Texture(), new Texture()]
+    const npc = i.npcs[0] as unknown as {
+      sheet: { frames: number; textures: Texture[][] } | null
+      sprite: { texture: Texture }
+      direction: string
+    }
+    npc.sheet = { frames: 1, textures: rows.map((t) => [t]) }
+    i.updateNpcAnimations(0)
+    expect(npc.sprite.texture).toBe(rows[0]) // 初期向き down
+
+    i.tryTalk() // 左へ 1 タイル移動するイベント
+    await vi.waitFor(() => expect(i.npcs[0].x).toBe(0.5), { timeout: 3000, interval: 10 })
+    expect(npc.direction).toBe('left')
+    i.updateNpcAnimations(0)
+    expect(npc.sprite.texture).toBe(rows[1]) // left の行に切り替わる
     i.handleKeyDown(enter())
     expect(i.inputLocked).toBe(false)
   })
