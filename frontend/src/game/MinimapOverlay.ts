@@ -60,6 +60,10 @@ export class MinimapOverlay extends Container {
   /** 直近の map 寸法（再描画判定に使う） */
   private mapW = 0
   private mapH = 0
+  /** 直近に渡された NPC リスト（#1275）。setMap で origin / tilePx が確定したときに
+   * 再描画するため保持する。保持しないと「setMap より先に setNpcs が呼ばれた」
+   * 順序（RaycastRenderer.load の初回経路）で NPC が永久に描かれない */
+  private lastNpcs: ReadonlyArray<UiNpcData> = []
 
   constructor(screenWidth: number, screenHeight: number, options: MinimapOptions = {}) {
     super()
@@ -102,16 +106,24 @@ export class MinimapOverlay extends Container {
     this.recomputeOrigin()
     this.drawBackground()
     this.drawTiles(tiles)
+    // #1275: setNpcs が setMap より先に呼ばれていた場合、tilePx 確定後にここで描き直す
+    this.drawNpcs()
   }
 
   /**
    * NPC の色付きドットを描く。マップ寸法を変えていなければ毎フレでも安価。
+   * リストは保持し、setMap のたびに再描画する（呼び出し順に依存しない、#1275）。
    */
   setNpcs(npcs: ReadonlyArray<UiNpcData>): void {
+    this.lastNpcs = npcs
+    this.drawNpcs()
+  }
+
+  private drawNpcs(): void {
     this.npcsLayer.clear()
     if (this.tilePx <= 0) return
     const r = Math.max(1, this.tilePx * MARKER_RADIUS_RATIO)
-    for (const npc of npcs) {
+    for (const npc of this.lastNpcs) {
       const cx = this.originX + (npc.x + 0.5) * this.tilePx
       const cy = this.originY + (npc.y + 0.5) * this.tilePx
       this.npcsLayer.circle(cx, cy, r).fill({ color: npc.color, alpha: 1 })
