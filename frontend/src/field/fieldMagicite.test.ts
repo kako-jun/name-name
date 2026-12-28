@@ -254,7 +254,7 @@ describe('partyRaw: 装備: に書いた魔石', () => {
     const warnings: string[] = []
     partyRaw(def({ equipment: ['big', 'vest'] }), ['p1'], warnings, {}, magicite.stones)
     expect(warnings).toEqual([
-      '[パーティ p1] の 装備 は一枚絵フィールドでは使えません（無視します）',
+      "[パーティ p1] の 装備 の 'vest' は一枚絵フィールドでは使えません（無視します）",
     ])
   })
 })
@@ -322,5 +322,44 @@ describe('parser → buildFieldRaw → parseConfig の通し', () => {
   it('魔石を宣言しないゲームには magicite を持たせない', () => {
     const r = parseConfig(minimalWorld, 'https://x.test/field.html')
     expect(r.ok && 'magicite' in r.value).toBe(false)
+  })
+})
+
+describe('定義側が中身を書いた「ませき」', () => {
+  it('選んでもエンジンは装備を変えない', () => {
+    const setEquipment = vi.fn()
+    const rt = new FieldMenuRuntime({
+      menu: {
+        items: [{ id: 'magicite', label: 'ませき', content: { entries: [{ label: 'x' }] } }],
+        transition: { ...DEFAULT_MENU_TRANSITION },
+      },
+      items: [],
+      spells: [],
+      skills: [],
+      bgm: false,
+      se: false,
+      getParty: () => [member()],
+      setParty: () => {},
+      getInventory: () => ({}),
+      setInventory: () => {},
+      getEquipment: () => ({}),
+      magicite: { def: magicite, setEquipment },
+    })
+    expect(rt.use({ screen: 'magicite', entryId: 'big', casterId: 'p1' })).toBeNull()
+    expect(setEquipment).not.toHaveBeenCalled()
+  })
+})
+
+describe('魔石と gearShop の品の id の衝突', () => {
+  it('読み込みで警告する', () => {
+    const r = parseConfig(
+      {
+        ...minimalWorld,
+        magicites: [{ id: 'vest', name: '石' }],
+        gearShop: { entries: [{ id: 'vest', kind: 'armor', price: 1 }] },
+      },
+      'https://x.test/field.html'
+    )
+    expect(r.ok && r.value.warnings?.filter((w) => w.includes('"vest"'))).toHaveLength(1)
   })
 })

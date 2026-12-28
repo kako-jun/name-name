@@ -1243,6 +1243,12 @@ export function parseConfig(
   warnings.push(...menuParsed.warnings)
   const gearShopParsed = parseGearShopConfig(raw.gearShop)
   warnings.push(...gearShopParsed.warnings)
+  // 装備列は魔石と店の品で共通なので、同じ id は魔石として扱われて店の品が装備できない
+  for (const e of gearShopParsed.value?.entries ?? [])
+    if (magicite && hasOwn(magicite.stones, e.id))
+      warnings.push(
+        `id "${e.id}" は魔石と gearShop の品の両方にあります（装備列では魔石として扱います。どちらかの id を変えてください）`
+      )
   // 刀のアビリティの突き合わせ: `skills` に無い特技を指していたら、また刀のアビリティがあるのにどの刀にも挙がっていない `skills` があれば知らせる（書き漏れ）
   const bladeEntries = (gearShopParsed.value?.entries ?? []).filter((e) => e.kind === 'blade')
   const gated = new Set<string>()

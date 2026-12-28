@@ -15,6 +15,11 @@ import { hasOwn, safeAssign } from './ownProperty'
 /** 見出し行とステータス画面の行の名前 */
 export const MAGICITE_LABEL = 'ませき'
 
+/** 見出し・ステータスの行の名前。1 枠 1 行なので、2 行以上あるときは番号を付ける */
+export function magiciteRowLabel(index: number, total: number): string {
+  return total > 1 ? `${MAGICITE_LABEL}${index + 1}` : MAGICITE_LABEL
+}
+
 /** 装備中の行の右端の文字 */
 export const EQUIPPED_DETAIL = '装備中'
 
@@ -130,12 +135,16 @@ export function buildMagiciteContent(ctx: MagiciteMenuContext): {
       })
     }
     safeAssign(entriesByParty, member, rows)
-    safeAssign<StatusRow[]>(headerByParty, member, [
-      {
-        label: MAGICITE_LABEL,
-        value: worn.length === 0 ? EMPTY_SLOT_TEXT : worn.map((s) => s.name).join('、'),
-      },
-    ])
+    // 見出しは 1 枠 1 行（空き枠も出して、付け外しで一覧の位置が動かないようにする）。枠が無い人物も 1 行
+    const slots = Math.max(1, slotPlan(magiciteMemberDef(member, ctx.magicite)).stones)
+    safeAssign<StatusRow[]>(
+      headerByParty,
+      member,
+      Array.from({ length: slots }, (_, i) => ({
+        label: magiciteRowLabel(i, slots),
+        value: worn[i]?.name ?? EMPTY_SLOT_TEXT,
+      }))
+    )
   }
   return { entriesByParty, headerByParty }
 }

@@ -118,8 +118,13 @@ export function partyRaw(
     }
     out.push(r)
     for (const [label, has] of UNUSED_PARTY_KEYS) {
-      if (has(m, stones))
-        warnings.push(`[パーティ ${id}] の ${label} は一枚絵フィールドでは使えません（無視します）`)
+      if (!has(m, stones)) continue
+      // `装備:` に魔石が混ざるときは、使われないのは魔石でない id だけ
+      const mixed = label === '装備' && m.equipment?.some((e) => hasOwn(stones, e))
+      const what = mixed
+        ? `装備 の '${m.equipment?.filter((e) => !hasOwn(stones, e)).join("', '")}'`
+        : label
+      warnings.push(`[パーティ ${id}] の ${what} は一枚絵フィールドでは使えません（無視します）`)
     }
   }
   return out

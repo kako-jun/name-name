@@ -140,3 +140,22 @@ describe('ステータス画面の行', () => {
     ])
   })
 })
+
+describe('1 枠 1 行', () => {
+  const headerOf = (c: MagiciteMenuContext) => buildMagiciteContent(c).headerByParty.p
+
+  it('見出しは枠の数だけ行を出し、空き枠も示す', () => {
+    expect(headerOf(ctx({ p: ['a'] }, { p: 3 }))).toEqual([
+      { label: 'ませき1', value: 'A石' },
+      { label: 'ませき2', value: 'なし' },
+      { label: 'ませき3', value: 'なし' },
+    ])
+  })
+
+  it('ステータスの行は装備している石ごとに分ける', () => {
+    expect(statusOf(ctx({ p: ['a', 'b'] }, { p: 2 }))).toEqual([
+      { label: 'ませき1', value: 'A石' },
+      { label: 'ませき2', value: 'B石' },
+    ])
+  })
+})

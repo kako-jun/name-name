@@ -16,6 +16,7 @@ import type {
 } from './FieldMenuScreen'
 import {
   applyLiveContent,
+  isLiveMagicite,
   sortItemsByCategory,
   useFieldItem,
   useFieldSpell,
@@ -231,7 +232,7 @@ export class FieldMenuRuntime {
     if (!def || req.entryId === undefined) return null
     const kind = screenKindOfItem(def)
     const m = this.d.magicite
-    if (m && def.id === 'magicite' && kind === 'party-list') {
+    if (m && isLiveMagicite(def, kind)) {
       if (req.casterId === undefined) return null
       const ctx = this.magiciteCtx() as MagiciteMenuContext
       const r = changeMagicite(ctx, req.casterId, req.entryId)

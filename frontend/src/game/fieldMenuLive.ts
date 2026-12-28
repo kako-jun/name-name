@@ -18,7 +18,7 @@ import { hasOwn, safeAssign } from './ownProperty'
 import {
   buildMagiciteContent,
   equippedStones,
-  MAGICITE_LABEL,
+  magiciteRowLabel,
   type MagiciteMenuContext,
 } from './magiciteMenu'
 import { spellsForMember, type LevelUpDef } from './levelUp'
@@ -445,8 +445,8 @@ export function buildStatusRows(rpg: LiveRpg): Record<string, StatusRow[]> {
     if (eq.length > 0) rows.push({ label: 'そうび', value: eq.map(nameOf).join('、') })
     // 枠超過・装備可外で効いていない魔石は出さない
     const worn = rpg.magicite ? equippedStones(rpg.magicite, m.id, all) : []
-    if (worn.length > 0)
-      rows.push({ label: MAGICITE_LABEL, value: worn.map((s) => s.name).join('、') })
+    // 1 枠 1 行（連結すると 8 枠で画面からはみ出す）
+    worn.forEach((s, i) => rows.push({ label: magiciteRowLabel(i, worn.length), value: s.name }))
     // 設定の `skills`（わざ）は全員共通の一覧。人物ごとの「そうぞうのやいば」などは定義側が `statusByParty` で差し込む
     if (rpg.skills.length > 0)
       rows.push({ label: 'わざ', value: rpg.skills.map((s) => s.name).join('、') })
@@ -454,6 +454,16 @@ export function buildStatusRows(rpg: LiveRpg): Record<string, StatusRow[]> {
   }
   return out
 }
+
+/** 定義側が一覧の中身を書いた項目か */
+const hasAuthoredEntries = (d: FieldMenuItemDef): boolean => {
+  const c = d.content
+  return (c?.entries?.length ?? 0) > 0 || Object.keys(c?.entriesByParty ?? {}).length > 0
+}
+
+/** エンジンが中身を作る「ませき」の項目か（定義側が一覧を書いた項目は定義のまま） */
+export const isLiveMagicite = (d: FieldMenuItemDef, kind: string): boolean =>
+  d.id === 'magicite' && kind === 'party-list' && !hasAuthoredEntries(d)
 
 /** 定義側の行（固有素質など）を先に、実状態から作った行を後ろに足す */
 function mergeStatus(
@@ -503,9 +513,8 @@ export function applyLiveContent(
     const authoredTabs = !!c?.tabs?.some(
       (t) => t.entries.length > 0 || Object.keys(t.entriesByParty ?? {}).length > 0
     )
-    const authoredEquip =
-      (c?.entries?.length ?? 0) > 0 || Object.keys(c?.entriesByParty ?? {}).length > 0
-    if (d.id === 'magicite' && kind === 'party-list' && input.rpg.magicite && !authoredEquip)
+    const authoredEquip = hasAuthoredEntries(d)
+    if (input.rpg.magicite && isLiveMagicite(d, kind))
       return {
         ...d,
         kind: 'equip',
