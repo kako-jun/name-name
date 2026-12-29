@@ -391,9 +391,6 @@ export class RaycastRenderer {
       fontSize: 18,
       // raycast_palette 指定時は窓もパレット色（背景・名前・枠・本文・帯）にする (#1297)。
       // 未指定は従来の紺窓・黄名前のまま
-      bgColor: this.chromeColors?.bg ?? 0x000033,
-      nameColor: this.chromeColors?.name ?? 0xffe066,
-      nameSeparateBox: false,
       ...(this.chromeColors
         ? {
             frameColor: this.chromeColors.frame,
@@ -401,6 +398,9 @@ export class RaycastRenderer {
             ffBandColors: this.chromeColors.bands,
           }
         : {}),
+      bgColor: this.chromeColors?.bg ?? 0x000033,
+      nameColor: this.chromeColors?.name ?? 0xffe066,
+      nameSeparateBox: false,
       // frontmatter `dialog_style: ff` の作品だけ FF 風の窓（上部固定・名前なし・改ページ）(#840)。未指定は従来の下部の窓
       ...fieldDialogOptions({ dialogStyle: this.dialogStyle }),
     })

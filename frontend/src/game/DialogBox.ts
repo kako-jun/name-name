@@ -579,7 +579,7 @@ export class DialogBox extends Container {
     this.portraitFrame = new Graphics()
     const portraitY = this.boxY + PORTRAIT_Y_OFFSET
     this.portraitFrame.rect(PORTRAIT_X, portraitY, PORTRAIT_SIZE, PORTRAIT_SIZE)
-    this.portraitFrame.fill({ color: 0x000000, alpha: 0.6 })
+    this.portraitFrame.fill({ color: this.portraitFillColor(), alpha: 0.6 })
     this.portraitFrame.stroke({ width: 2, color: this.frameColor ?? 0xffffff })
     this.portraitFrame.visible = false
     this.addChild(this.portraitFrame)
@@ -1136,7 +1136,7 @@ export class DialogBox extends Container {
       const portraitY = this.boxY + PORTRAIT_Y_OFFSET
       this.portraitFrame.clear()
       this.portraitFrame.rect(PORTRAIT_X, portraitY, PORTRAIT_SIZE, PORTRAIT_SIZE)
-      this.portraitFrame.fill({ color: 0x000000, alpha: 0.6 })
+      this.portraitFrame.fill({ color: this.portraitFillColor(), alpha: 0.6 })
       this.portraitFrame.stroke({ width: 2, color: this.frameColor ?? 0xffffff })
     }
 
@@ -2202,6 +2202,14 @@ export class DialogBox extends Container {
     this.boxW = r.width
     this.boxH = r.height
     this.padding = r.padding
+  }
+
+  /**
+   * 顔枠の内側の塗り色。従来は黒。パレット窓 (#1297、frameColor 指定時) は黒が
+   * パレット外になるため、窓の背景色（= パレットの最暗色）に寄せる
+   */
+  private portraitFillColor(): number {
+    return this.frameColor !== undefined ? this.bgColor : 0x000000
   }
 
   private drawBackground(): void {

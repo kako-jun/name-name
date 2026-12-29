@@ -24,6 +24,7 @@ interface ChromeInternals {
   bg: { context: { instructions: GraphicsInstr[] } }
   nameBox: { context: { instructions: GraphicsInstr[] } }
   ffBands: { context: { instructions: GraphicsInstr[] } } | null
+  portraitFrame: { context: { instructions: GraphicsInstr[] } }
   dialogText: { style: { fill: unknown; dropShadow: unknown } }
   indicatorGlyph: { style: { fill: unknown } }
   ffCursor: { style: { fill: unknown; dropShadow: unknown } } | null
@@ -33,6 +34,7 @@ const styleOf = (ins: GraphicsInstr[], action: string) =>
   ins.find((x) => x.action === action)?.data.style
 
 const GB = resolveChromeColors('gb')
+const FC = resolveChromeColors('fc')
 
 function makePlain(chrome: boolean): DialogBox {
   const box = new DialogBox({
@@ -71,6 +73,42 @@ describe('DialogBox 従来窓のパレットクローム (#1297)', () => {
     })
     expect(i.dialogText.style.fill).toBe(GB.text)
     expect(i.indicatorGlyph.style.fill).toBe(GB.text)
+    // 顔枠も枠は frame・内側の塗りは bg（黒はパレット外なので寄せる）(#1297 レビュー nit)
+    expect(styleOf(i.portraitFrame.context.instructions, 'stroke')).toMatchObject({
+      color: GB.frame,
+    })
+    expect(styleOf(i.portraitFrame.context.instructions, 'fill')).toMatchObject({
+      color: GB.bg,
+      alpha: 0.6,
+    })
+    box.dispose()
+  })
+
+  it('FC: 背景は濃青、枠・本文は白になる', () => {
+    const box = new DialogBox({
+      screenWidth: 800,
+      screenHeight: 600,
+      boxHeight: 132,
+      fontSize: 24,
+      bgColor: FC.bg,
+      nameColor: FC.name,
+      frameColor: FC.frame,
+      textColor: FC.text,
+    })
+    box.hide()
+    internals(box).ticker.stop()
+    box.show('', 'テキスト')
+    const i = internals(box)
+    expect(styleOf(i.bg.context.instructions, 'fill')).toMatchObject({
+      color: 0x0000bc,
+      alpha: 0.92,
+    })
+    expect(styleOf(i.bg.context.instructions, 'stroke')).toMatchObject({
+      color: 0xfcfcfc,
+      width: 2,
+    })
+    expect(i.dialogText.style.fill).toBe(0xfcfcfc)
+    expect(i.indicatorGlyph.style.fill).toBe(0xfcfcfc)
     box.dispose()
   })
 
@@ -91,6 +129,14 @@ describe('DialogBox 従来窓のパレットクローム (#1297)', () => {
     })
     expect(i.dialogText.style.fill).toBe(0xffffff)
     expect(i.indicatorGlyph.style.fill).toBe(0xa8dadc)
+    // 顔枠も従来どおり（白枠・黒の塗り）
+    expect(styleOf(i.portraitFrame.context.instructions, 'stroke')).toMatchObject({
+      color: 0xffffff,
+    })
+    expect(styleOf(i.portraitFrame.context.instructions, 'fill')).toMatchObject({
+      color: 0x000000,
+      alpha: 0.6,
+    })
     box.dispose()
   })
 })
