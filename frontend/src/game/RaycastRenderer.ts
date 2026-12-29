@@ -32,19 +32,32 @@ import {
   resolveCeilingHeight,
   resolveFloorHeight,
   sampleFloorTileColor,
+  samplePaletteFloorColor,
+  type PaletteFloorSpec,
 } from './raycastProjection'
 import {
   clearDemoWallCache,
+  clearSkyTextureCache,
   clearStackedWallCache,
   computeWallTextureCrop,
   computeWallU,
   getStackedWallSheet,
+  loadSkyTexture,
   loadWallTexture,
   TEXTURE_HEIGHT as WALL_TEXTURE_HEIGHT,
   uToColumn,
   type WallTextureKind,
   type WallTextureSheet,
 } from './wallTextureSheet'
+import {
+  FLOOR_COLORS,
+  FLOOR_PATTERNS,
+  floorTileKind,
+  normalizeRaycastPalette,
+  raycastWallBaseColor,
+  resolveSurfaceColor,
+  type RaycastPalette,
+} from './raycastPalette'
 import { formatHeightError, validateMapHeights } from './mapValidation'
 import {
   attachTouchInput,
@@ -138,6 +151,14 @@ export class RaycastRenderer {
   private dialogBox: DialogBox | null = null
   /** 会話窓のスタイル (#840)。frontmatter `dialog_style:` の値。`init()` より前に渡す（窓は init で作る）。未指定・`ff` 以外は従来の窓 */
   private dialogStyle: DialogStyle | undefined = undefined
+  /** Raycast パレット (#1287)。frontmatter `raycast_palette:` の値。`init()` より前に渡す（テクスチャは load で作る）。未指定・不正値は undefined = 従来描画 */
+  private raycastPalette: RaycastPalette | undefined = undefined
+  /** パレットモードの床サンプル表（tile 数値 → base/speckle/pattern）。パレット設定時に構築 */
+  private paletteFloorTable: Readonly<Record<number, PaletteFloorSpec>> | null = null
+  /** パレットモードの空スプライト。worldGraphics の直後・壁より奥に置く (#1287) */
+  private skySprite: Sprite | null = null
+  /** パレットモードの空テクスチャ（loadSkyTexture のキャッシュ参照。破棄は cache 側） */
+  private skyTexture: Texture | null = null
   private menuOverlay: TouchMenuOverlay | null = null
   private minimap: MinimapOverlay | null = null
   /** NPC イベント・トリガーの実行器。TopDown と同じ EventRunner を使う (#1080) */
@@ -348,6 +369,12 @@ export class RaycastRenderer {
     // 段差壁面 Sprite は stepWallSpritesContainer（さらに手前：メイン壁より手前に位置するため）。
     // NPC は npcLayer（さらに手前）で stage 直下。worldLayer との分離は従来通り
     this.worldLayer.addChild(this.worldGraphics)
+    // パレットモードの空スプライト (#1287)。worldGraphics より手前・壁より奥。
+    // テクスチャ未ロード / パレット未指定の間は visible=false で、空は従来どおり
+    // worldGraphics のベタ塗りが担う
+    this.skySprite = new Sprite(Texture.WHITE)
+    this.skySprite.visible = false
+    this.worldLayer.addChild(this.skySprite)
     this.worldLayer.addChild(this.wallSpritesContainer)
     this.worldLayer.addChild(this.stepWallSpritesContainer)
     this.app.stage.addChild(this.worldLayer)
@@ -412,6 +439,22 @@ export class RaycastRenderer {
   /** 会話窓のスタイル (#840)。frontmatter `dialog_style:` の値（`ff` のみ有効、他は従来の窓）。`init()` より前に呼ぶ */
   setDialogStyle(style: string | null | undefined): void {
     this.dialogStyle = normalizeDialogStyle(style)
+  }
+
+  /**
+   * Raycast パレット (#1287)。frontmatter `raycast_palette:` の値（`gb` / `fc` のみ有効）。
+   * `init()` より前に呼ぶ（テクスチャは load() でパレットに合わせて作る）。
+   * 未指定は従来描画。不正値は警告して無視する（従来描画のまま）。
+   */
+  setRaycastPalette(palette: string | null | undefined): void {
+    const normalized = normalizeRaycastPalette(palette)
+    if (palette != null && palette.trim() !== '' && normalized === undefined) {
+      console.warn(
+        `[RaycastRenderer] raycast_palette の値 "${palette}" は未対応のため無視します（gb / fc のみ）`
+      )
+    }
+    this.raycastPalette = normalized
+    this.paletteFloorTable = normalized ? buildPaletteFloorTable(normalized) : null
   }
 
   /** アセットのベース URL を設定する (#746)。`load()` より前に呼ぶ */
@@ -664,9 +707,10 @@ export class RaycastRenderer {
 
   private async ensureWallTextures(): Promise<void> {
     const renderer = this.app.renderer
+    const palette = this.raycastPalette
     const [tree, water] = await Promise.all([
-      loadWallTexture('tree', renderer),
-      loadWallTexture('water', renderer),
+      loadWallTexture('tree', renderer, palette),
+      loadWallTexture('water', renderer, palette),
     ])
     // destroy とのレース: await 中に destroy が走った場合、今ロードしたシートは
     // 代入せず即座に破棄する（そうしないと columns がリークする）
@@ -680,6 +724,25 @@ export class RaycastRenderer {
     this.waterTexture?.destroy()
     this.treeTexture = tree
     this.waterTexture = water
+    // 空テクスチャ (#1287)。パレット指定時のみ。実体は wallTextureSheet 側の
+    // キャッシュが所有するので、ここでは参照を持つだけ（destroy は cache 側）
+    this.skyTexture = palette ? loadSkyTexture(renderer, palette) : null
+    if (this.skySprite && this.skyTexture) {
+      this.skySprite.texture = this.skyTexture
+    }
+  }
+
+  /**
+   * 壁テクスチャ未ロード時のベタ塗り色。パレット未指定は従来の `wallColor`、
+   * パレットモードではパレットの基調色（index 1）を side で陰影する (#1287)。
+   */
+  private wallFlatColor(tile: number, side: number): number {
+    if (this.raycastPalette === undefined) return wallColor(tile, side)
+    const base = raycastWallBaseColor(
+      this.raycastPalette,
+      tile === TileType.WATER ? 'water' : 'tree'
+    )
+    return side === 1 ? darken(base, 0.7) : base
   }
 
   /**
@@ -820,6 +883,9 @@ export class RaycastRenderer {
       // demo が先に壊れていると参照不能になる。安全側として stacked を先、demo を後にする。
       clearStackedWallCache(renderer)
       clearDemoWallCache(renderer)
+      clearSkyTextureCache(renderer)
+      this.skyTexture = null
+      this.skySprite = null
       clearDemoSheetCache(renderer)
       this.stripeSprites = []
       this.stepWallSprites = []
@@ -1779,10 +1845,24 @@ export class RaycastRenderer {
     const planeX = -dirY * planeLen
     const planeY = dirX * planeLen
 
-    // 空のベタ塗り（pitch に応じて分割位置を上下に動かす）
-    if (horizonClamped > 0) {
+    // 空（pitch に応じて分割位置を上下に動かす）。
+    // パレットモードで空テクスチャが読めていればスプライトで描き、ベタ塗りはしない。
+    // テクスチャ未ロードのパレットモードでは地平線色 (sky index 3) のベタで繋ぐ (#1287)。
+    // パレット未指定は従来のベタ塗り (0x4477cc) のまま（非回帰）。
+    const palette = this.raycastPalette
+    const skyTextured = palette !== undefined && this.skyTexture !== null
+    if (this.skySprite) {
+      if (skyTextured && horizonClamped > 0) {
+        this.skySprite.visible = true
+        this.skySprite.width = w
+        this.skySprite.height = horizonClamped
+      } else {
+        this.skySprite.visible = false
+      }
+    }
+    if (!skyTextured && horizonClamped > 0) {
       g.rect(0, 0, w, horizonClamped)
-      g.fill(0x4477cc)
+      g.fill(palette !== undefined ? resolveSurfaceColor(palette, 'sky', 3) : 0x4477cc)
     }
     // 床: 2D マップの GRASS/ROAD/TREE 矩形をそのまま透視投影で並べたように見せる。
     // スキャンラインごとに左端→右端の世界座標を補間して、ピクセル単位でタイル種別を判定し、
@@ -1803,6 +1883,12 @@ export class RaycastRenderer {
       // 未知タイル種別はこの色に倒す。WATER / TREE は palette に登録があるので青 / 暗緑が
       // そのまま出る（TopDown マップ表示と対応するように 2D の見た目を踏襲する）
       const FALLBACK_COLOR = TILE_COLORS_HEX[TileType.TREE]
+      // パレットモード (#1287) では専用サンプラ（base 色＋4×4 スペックル）を使う。
+      // fallback はパレットの木（最暗）色。未指定時は従来サンプラのまま（非回帰）
+      const paletteFloorTable = this.paletteFloorTable
+      const floorFallback = paletteFloorTable
+        ? paletteFloorTable[TileType.TREE].base
+        : FALLBACK_COLOR
 
       for (let y = horizonClamped + 1; y < h; y++) {
         // y は horizonClamped + 1 以上なので computeFloorRowDist 内の denom > 0 は厳密に成立する
@@ -1821,15 +1907,25 @@ export class RaycastRenderer {
         // null = まだランが始まっていない sentinel。number で 0 も有効色（黒）になり得るので null を使う
         let runColor: number | null = null
         for (let x = 0; x < w; x++) {
-          const color = sampleFloorTileColor(
-            this.mapTiles,
-            this.mapWidth,
-            this.mapHeight,
-            wx,
-            wy,
-            TILE_COLORS_HEX,
-            FALLBACK_COLOR
-          )
+          const color = paletteFloorTable
+            ? samplePaletteFloorColor(
+                this.mapTiles,
+                this.mapWidth,
+                this.mapHeight,
+                wx,
+                wy,
+                paletteFloorTable,
+                floorFallback
+              )
+            : sampleFloorTileColor(
+                this.mapTiles,
+                this.mapWidth,
+                this.mapHeight,
+                wx,
+                wy,
+                TILE_COLORS_HEX,
+                FALLBACK_COLOR
+              )
           if (color !== runColor) {
             if (runColor !== null && x > runStart) {
               g.rect(runStart, y, x - runStart, 1).fill(runColor)
@@ -1963,7 +2059,7 @@ export class RaycastRenderer {
           const effectiveSheet =
             crop.tileCount === 1
               ? sheet
-              : getStackedWallSheet(this.app.renderer, wallKind, crop.tileCount)
+              : getStackedWallSheet(this.app.renderer, wallKind, crop.tileCount, this.raycastPalette)
           // effectiveSheet.columns[col] は base/stacked source を共有する派生 Texture なので、
           // source 経由で新しい frame を持つ Texture を都度 new する。前フレームの Texture は
           // GC に任せる（明示 destroy すると shared source を壊すリスクがあるため呼ばない）。
@@ -1984,7 +2080,7 @@ export class RaycastRenderer {
         } else {
           // ロード前 fallback: 従来のベタ塗り（worldGraphics）
           stripeSprite.visible = false
-          const baseColor = wallColor(hitTile, side)
+          const baseColor = this.wallFlatColor(hitTile, side)
           const color = applyFog(baseColor, fog)
           g.rect(screenX, drawStartY, this.stripeWidth, drawHeight)
           g.fill(color)
@@ -2097,7 +2193,7 @@ export class RaycastRenderer {
           stepSprite.visible = false
           // ロード前フォールバック: worldGraphics にベタ塗り。色は壁（TREE）と同じロジックで
           // side に応じて暗くする
-          const baseColor = wallColor(TileType.TREE, rec.side)
+          const baseColor = this.wallFlatColor(TileType.TREE, rec.side)
           const color = applyFog(baseColor, stepFog)
           g.rect(screenX, sStart, this.stripeWidth, stepDrawHeight)
           g.fill(color)
@@ -2276,6 +2372,27 @@ function isMovementKey(k: string): boolean {
     k === 'pitch_down' ||
     k === 'jump'
   )
+}
+
+/**
+ * パレットモードの床サンプル表を TileType 数値キーで構築する (#1287)。
+ * 色は FLOOR_COLORS、模様は FLOOR_PATTERNS（どちらも raycastPalette.ts が正本）。
+ */
+function buildPaletteFloorTable(
+  palette: RaycastPalette
+): Readonly<Record<number, PaletteFloorSpec>> {
+  const colors = FLOOR_COLORS[palette]
+  const table: Record<number, PaletteFloorSpec> = {}
+  for (const tile of [TileType.GRASS, TileType.ROAD, TileType.TREE, TileType.WATER]) {
+    const kind = floorTileKind(tile)
+    if (!kind) continue
+    table[tile] = {
+      base: colors[kind].base,
+      speckle: colors[kind].speckle,
+      pattern: FLOOR_PATTERNS[kind],
+    }
+  }
+  return table
 }
 
 function wallColor(tile: number, side: number): number {

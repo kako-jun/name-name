@@ -13,6 +13,8 @@ import {
   resolveCeilingHeight,
   resolveFloorHeight,
   sampleFloorTileColor,
+  samplePaletteFloorColor,
+  type PaletteFloorSpec,
   type RayMarchState,
 } from './raycastProjection'
 
@@ -851,6 +853,68 @@ describe('sampleFloorTileColor', () => {
   it('worldX/Y の NaN/Infinity は fallback', () => {
     expect(sampleFloorTileColor(map, 3, 3, NaN, 1.5, palette, fallback)).toBe(fallback)
     expect(sampleFloorTileColor(map, 3, 3, 1.5, Infinity, palette, fallback)).toBe(fallback)
+  })
+})
+
+describe('samplePaletteFloorColor (#1287)', () => {
+  // 3x3 マップ。中央 (1,1) だけ ROAD(=1)、それ以外 GRASS(=0)
+  const map = [
+    [0, 0, 0],
+    [0, 1, 0],
+    [0, 0, 0],
+  ]
+  const grass: PaletteFloorSpec = {
+    base: 0x8bac0f,
+    speckle: 0x306230,
+    pattern: ['....', '.#..', '..#.', '#...'],
+  }
+  const road: PaletteFloorSpec = {
+    base: 0x9bbc0f,
+    speckle: 0x8bac0f,
+    pattern: ['#.#.', '.#.#', '#.#.', '.#.#'],
+  }
+  const colors = { 0: grass, 1: road } as const
+  const fallback = 0xff00ff
+
+  it('pattern が . のセルは base 色', () => {
+    // (0,0) タイル内セル (0,0): frac (0.1, 0.1) → セル (0,0) は '.'
+    expect(samplePaletteFloorColor(map, 3, 3, 0.1, 0.1, colors, fallback)).toBe(grass.base)
+  })
+
+  it('pattern が # のセルは speckle 色', () => {
+    // grass セル (1,1): frac (0.3, 0.3) → セル (1,1) は '#'
+    expect(samplePaletteFloorColor(map, 3, 3, 0.3, 0.3, colors, fallback)).toBe(grass.speckle)
+    // grass セル (0,3): frac (0.1, 0.8) → セル (0,3) は '#'
+    expect(samplePaletteFloorColor(map, 3, 3, 0.1, 0.8, colors, fallback)).toBe(grass.speckle)
+  })
+
+  it('タイル種別ごとに別の spec を使う（ROAD はチェッカー）', () => {
+    // 中央タイル (1,1) の frac (0.1, 0.1) → セル (0,0) は '#'
+    expect(samplePaletteFloorColor(map, 3, 3, 1.1, 1.1, colors, fallback)).toBe(road.speckle)
+    // frac (0.3, 0.1) → セル (1,0) は '.'
+    expect(samplePaletteFloorColor(map, 3, 3, 1.3, 1.1, colors, fallback)).toBe(road.base)
+  })
+
+  it('同じタイル内位相は隣のタイルでも繰り返す（地面に張り付く）', () => {
+    const a = samplePaletteFloorColor(map, 3, 3, 0.3, 0.3, colors, fallback)
+    const b = samplePaletteFloorColor(map, 3, 3, 2.3, 0.3, colors, fallback)
+    expect(a).toBe(b)
+  })
+
+  it('マップ範囲外・未登録タイル・NaN は fallback', () => {
+    expect(samplePaletteFloorColor(map, 3, 3, -0.5, 0.5, colors, fallback)).toBe(fallback)
+    expect(samplePaletteFloorColor(map, 3, 3, 3.0, 0.5, colors, fallback)).toBe(fallback)
+    // tile=3 (WATER) は colors に無い
+    const m3 = [[3]]
+    expect(samplePaletteFloorColor(m3, 1, 1, 0.5, 0.5, colors, fallback)).toBe(fallback)
+    expect(samplePaletteFloorColor(map, 3, 3, NaN, 0.5, colors, fallback)).toBe(fallback)
+    expect(samplePaletteFloorColor(map, 3, 3, 0.5, Infinity, colors, fallback)).toBe(fallback)
+  })
+
+  it('タイル境界ちょうど (frac=0) はセル (0,0)', () => {
+    expect(samplePaletteFloorColor(map, 3, 3, 1.0, 1.0, colors, fallback)).toBe(road.speckle)
+    // frac が 1 に限りなく近い点はセル (3,3)
+    expect(samplePaletteFloorColor(map, 3, 3, 0.999, 0.999, colors, fallback)).toBe(grass.base)
   })
 })
 

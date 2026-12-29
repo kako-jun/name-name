@@ -394,6 +394,54 @@ export function sampleFloorTileColor(
   return typeof color === 'number' ? color : fallbackColor
 }
 
+/** パレットモード床のタイル種別ごとのサンプル仕様 (#1287) */
+export interface PaletteFloorSpec {
+  /** 地の色 */
+  base: number
+  /** パターンの斑点色 */
+  speckle: number
+  /** 4×4 パターン（4 行 × 4 文字、`#` のセルだけ speckle）。タイル内座標で引く */
+  pattern: readonly string[]
+}
+
+/**
+ * パレットモード床タイル色サンプリング純粋関数 (#1287)。
+ *
+ * `sampleFloorTileColor` のパレット版。タイル種別ごとの base 色に、タイル内
+ * 座標（小数部を 4×4 セルに量子化）で pattern の `#` セルだけ speckle 色を
+ * 混ぜる。模様は世界座標のタイル内位相で決まるため、歩いても模様は地面に
+ * 張り付いて見える（画面固定のノイズではない）。
+ *
+ * 入力契約は `sampleFloorTileColor` と同じ:
+ *  - `mapTiles[ty]` が undefined のとき（行が穴あき）は `fallbackColor`
+ *  - `colors[tile]` が無いとき（未登録タイル種別）は `fallbackColor`
+ *  - `worldX/Y` の `NaN/Infinity` は `fallbackColor`
+ */
+export function samplePaletteFloorColor(
+  mapTiles: number[][],
+  mapWidth: number,
+  mapHeight: number,
+  worldX: number,
+  worldY: number,
+  colors: Readonly<Record<number, PaletteFloorSpec>>,
+  fallbackColor: number
+): number {
+  if (!Number.isFinite(worldX) || !Number.isFinite(worldY)) return fallbackColor
+  const tx = Math.floor(worldX)
+  const ty = Math.floor(worldY)
+  if (tx < 0 || tx >= mapWidth || ty < 0 || ty >= mapHeight) return fallbackColor
+  const row = mapTiles[ty]
+  if (!row) return fallbackColor
+  const tile = row[tx]
+  if (typeof tile !== 'number') return fallbackColor
+  const spec = colors[tile]
+  if (!spec) return fallbackColor
+  const cellX = Math.min(3, Math.floor((worldX - tx) * 4))
+  const cellY = Math.min(3, Math.floor((worldY - ty) * 4))
+  const line = spec.pattern[cellY]
+  return line !== undefined && line.charAt(cellX) === '#' ? spec.speckle : spec.base
+}
+
 // =============================================================================
 // スワイプ 90° ターン補間用の純粋関数（Raycast 旋回アニメ）
 // =============================================================================

@@ -2388,6 +2388,14 @@ pub struct Document {
     /// 「正規デフォルト」ではなく未指定時の挙動。空文字は None 扱い（choice_style と同じ規約）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dialog_style: Option<String>,
+    /// Raycast 描画のパレット (#1287)。frontmatter `raycast_palette:` から流す。
+    /// `gb` = Game Boy 古典4色、'fc' = FC (NES) 系パレット。ピクセルアートテクスチャ
+    /// （壁・空・床）のインデックスデータをどちらのパレットで描くかの選択で、絵自体は共通。
+    /// 値は parser ではバリデーションせず生文字列で透過する（dialog_style と同じ流儀。
+    /// runtime 側で `gb` / `fc` 以外は警告して無視し、未指定・不正値の作品は従来描画のまま）。
+    /// 空文字は None 扱い（choice_style と同じ規約）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raycast_palette: Option<String>,
     /// 質問役（主人公）の話者名 (#286)。`dialog_style: novel` の左右配置に使う per-game 設定。
     /// 名札を出さない novel スタイルで、話者がこの名前と一致したら質問役＝左、それ以外（住人）は
     /// 回答役＝右に振る。未指定なら従来配置（position トークン）のままで後方互換。
