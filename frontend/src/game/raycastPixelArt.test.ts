@@ -38,7 +38,10 @@ describe('壁アートの形式 (#1287)', () => {
       expect(joined).toContain(ch)
     }
     const countDark = (rows: readonly string[]): number =>
-      rows.join('').split('').filter((c) => c === '0').length
+      rows
+        .join('')
+        .split('')
+        .filter((c) => c === '0').length
     const top = countDark(TREE_ART.slice(0, 4))
     const bottom = countDark(TREE_ART.slice(12))
     expect(bottom).toBeGreaterThan(top)

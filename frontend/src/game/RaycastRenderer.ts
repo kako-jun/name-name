@@ -2059,7 +2059,12 @@ export class RaycastRenderer {
           const effectiveSheet =
             crop.tileCount === 1
               ? sheet
-              : getStackedWallSheet(this.app.renderer, wallKind, crop.tileCount, this.raycastPalette)
+              : getStackedWallSheet(
+                  this.app.renderer,
+                  wallKind,
+                  crop.tileCount,
+                  this.raycastPalette
+                )
           // effectiveSheet.columns[col] は base/stacked source を共有する派生 Texture なので、
           // source 経由で新しい frame を持つ Texture を都度 new する。前フレームの Texture は
           // GC に任せる（明示 destroy すると shared source を壊すリスクがあるため呼ばない）。

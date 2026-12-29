@@ -11,11 +11,7 @@
  */
 
 import { Container, Graphics, Rectangle, RenderTexture, Renderer, Sprite, Texture } from 'pixi.js'
-import {
-  resolveSurfaceColor,
-  type RaycastPalette,
-  type RaycastSurface,
-} from './raycastPalette'
+import { resolveSurfaceColor, type RaycastPalette, type RaycastSurface } from './raycastPalette'
 import { buildPixelGrid, buildSkyGrid, SKY_SIZE, TREE_ART, WATER_ART } from './raycastPixelArt'
 
 export type WallTextureKind = 'tree' | 'water'
@@ -300,7 +296,11 @@ export function buildDemoWallTexture(renderer: Renderer, kind: WallTextureKind):
  * 行ごとに同インデックスのランを 1 矩形にまとめて fill する（4096 rect の
  * 全量発行を避ける）。色は `resolveSurfaceColor(palette, surface, index)`。
  */
-function drawIndexGrid(grid: number[][], palette: RaycastPalette, surface: RaycastSurface): Graphics {
+function drawIndexGrid(
+  grid: number[][],
+  palette: RaycastPalette,
+  surface: RaycastSurface
+): Graphics {
   const g = new Graphics()
   for (let y = 0; y < grid.length; y++) {
     const row = grid[y]
