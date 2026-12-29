@@ -911,6 +911,15 @@ describe('samplePaletteFloorColor (#1287)', () => {
     expect(samplePaletteFloorColor(map, 3, 3, 0.5, Infinity, colors, fallback)).toBe(fallback)
   })
 
+  it('row が undefined（穴あき）・タイルが非数値でも fallback', () => {
+    const sparse: number[][] = []
+    sparse[2] = [0, 0, 0]
+    // row 0,1 が undefined
+    expect(samplePaletteFloorColor(sparse, 3, 3, 0.5, 0.5, colors, fallback)).toBe(fallback)
+    const weird = [['x']] as unknown as number[][]
+    expect(samplePaletteFloorColor(weird, 1, 1, 0.5, 0.5, colors, fallback)).toBe(fallback)
+  })
+
   it('タイル境界ちょうど (frac=0) はセル (0,0)', () => {
     expect(samplePaletteFloorColor(map, 3, 3, 1.0, 1.0, colors, fallback)).toBe(road.speckle)
     // frac が 1 に限りなく近い点はセル (3,3)

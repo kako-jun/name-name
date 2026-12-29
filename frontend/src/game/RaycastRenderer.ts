@@ -448,7 +448,7 @@ export class RaycastRenderer {
    */
   setRaycastPalette(palette: string | null | undefined): void {
     const normalized = normalizeRaycastPalette(palette)
-    if (palette != null && palette.trim() !== '' && normalized === undefined) {
+    if (typeof palette === 'string' && palette.trim() !== '' && normalized === undefined) {
       console.warn(
         `[RaycastRenderer] raycast_palette の値 "${palette}" は未対応のため無視します（gb / fc のみ）`
       )
