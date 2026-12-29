@@ -98,10 +98,11 @@ export function frontmatterRaw(
     const ds =
       typeof doc.dialog_style === 'string' ? doc.dialog_style.trim().toLowerCase() : undefined
     if (ds === 'ff') top.dialogStyle = 'ff'
+    else if (ds === 'dq') top.dialogStyle = 'dq'
     // adv / novel はノベル場面向けの正当な値なので黙る
     else if (ds !== 'adv' && ds !== 'novel')
       warnings.push(
-        `frontmatter の dialog_style は "ff" / "adv" / "novel" のどれかにしてください: ${JSON.stringify(doc.dialog_style)}（無視します）`
+        `frontmatter の dialog_style は "ff" / "dq" / "adv" / "novel" のどれかにしてください: ${JSON.stringify(doc.dialog_style)}（無視します）`
       )
   }
   // フィールドメニューの使用成功の文 (#1185)。on / off。他のキーとは結合しない

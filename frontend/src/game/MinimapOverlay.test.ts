@@ -118,3 +118,43 @@ describe('MinimapOverlay NPC 描画の呼び出し順 (Issue #1275)', () => {
     }
   })
 })
+
+describe('MinimapOverlay パレット枠 (#1297)', () => {
+  interface BgInstr {
+    action: string
+    data: { style?: { color?: number; alpha?: number; width?: number } }
+  }
+  const bgInstructions = (o: MinimapOverlay): BgInstr[] =>
+    (o as unknown as { bg: { context: { instructions: BgInstr[] } } }).bg.context.instructions
+  const tiles = () => Array.from({ length: 10 }, () => Array(12).fill(TileType.GRASS))
+
+  it('bgColor / frameColor を渡すと背景パネルの塗り・枠がその色になる（alpha は従来どおり）', () => {
+    const overlay = new MinimapOverlay(800, 600, { bgColor: 0x0f380f, frameColor: 0x9bbc0f })
+    overlay.setMap(12, 10, tiles())
+    const ins = bgInstructions(overlay)
+    expect(ins.find((x) => x.action === 'fill')?.data.style).toMatchObject({
+      color: 0x0f380f,
+      alpha: 0.55,
+    })
+    expect(ins.find((x) => x.action === 'stroke')?.data.style).toMatchObject({
+      color: 0x9bbc0f,
+      width: 1,
+      alpha: 0.6,
+    })
+  })
+
+  it('未指定は従来どおり（黒パネル・白枠）', () => {
+    const overlay = new MinimapOverlay(800, 600)
+    overlay.setMap(12, 10, tiles())
+    const ins = bgInstructions(overlay)
+    expect(ins.find((x) => x.action === 'fill')?.data.style).toMatchObject({
+      color: 0x000000,
+      alpha: 0.55,
+    })
+    expect(ins.find((x) => x.action === 'stroke')?.data.style).toMatchObject({
+      color: 0xffffff,
+      width: 1,
+      alpha: 0.6,
+    })
+  })
+})

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterAll } from 'vitest'
 import { computeMainPanelLayout } from './TouchMenuOverlay'
 
 describe('computeMainPanelLayout (Issue #171)', () => {
@@ -102,5 +102,97 @@ describe('computeMainPanelLayout (Issue #171)', () => {
     })
     expect(a.panelX).toBe(b.panelX)
     expect(a.panelY).toBe(b.panelY)
+  })
+})
+
+import { Text as PixiText } from 'pixi.js'
+import { TouchMenuOverlay, type MenuItem } from './TouchMenuOverlay'
+
+describe('TouchMenuOverlay パレット配色 (#1297)', () => {
+  // jsdom では canvas の context が null で Pixi の文字測定が落ちる（setup.ts の方針）。
+  // レイアウトに必要な width / height だけ固定値を返すよう差し替えて構築できるようにする
+  const widthSpy = vi.spyOn(PixiText.prototype, 'width', 'get').mockReturnValue(50)
+  const heightSpy = vi.spyOn(PixiText.prototype, 'height', 'get').mockReturnValue(20)
+  afterAll(() => {
+    widthSpy.mockRestore()
+    heightSpy.mockRestore()
+  })
+  interface PanelInstr {
+    action: string
+    data: { style?: { color?: number; alpha?: number; width?: number } }
+  }
+  interface MenuInternals {
+    bgPanel: { context: { instructions: PanelInstr[] } }
+    subBgPanel: { context: { instructions: PanelInstr[] } }
+    items: Array<{ text: { style: { fill: unknown } } }>
+    subItems: Array<{ text: { style: { fill: unknown } } }>
+    openSubmenu(item: MenuItem): void
+  }
+  const internals = (m: TouchMenuOverlay): MenuInternals => m as unknown as MenuInternals
+  const styleOf = (ins: PanelInstr[], action: string) =>
+    ins.find((x) => x.action === action)?.data.style
+  const ITEMS: ReadonlyArray<MenuItem> = [
+    { id: 'talk', label: 'はなす' },
+    { id: 'spell', label: 'じゅもん', submenu: [{ id: 'spell:none', label: '（なし）' }] },
+  ]
+  const GB = { bg: 0x0f380f, frame: 0x9bbc0f, text: 0x9bbc0f }
+
+  it('panelColors を渡すとメインパネルの塗り・枠と項目文字がパレット色になる', () => {
+    const menu = new TouchMenuOverlay(800, 600, () => {}, {
+      items: ITEMS,
+      position: 'top-left',
+      layout: 'grid-2x4',
+      panelColors: GB,
+    })
+    const i = internals(menu)
+    expect(styleOf(i.bgPanel.context.instructions, 'fill')).toMatchObject({
+      color: GB.bg,
+      alpha: 0.78,
+    })
+    expect(styleOf(i.bgPanel.context.instructions, 'stroke')).toMatchObject({
+      color: GB.frame,
+      width: 2,
+    })
+    expect(i.items.length).toBeGreaterThan(0)
+    for (const node of i.items) expect(node.text.style.fill).toBe(GB.text)
+  })
+
+  it('サブメニューも同じパレット色になる', () => {
+    const menu = new TouchMenuOverlay(800, 600, () => {}, {
+      items: ITEMS,
+      position: 'top-left',
+      layout: 'grid-2x4',
+      panelColors: GB,
+    })
+    const i = internals(menu)
+    i.openSubmenu(ITEMS[1])
+    expect(styleOf(i.subBgPanel.context.instructions, 'fill')).toMatchObject({
+      color: GB.bg,
+      alpha: 0.85,
+    })
+    expect(styleOf(i.subBgPanel.context.instructions, 'stroke')).toMatchObject({
+      color: GB.frame,
+      width: 2,
+    })
+    expect(i.subItems.length).toBeGreaterThan(0)
+    for (const node of i.subItems) expect(node.text.style.fill).toBe(GB.text)
+  })
+
+  it('未指定は従来どおり（黒パネル・白枠・白文字）', () => {
+    const menu = new TouchMenuOverlay(800, 600, () => {}, {
+      items: ITEMS,
+      position: 'top-left',
+      layout: 'grid-2x4',
+    })
+    const i = internals(menu)
+    expect(styleOf(i.bgPanel.context.instructions, 'fill')).toMatchObject({
+      color: 0x000000,
+      alpha: 0.78,
+    })
+    expect(styleOf(i.bgPanel.context.instructions, 'stroke')).toMatchObject({
+      color: 0xffffff,
+      width: 2,
+    })
+    for (const node of i.items) expect(node.text.style.fill).toBe(0xffffff)
   })
 })

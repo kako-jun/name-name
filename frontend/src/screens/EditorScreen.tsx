@@ -1549,6 +1549,7 @@ function EditorScreen({
                       isDark={isDark}
                       assetBaseUrl={`${apiBaseUrl}/api/projects/${projectName}/assets/raw`}
                       dialogStyle={doc?.dialog_style ?? null}
+                      raycastPalette={doc?.raycast_palette ?? null}
                     />
                   )}
                   {rpgSubTab === 'npc' && (
@@ -1568,6 +1569,7 @@ function EditorScreen({
                       assetBaseUrl={`${apiBaseUrl}/api/projects/${projectName}/assets/raw`}
                       dialogStyle={doc?.dialog_style ?? null}
                       choiceStyle={doc?.choice_style ?? null}
+                      raycastPalette={doc?.raycast_palette ?? null}
                     />
                   )}
                 </>

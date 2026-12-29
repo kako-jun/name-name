@@ -2,7 +2,7 @@
  * `[イベント]` の分岐 (#1069) を RPG の各ホストにつなぐ部品。選択肢の画面はノベルと同じ `ChoiceOverlay`。
  */
 import type { Container } from 'pixi.js'
-import { ChoiceOverlay } from './ChoiceOverlay'
+import { ChoiceOverlay, type ChoiceChromeColors } from './ChoiceOverlay'
 import { GAME_HEIGHT } from './constants'
 import { toFlagValue } from './eventCommands'
 import type { EventBranchHost, EventChoiceRequest } from './eventRunner'
@@ -30,6 +30,7 @@ export class EventChoiceLayer {
   private request: EventChoiceRequest | null = null
   private audio: AudioManager | null = null
   private style: string | null = null
+  private colors: ChoiceChromeColors | undefined = undefined
   private assetBaseUrl = ''
   private seVolume: number | null = null
 
@@ -46,6 +47,11 @@ export class EventChoiceLayer {
   /** frontmatter `choice_style:` */
   setStyle(style: string | null | undefined): void {
     this.style = style ?? null
+  }
+
+  /** 作品の色（Raycast の `raycast_palette`） */
+  setChromeColors(colors: ChoiceChromeColors | undefined): void {
+    this.colors = colors
   }
 
   setAssetBaseUrl(url: string | undefined): void {
@@ -88,6 +94,7 @@ export class EventChoiceLayer {
     overlay.setSplitLayoutRegion({ x: 0, y: 0, width, height })
     if (this.volume) this.setSeVolume(this.volume())
     overlay.setAudioManager(this.ensureAudio())
+    overlay.setChromeColors(this.colors)
     view.parent.addChild(overlay)
     this.request = request
     overlay.show(

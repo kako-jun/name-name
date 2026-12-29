@@ -25,6 +25,16 @@ export interface MinimapOptions {
   margin?: number
   /** 配置位置。デフォルト 'top-right' */
   corner?: MinimapCorner
+  /**
+   * 背景パネルの塗り色。デフォルト 0x000000（alpha は従来どおり 0.55）。
+   * Raycast の `raycast_palette` 指定時だけパレットの最暗色が渡る (#1297)。マップ内容の色は変えない
+   */
+  bgColor?: number
+  /**
+   * 背景パネルの枠色。デフォルト 0xffffff（alpha は従来どおり 0.6）。
+   * Raycast の `raycast_palette` 指定時だけパレットの最明色が渡る (#1297)
+   */
+  frameColor?: number
 }
 
 const DEFAULT_SIZE = 120
@@ -52,6 +62,8 @@ export class MinimapOverlay extends Container {
   private size: number
   private margin: number
   private corner: MinimapCorner
+  private bgColor: number
+  private frameColor: number
 
   /** 計算済みの origin（左上座標）と 1 タイル px サイズ。タイルレイアウト変更時に再計算 */
   private originX = 0
@@ -72,6 +84,8 @@ export class MinimapOverlay extends Container {
     this.size = options.size ?? DEFAULT_SIZE
     this.margin = options.margin ?? DEFAULT_MARGIN
     this.corner = options.corner ?? 'top-right'
+    this.bgColor = options.bgColor ?? 0x000000
+    this.frameColor = options.frameColor ?? 0xffffff
 
     this.bg = new Graphics()
     this.tiles = new Graphics()
@@ -209,8 +223,8 @@ export class MinimapOverlay extends Container {
     const pad = 3
     this.bg
       .roundRect(this.originX - pad, this.originY - pad, w + pad * 2, h + pad * 2, 4)
-      .fill({ color: 0x000000, alpha: 0.55 })
-      .stroke({ color: 0xffffff, width: 1, alpha: 0.6 })
+      .fill({ color: this.bgColor, alpha: 0.55 })
+      .stroke({ color: this.frameColor, width: 1, alpha: 0.6 })
   }
 
   private drawTiles(tiles: ReadonlyArray<ReadonlyArray<number>>): void {

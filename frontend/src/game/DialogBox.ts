@@ -190,6 +190,12 @@ export interface DialogBoxConfig {
    */
   ffWindow?: boolean
   /**
+   * 話者名を一切表示しない（デフォルト: false）(#1288)。frontmatter `dialog_style: dq` の作品が
+   * `fieldDialogOptions` 経由で渡す。窓の位置・見た目・タイプライタ・改ページは従来のまま変えず、
+   * 名札・インライン名・設計どおりの窓（ffPlacement）の名前行のすべてを落とす（DQ 形式）
+   */
+  hideSpeakerName?: boolean
+  /**
    * 窓の配色 (#1147)。`dark` = 戦闘窓と同じ黒単色（PANEL_*・グラデーションなし・文字の影なし）/ `ff-blue` = ffWindow なら青い帯状グラデーション、
    * 非 ffWindow なら従来の `bgColor` の窓。既定 `ff-blue`（未指定の直接利用・ノベル・adv・RPG 経路は従来どおり）。
    * 一枚絵フィールドが `window_style` を渡す。非 ffWindow の `dark` は窓と名札の塗り・枠だけが変わる（寸法・名前の位置・色は不変）
@@ -211,6 +217,22 @@ export interface DialogBoxConfig {
    * `plate`（金の名札: nameColor の角丸の塗り＋暗い文字）。名前は常に窓内の 1 行で、窓の位置・本文の位置・行数は変わらない。ffPlacement が無いときは無視する
    */
   ffNameStyle?: DialogNameStyle
+  /**
+   * 窓の枠色（デフォルト: 未指定 = 従来の枠色）。会話窓本体・名札・顔枠・ff 窓の枠に使う色だけを差し替える（太さ・寸法は変えない）。
+   * Raycast の `raycast_palette` 指定時だけ `raycastPalette.ts` のクローム配色が渡る (#1297)
+   */
+  frameColor?: number
+  /**
+   * 本文の初期色（デフォルト: 0xffffff）。Raycast の `raycast_palette` 指定時だけパレットの最明色が渡る (#1297)。
+   * ▼・ff の ▼ の色もこの色に揃える。NovelRenderer の話者ごとの `setBodyTextColor` は従来どおり後から上書きできる
+   */
+  textColor?: number
+  /**
+   * ff 窓の帯色（上→下の離散色。デフォルト: 未指定 = ff-blue の補間グラデーション）。
+   * Raycast の `raycast_palette` 指定時だけパレット色が渡り、補間でパレット外の色を作らない (#1297)。
+   * 渡っている間は本文・▼の青窓用の黒い影も付けない（パレット外の色を持ち込まないため）
+   */
+  ffBandColors?: readonly number[]
 }
 
 /** ffPlacement が返す、窓の置き場所を決めるための主人公の状態（画面の座標） */
@@ -394,7 +416,15 @@ export class DialogBox extends Container {
   private nameColor: number
   private nameSeparateBox: boolean
   private readonly ffWindow: boolean
+  /** 話者名を一切出さない（`dialog_style: dq`）(#1288)。窓の見た目・位置は変えない */
+  private readonly hideSpeakerName: boolean
   private readonly ffWindowStyle: WindowStyle
+  /** 窓の枠色の上書き (#1297)。未指定は各描画経路の従来色（本体・名札 = 0xf1faee / ff・顔枠 = 0xffffff） */
+  private readonly frameColor: number | undefined
+  /** パレット帯色（上→下の離散色）(#1297)。未指定は ff-blue の補間グラデーション */
+  private readonly ffBandColors: readonly number[] | undefined
+  /** 本文の初期色の上書き (#1297)。未指定は 0xffffff。▼・ff の ▼ の色の決定にも使う */
+  private readonly chromeTextColor: number | undefined
   /** 設計どおりの窓の置き場所 (#1153)。未指定なら従来の ffWindow（上部固定） */
   private readonly ffPlacement: (() => FfPlacement) | undefined
   /** 設計どおりの窓の高さ（画面高さ比）と話者名の見せ方 (#1184) */
@@ -502,10 +532,14 @@ export class DialogBox extends Container {
       nameColor = 0xffffff,
       nameSeparateBox = true,
       ffWindow = false,
+      hideSpeakerName = false,
       ffWindowStyle = 'ff-blue',
       ffPlacement,
       ffWindowHeightRatio = FIELD_DIALOG_HEIGHT_RATIO,
       ffNameStyle = 'inline',
+      frameColor,
+      textColor,
+      ffBandColors,
     } = config
 
     this.padding = padding
@@ -517,7 +551,12 @@ export class DialogBox extends Container {
     this.nameColor = nameColor
     this.nameSeparateBox = nameSeparateBox
     this.ffWindow = ffWindow
+    this.hideSpeakerName = hideSpeakerName
     this.ffWindowStyle = ffWindowStyle
+    this.frameColor = frameColor
+    this.ffBandColors = ffBandColors && ffBandColors.length > 0 ? ffBandColors : undefined
+    this.chromeTextColor = textColor
+    if (textColor !== undefined) this.bodyTextColor = textColor
     this.ffPlacement = ffWindow ? ffPlacement : undefined
     this.ffHeightRatio = ffWindowHeightRatio
     this.ffNameStyle = ffNameStyle
@@ -550,8 +589,8 @@ export class DialogBox extends Container {
     this.portraitFrame = new Graphics()
     const portraitY = this.boxY + PORTRAIT_Y_OFFSET
     this.portraitFrame.rect(PORTRAIT_X, portraitY, PORTRAIT_SIZE, PORTRAIT_SIZE)
-    this.portraitFrame.fill({ color: 0x000000, alpha: 0.6 })
-    this.portraitFrame.stroke({ width: 2, color: 0xffffff })
+    this.portraitFrame.fill({ color: this.portraitFillColor(), alpha: 0.6 })
+    this.portraitFrame.stroke({ width: 2, color: this.frameColor ?? 0xffffff })
     this.portraitFrame.visible = false
     this.addChild(this.portraitFrame)
 
@@ -1107,8 +1146,8 @@ export class DialogBox extends Container {
       const portraitY = this.boxY + PORTRAIT_Y_OFFSET
       this.portraitFrame.clear()
       this.portraitFrame.rect(PORTRAIT_X, portraitY, PORTRAIT_SIZE, PORTRAIT_SIZE)
-      this.portraitFrame.fill({ color: 0x000000, alpha: 0.6 })
-      this.portraitFrame.stroke({ width: 2, color: 0xffffff })
+      this.portraitFrame.fill({ color: this.portraitFillColor(), alpha: 0.6 })
+      this.portraitFrame.stroke({ width: 2, color: this.frameColor ?? 0xffffff })
     }
 
     if (this.showing) {
@@ -1367,8 +1406,11 @@ export class DialogBox extends Container {
     return new TextStyle({
       fontFamily: this.fontFamily,
       fontSize: Math.max(8, Math.round(this.fontSize * FF_CURSOR_SIZE_RATIO)),
-      fill: 0xffffff,
-      ...(this.ffWindowStyle === 'ff-blue' ? { dropShadow: { ...FF_BLUE_TEXT_SHADOW } } : {}),
+      // パレット窓 (#1297) では ▼ も本文色に揃え、青窓用の黒い影は付けない
+      fill: this.chromeTextColor ?? 0xffffff,
+      ...(this.ffWindowStyle === 'ff-blue' && !this.ffBandColors
+        ? { dropShadow: { ...FF_BLUE_TEXT_SHADOW } }
+        : {}),
     })
   }
 
@@ -2121,6 +2163,13 @@ export class DialogBox extends Container {
 
   private updateNameDisplay(name: string | null): void {
     this.ffNameLine = false
+    // dialog_style: dq の作品は話者名を一切出さない（名札・インライン名・名前行とも無し。従来の窓では本文の位置は従来どおり、設計どおりの窓では名前行自体が立たない）(#1288)
+    if (this.hideSpeakerName) {
+      this.nameBox.visible = false
+      this.nameText.visible = false
+      if (this.inlineNameText) this.inlineNameText.visible = false
+      return
+    }
     if (this.ffPlacement && name && !this.effectiveBorderless()) {
       // 設計どおりの窓 (#1153): 話者名は窓内の左上に 1 行（外側タブにしない）。白文字・本文と同じ影。本文はその 1 行下から
       this.ffNameLine = true
@@ -2172,6 +2221,14 @@ export class DialogBox extends Container {
     this.padding = r.padding
   }
 
+  /**
+   * 顔枠の内側の塗り色。従来は黒。パレット窓 (#1297、frameColor 指定時) は黒が
+   * パレット外になるため、窓の背景色（= パレットの最暗色）に寄せる
+   */
+  private portraitFillColor(): number {
+    return this.frameColor !== undefined ? this.bgColor : 0x000000
+  }
+
   private drawBackground(): void {
     if (this.ffWindowStyle === 'dark') {
       // 戦闘窓 (#1147) と同じ dark（ff でも既定の窓でも）: 黒の単色（グラデーションなし）＋白枠。色は windowStyle.ts の PANEL_* が正本
@@ -2189,22 +2246,36 @@ export class DialogBox extends Container {
         .roundRect(this.boxX, this.boxY, this.boxW, this.boxH, 6)
         .fill({ color: 0xffffff })
       this.ffBands.clear()
-      for (const band of computeBands(this.boxH)) {
-        this.ffBands
-          .rect(this.boxX, this.boxY + band.y, this.boxW, band.h)
-          .fill({ color: band.color, alpha: FF_BLUE_PANEL_ALPHA })
+      if (this.ffBandColors) {
+        // パレット帯 (#1297): 離散色を上→下に等分で塗る。補間するとパレット外の色が
+        // 生まれるため computeBands は使わない。帯の境界は computeBands と同じ丸め方
+        const n = this.ffBandColors.length
+        for (let i = 0; i < n; i++) {
+          const y0 = Math.round((this.boxH * i) / n)
+          const y1 = i === n - 1 ? this.boxH : Math.round((this.boxH * (i + 1)) / n)
+          if (y1 <= y0) continue
+          this.ffBands
+            .rect(this.boxX, this.boxY + y0, this.boxW, y1 - y0)
+            .fill({ color: this.ffBandColors[i], alpha: FF_BLUE_PANEL_ALPHA })
+        }
+      } else {
+        for (const band of computeBands(this.boxH)) {
+          this.ffBands
+            .rect(this.boxX, this.boxY + band.y, this.boxW, band.h)
+            .fill({ color: band.color, alpha: FF_BLUE_PANEL_ALPHA })
+        }
       }
       this.bg
         .clear()
         .roundRect(this.boxX, this.boxY, this.boxW, this.boxH, 6)
-        .stroke({ color: 0xffffff, width: 2 })
+        .stroke({ color: this.frameColor ?? 0xffffff, width: 2 })
       return
     }
     this.bg.clear()
     this.bg.roundRect(this.boxX, this.boxY, this.boxW, this.boxH, 8)
     this.bg.fill({ color: this.bgColor, alpha: 0.92 })
     this.bg.roundRect(this.boxX, this.boxY, this.boxW, this.boxH, 8)
-    this.bg.stroke({ color: 0xf1faee, width: 2, alpha: 1 })
+    this.bg.stroke({ color: this.frameColor ?? 0xf1faee, width: 2, alpha: 1 })
   }
 
   private drawNameBox(textWidth: number): void {
@@ -2223,7 +2294,7 @@ export class DialogBox extends Container {
     } else {
       this.nameBox.fill({ color: this.bgColor, alpha: 0.92 })
       this.nameBox.roundRect(nameBoxX, nameBoxY, nameBoxW, nameBoxH, 6)
-      this.nameBox.stroke({ color: 0xf1faee, width: 2, alpha: 1 })
+      this.nameBox.stroke({ color: this.frameColor ?? 0xf1faee, width: 2, alpha: 1 })
     }
 
     this.nameText.x = nameBoxX + this.padding
@@ -2239,7 +2310,7 @@ export class DialogBox extends Container {
       lineHeight: this.lineHeight(),
       dropShadow: this.effectiveBorderless()
         ? BORDERLESS_DROP_SHADOW
-        : this.ffWindow && this.ffWindowStyle === 'ff-blue'
+        : this.ffWindow && this.ffWindowStyle === 'ff-blue' && !this.ffBandColors
           ? { ...FF_BLUE_TEXT_SHADOW }
           : false,
     })
@@ -2250,6 +2321,8 @@ export class DialogBox extends Container {
    * （非回帰）。2窓モードでは `dualWindowActiveRole` に連動: 自分=白 / 相手=水色。
    */
   private indicatorGlyphColor(): number {
+    // パレット窓 (#1297) では ▼ も本文色に揃える（2窓モードのロール色が優先されるのは従来どおり）
+    if (!this.dualWindowActive && this.chromeTextColor !== undefined) return this.chromeTextColor
     if (!this.dualWindowActive) return INDICATOR_GLYPH_COLOR
     return this.dualWindowActiveRole === 'self'
       ? DUAL_WINDOW_SELF_INDICATOR_COLOR

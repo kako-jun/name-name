@@ -26,6 +26,7 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
     let mut font_family: Option<String> = None;
     let mut font_size: Option<u32> = None;
     let mut dialog_style: Option<String> = None;
+    let mut raycast_palette: Option<String> = None;
     let mut protagonist: Option<String> = None;
     let mut character_y_ratio: Option<f64> = None;
     let mut character_height_ratio: Option<f64> = None;
@@ -138,6 +139,14 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                 let v = unquote(val.trim());
                 if !v.is_empty() {
                     dialog_style = Some(v);
+                }
+            } else if let Some(val) = line.strip_prefix("raycast_palette:") {
+                // Raycast 描画のパレット (#1287)。`gb` / `fc` の 2 択。
+                // 値は parser ではバリデーションせず生文字列で透過する（dialog_style と同じ流儀。
+                // runtime 側で未知値は警告して無視し、従来描画にフォールバックする）。空なら None のまま。
+                let v = unquote(val.trim());
+                if !v.is_empty() {
+                    raycast_palette = Some(v);
                 }
             } else if let Some(val) = line.strip_prefix("protagonist:") {
                 // 質問役（主人公）の話者名 (#286)。novel スタイルの左右配置に使う。
@@ -1450,6 +1459,7 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
         font_family,
         font_size,
         dialog_style,
+        raycast_palette,
         protagonist,
         character_y_ratio,
         character_height_ratio,

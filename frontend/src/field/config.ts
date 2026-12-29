@@ -322,7 +322,7 @@ export interface FieldConfig {
    */
   scriptUrl?: string
   /**
-   * 会話窓のスタイル (#840)。`dialogStyle`: `ff` = 画面上部に固定・ff-blue・1 文字ずつ。未指定は undefined＝従来の下部の窓。不正な値は警告して無視
+   * 会話窓のスタイル (#840)。`dialogStyle`: `ff` = 画面上部に固定・ff-blue・1 文字ずつ / `dq` = 従来の窓のまま話者名だけ出さない (#1288)。未指定は undefined＝従来の下部の窓。不正な値は警告して無視
    */
   dialogStyle?: DialogStyle
   /** `[選択]` の見た目（frontmatter `choice_style:`）。`[選択]` の完了アイコンを読むアセットのベース URL は `assetBaseUrl` (#1069) */
@@ -1201,7 +1201,7 @@ export function parseConfig(
     dialogStyle = normalizeDialogStyle(raw.dialogStyle)
     if (!dialogStyle)
       warnings.push(
-        `dialogStyle は "ff" のみ指定できます: ${JSON.stringify(raw.dialogStyle)}（無視します）`
+        `dialogStyle は "ff" か "dq" のみ指定できます: ${JSON.stringify(raw.dialogStyle)}（無視します）`
       )
   }
   let menuUseMessageOff: true | undefined

@@ -115,10 +115,22 @@ const ITEM_TEXT_STYLE = new TextStyle({
   fontWeight: 'bold',
 })
 
+/** メニューパネルの配色（背景・枠・文字）。Raycast の `raycast_palette` 指定時だけ渡る (#1297) */
+export interface MenuPanelColors {
+  bg: number
+  frame: number
+  text: number
+}
+
 export interface TouchMenuOptions {
   items?: ReadonlyArray<MenuItem>
   position?: MenuPosition
   layout?: MenuLayout
+  /**
+   * パネルの配色。未指定は従来どおり（黒パネル・白枠・白文字）。
+   * 渡すと塗り・枠・文字の色だけが差し替わる（alpha・寸法は変えない）
+   */
+  panelColors?: MenuPanelColors
 }
 
 /**
@@ -181,6 +193,9 @@ export class TouchMenuOverlay extends Container {
   // PIXI Container 側に position: ObservablePoint があるため、別名で持つ
   private menuPosition: MenuPosition
   private layoutKind: MenuLayout
+  /** パネル配色 (#1297)。未指定は従来色。文字スタイルは panelColors があるときだけ個別に作る */
+  private panelColors: MenuPanelColors | undefined
+  private itemStyle: TextStyle
 
   constructor(
     screenWidth: number,
@@ -194,6 +209,15 @@ export class TouchMenuOverlay extends Container {
     this.onSelect = onSelect
     this.menuPosition = options.position ?? 'bottom-right'
     this.layoutKind = options.layout ?? 'list'
+    this.panelColors = options.panelColors
+    this.itemStyle = options.panelColors
+      ? new TextStyle({
+          fontFamily: "'Noto Sans JP', sans-serif",
+          fontSize: ITEM_FONT_SIZE,
+          fill: options.panelColors.text,
+          fontWeight: 'bold',
+        })
+      : ITEM_TEXT_STYLE
 
     this.bgPanel = new Graphics()
     this.addChild(this.bgPanel)
@@ -219,7 +243,7 @@ export class TouchMenuOverlay extends Container {
     this.items = []
 
     for (const item of items) {
-      const text = new PixiText({ text: item.label, style: ITEM_TEXT_STYLE })
+      const text = new PixiText({ text: item.label, style: this.itemStyle })
       const hit = new Container()
       hit.eventMode = 'static'
       hit.cursor = 'pointer'
@@ -277,7 +301,7 @@ export class TouchMenuOverlay extends Container {
     this.activeSubItem = parent
 
     for (const sub of parent.submenu) {
-      const text = new PixiText({ text: sub.label, style: ITEM_TEXT_STYLE })
+      const text = new PixiText({ text: sub.label, style: this.itemStyle })
       const hit = new Container()
       hit.eventMode = 'static'
       hit.cursor = 'pointer'
@@ -333,8 +357,8 @@ export class TouchMenuOverlay extends Container {
 
     this.bgPanel.clear()
     this.bgPanel.roundRect(panelX, panelY, panelWidth, panelHeight, 6)
-    this.bgPanel.fill({ color: 0x000000, alpha: 0.78 })
-    this.bgPanel.stroke({ color: 0xffffff, width: 2 })
+    this.bgPanel.fill({ color: this.panelColors?.bg ?? 0x000000, alpha: 0.78 })
+    this.bgPanel.stroke({ color: this.panelColors?.frame ?? 0xffffff, width: 2 })
 
     for (let i = 0; i < this.items.length; i++) {
       const node = this.items[i]
@@ -412,8 +436,8 @@ export class TouchMenuOverlay extends Container {
 
     this.subBgPanel.clear()
     this.subBgPanel.roundRect(subX, subY, subPanelWidth, subPanelHeight, 6)
-    this.subBgPanel.fill({ color: 0x000000, alpha: 0.85 })
-    this.subBgPanel.stroke({ color: 0xffffff, width: 2 })
+    this.subBgPanel.fill({ color: this.panelColors?.bg ?? 0x000000, alpha: 0.85 })
+    this.subBgPanel.stroke({ color: this.panelColors?.frame ?? 0xffffff, width: 2 })
 
     for (let i = 0; i < this.subItems.length; i++) {
       const node = this.subItems[i]

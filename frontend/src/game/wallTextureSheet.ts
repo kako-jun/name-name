@@ -11,6 +11,8 @@
  */
 
 import { Container, Graphics, Rectangle, RenderTexture, Renderer, Sprite, Texture } from 'pixi.js'
+import { resolveSurfaceColor, type RaycastPalette, type RaycastSurface } from './raycastPalette'
+import { buildPixelGrid, buildSkyGrid, SKY_SIZE, TREE_ART, WATER_ART } from './raycastPixelArt'
 
 export type WallTextureKind = 'tree' | 'water'
 
@@ -290,21 +292,87 @@ export function buildDemoWallTexture(renderer: Renderer, kind: WallTextureKind):
 }
 
 /**
- * レンダラーごと＋種別ごとにキャッシュする WeakMap。
- * 複数の RaycastRenderer インスタンス間で誤共有しないため、renderer を key にする。
+ * パレットインデックス格子を Graphics に描く (#1287)。
+ * 行ごとに同インデックスのランを 1 矩形にまとめて fill する（4096 rect の
+ * 全量発行を避ける）。色は `resolveSurfaceColor(palette, surface, index)`。
  */
-const demoWallCache = new WeakMap<Renderer, Map<WallTextureKind, Texture>>()
+function drawIndexGrid(
+  grid: number[][],
+  palette: RaycastPalette,
+  surface: RaycastSurface
+): Graphics {
+  const g = new Graphics()
+  for (let y = 0; y < grid.length; y++) {
+    const row = grid[y]
+    let runStart = 0
+    let runIndex: number | null = null
+    for (let x = 0; x <= row.length; x++) {
+      const index = x < row.length ? row[x] : null
+      if (index !== runIndex) {
+        if (runIndex !== null && x > runStart) {
+          g.rect(runStart, y, x - runStart, 1).fill(resolveSurfaceColor(palette, surface, runIndex))
+        }
+        runStart = x
+        runIndex = index
+      }
+    }
+  }
+  return g
+}
 
-function getOrBuildDemoBase(renderer: Renderer, kind: WallTextureKind): Texture {
+/**
+ * パレットモードの壁ベーステクスチャを RenderTexture で作る (#1287)。
+ * ピクセルアート（raycastPixelArt の TREE_ART / WATER_ART）を 64×64 に展開し、
+ * パレット色で描く。ドット感を保つため source は nearest。
+ */
+export function buildPaletteWallTexture(
+  renderer: Renderer,
+  kind: WallTextureKind,
+  palette: RaycastPalette
+): Texture {
+  const container = new Container()
+  const grid = buildPixelGrid(kind === 'tree' ? TREE_ART : WATER_ART, TEXTURE_WIDTH)
+  container.addChild(drawIndexGrid(grid, palette, kind))
+
+  const rt = RenderTexture.create({
+    width: TEXTURE_WIDTH,
+    height: TEXTURE_HEIGHT,
+    resolution: 1,
+  })
+  rt.source.scaleMode = 'nearest'
+  renderer.render({ container, target: rt })
+  container.destroy({ children: true })
+  return rt
+}
+
+/**
+ * レンダラーごと＋種別（＋パレット）ごとにキャッシュする WeakMap。
+ * 複数の RaycastRenderer インスタンス間で誤共有しないため、renderer を key にする。
+ * key は `demo:<kind>`（従来デモ）または `pal:<palette>:<kind>`（#1287）。
+ */
+const demoWallCache = new WeakMap<Renderer, Map<string, Texture>>()
+
+function wallBaseCacheKey(kind: WallTextureKind, palette?: RaycastPalette): string {
+  return palette ? `pal:${palette}:${kind}` : `demo:${kind}`
+}
+
+function getOrBuildWallBase(
+  renderer: Renderer,
+  kind: WallTextureKind,
+  palette?: RaycastPalette
+): Texture {
   let byRenderer = demoWallCache.get(renderer)
   if (!byRenderer) {
     byRenderer = new Map()
     demoWallCache.set(renderer, byRenderer)
   }
-  const existing = byRenderer.get(kind)
+  const key = wallBaseCacheKey(kind, palette)
+  const existing = byRenderer.get(key)
   if (existing) return existing
-  const built = buildDemoWallTexture(renderer, kind)
-  byRenderer.set(kind, built)
+  const built = palette
+    ? buildPaletteWallTexture(renderer, kind, palette)
+    : buildDemoWallTexture(renderer, kind)
+  byRenderer.set(key, built)
   return built
 }
 
@@ -323,6 +391,9 @@ export function clearDemoWallCache(renderer: Renderer): void {
 /**
  * 壁テクスチャシートを得る。`kind` に応じて `__demo_tree` / `__demo_water` を手続き生成する。
  *
+ * `palette` 指定時 (#1287) はデモではなくピクセルアート（TREE_ART / WATER_ART）を
+ * そのパレットで描いたテクスチャを使う。未指定は従来のデモテクスチャ（非回帰）。
+ *
  * Phase 1 では外部画像パス引数を受け付けない（未使用 + センチネル値の混乱回避）。
  * Phase 2（プロジェクトごとの `assets/textures/{name}.png` 読み込み）は別 Issue で戻す。
  *
@@ -330,9 +401,10 @@ export function clearDemoWallCache(renderer: Renderer): void {
  */
 export async function loadWallTexture(
   kind: WallTextureKind,
-  renderer: Renderer
+  renderer: Renderer,
+  palette?: RaycastPalette
 ): Promise<WallTextureSheet | null> {
-  const base = getOrBuildDemoBase(renderer, kind)
+  const base = getOrBuildWallBase(renderer, kind, palette)
   const columns = sliceColumns(base, TEXTURE_WIDTH, TEXTURE_HEIGHT)
   return {
     columns,
@@ -377,6 +449,8 @@ function buildStackedWallTexture(
     height: TEXTURE_HEIGHT * tileCount,
     resolution: 1,
   })
+  // パレットテクスチャ (nearest) をスタックしたときもドット感を保つ
+  rt.source.scaleMode = base.source.scaleMode
   renderer.render({ container, target: rt })
   // sprite は base texture を参照しているだけ。base source は demoWallCache の所有なので、
   // children: true でも base 本体は destroy されない（Sprite 側の所有権は無い）。
@@ -401,11 +475,12 @@ function buildStackedWallTexture(
 export function getStackedWallSheet(
   renderer: Renderer,
   kind: WallTextureKind,
-  tileCount: number
+  tileCount: number,
+  palette?: RaycastPalette
 ): WallTextureSheet {
   // 入力防御: 1-3 にクランプ。tileCount が外から 0 や 4+ で来ても安全に動く
   const clamped = Math.max(1, Math.min(3, Math.floor(tileCount))) as 1 | 2 | 3
-  const key = `${kind}:${clamped}`
+  const key = `${kind}:${clamped}:${palette ?? 'demo'}`
 
   let byRenderer = stackedWallCache.get(renderer)
   if (!byRenderer) {
@@ -415,7 +490,7 @@ export function getStackedWallSheet(
   const cached = byRenderer.get(key)
   if (cached) return cached
 
-  const base = getOrBuildDemoBase(renderer, kind)
+  const base = getOrBuildWallBase(renderer, kind, palette)
   const stackedHeight = TEXTURE_HEIGHT * clamped
   // clamped === 1 のときは demoWallCache 所有の base をそのまま使い回すので、本 sheet は base の
   // 所有権を持たない（ownedBase=null）。destroy で誤って demoWallCache の base を壊さないため。
@@ -456,4 +531,58 @@ export function clearStackedWallCache(renderer: Renderer): void {
     sheet.destroy()
   }
   stackedWallCache.delete(renderer)
+}
+
+// =============================================================================
+// 空テクスチャ (#1287)
+// =============================================================================
+
+/**
+ * 空テクスチャのキャッシュ（renderer × パレット）。壁と同じく renderer を
+ * WeakMap の key にし、インスタンス間で誤共有しない。
+ */
+const skyTextureCache = new WeakMap<Renderer, Map<RaycastPalette, Texture>>()
+
+/**
+ * パレットモードの空テクスチャ (SKY_SIZE×SKY_SIZE) を作る (#1287)。
+ * `buildSkyGrid` の帯＋ディザ＋雲をパレット色で描いた RenderTexture。
+ * 呼び出し側は画面の空領域（幅 w × 地平線まで）に引き伸ばして貼る。
+ * ドット感を保つため source は nearest。
+ */
+export function buildSkyTexture(renderer: Renderer, palette: RaycastPalette): Texture {
+  const container = new Container()
+  container.addChild(drawIndexGrid(buildSkyGrid(SKY_SIZE), palette, 'sky'))
+  const rt = RenderTexture.create({
+    width: SKY_SIZE,
+    height: SKY_SIZE,
+    resolution: 1,
+  })
+  rt.source.scaleMode = 'nearest'
+  renderer.render({ container, target: rt })
+  container.destroy({ children: true })
+  return rt
+}
+
+/** 空テクスチャを得る（renderer × パレットでキャッシュ）。 */
+export function loadSkyTexture(renderer: Renderer, palette: RaycastPalette): Texture {
+  let byRenderer = skyTextureCache.get(renderer)
+  if (!byRenderer) {
+    byRenderer = new Map()
+    skyTextureCache.set(renderer, byRenderer)
+  }
+  const existing = byRenderer.get(palette)
+  if (existing) return existing
+  const built = buildSkyTexture(renderer, palette)
+  byRenderer.set(palette, built)
+  return built
+}
+
+/** レンダラー破棄時に、そのレンダラー向けの空テクスチャを一括 destroy する。 */
+export function clearSkyTextureCache(renderer: Renderer): void {
+  const byRenderer = skyTextureCache.get(renderer)
+  if (!byRenderer) return
+  for (const tex of byRenderer.values()) {
+    tex.destroy(true)
+  }
+  skyTextureCache.delete(renderer)
 }
