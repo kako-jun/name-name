@@ -1,5 +1,5 @@
 import init, { parse_markdown, emit_markdown } from '../../../parser/pkg/name_name_parser.js'
-import type { EventDocument, Event, EventImageTransition } from '../types'
+import type { EventDocument, Event, EventCommand, EventImageTransition } from '../types'
 import { canonicalizeBodyText } from '../game/textCanonical'
 
 // WASM 本体を JS バンドルに base64 で埋め込んで fetch なしで読み込む。
@@ -57,6 +57,20 @@ function nullIfEmpty(s: string | null | undefined): string | null {
  * フォールバック先に使う。Rust parser は `遷移=` 未指定タグを既にこの値へ解決済みなので、
  * 通常は各イベントの `transition` が常にこの値と整合している。
  */
+/** `[イベント]` のコマンドの表示テキストを正準化する (#340)。`[条件:]` の中と選択肢の本文も (#1069) */
+function canonicalizeCommand(command: EventCommand): EventCommand {
+  if (command.type === 'Dialog' || command.type === 'Narration')
+    return { ...command, text: command.text.map(canonicalizeBodyText) }
+  if (command.type === 'Condition')
+    return { ...command, commands: command.commands.map(canonicalizeCommand) }
+  if (command.type === 'Choice')
+    return {
+      ...command,
+      options: command.options.map((o) => ({ ...o, text: canonicalizeBodyText(o.text) })),
+    }
+  return command
+}
+
 export function normalizeEvents(events: Event[], defaultTransition: EventImageTransition): Event[] {
   return events.map((event) => {
     if (typeof event === 'string') return event
@@ -184,12 +198,7 @@ export function normalizeEvents(events: Event[], defaultTransition: EventImageTr
       return {
         RpgEvent: {
           ...event.RpgEvent,
-          commands: event.RpgEvent.commands.map((command) => {
-            if (command.type === 'Dialog' || command.type === 'Narration') {
-              return { ...command, text: command.text.map(canonicalizeBodyText) }
-            }
-            return command
-          }),
+          commands: event.RpgEvent.commands.map(canonicalizeCommand),
         },
       }
     }

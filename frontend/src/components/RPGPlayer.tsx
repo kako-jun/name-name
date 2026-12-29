@@ -4,6 +4,7 @@ import { TopDownRenderer } from '../game/TopDownRenderer'
 import { RaycastRenderer } from '../game/RaycastRenderer'
 import { sampleRpgData } from '../game/sampleRpgData'
 import { RPGProject } from '../types/rpg'
+import type { FlagValue } from '../types'
 import type { BattleResult } from '../game/loot'
 import { type Settings, loadSettings, makeDebouncedSaveSettings } from '../game/settings'
 import SettingsOverlay from './SettingsOverlay'
@@ -15,6 +16,8 @@ type RendererLike = {
   applySettings?(settings: { msPerChar: number; bgmVolume: number; seVolume: number }): void
   /** 設定オーバーレイの開閉を伝える。開いている間は入力（移動・戦闘のキー）を止める (#204) */
   setInputSuspended?(suspended: boolean): void
+  /** ノベルパートで立てたフラグ (#1069)。`load()` より前に渡す */
+  setInitialFlags?(flags: Record<string, FlagValue>): void
   /** プロジェクトのアセットのベース URL。`load()` より前に渡す (#746) */
   setAssetBaseUrl?(url: string | undefined): void
   /** 会話窓のスタイル（frontmatter `dialog_style:` の値、#840）。`init()` より前に渡す（窓は init で作る） */
@@ -33,6 +36,8 @@ interface RPGPlayerProps {
    * 未指定・`adv`・`novel`・その他は従来の下部の窓（RPG モードに novel の窓は無い）。窓は init で作るので、変わると renderer を作り直す
    */
   dialogStyle?: string | null
+  /** 前のノベルパートで立てたフラグ (#1069)。`[イベント]` の `[条件:]` が見る */
+  initialFlags?: Record<string, FlagValue>
   /**
    * 戦闘が終わって画面を畳んだ直後に、結果（経験値・ゴールド・獲得した戦利品）を受け取る (#831)。
    * エンジンは所持品を持たないので、反映や戦利品の画面はホスト側が作る（`battle_transition: ff` / `ff-mosaic` では暗転の間に呼ばれる）
@@ -90,6 +95,7 @@ function RPGPlayer({
   view = 'topdown',
   assetBaseUrl,
   dialogStyle,
+  initialFlags,
   onBattleEnd,
 }: RPGPlayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -126,6 +132,7 @@ function RPGPlayer({
         renderer.setInputSuspended?.(settingsOpenRef.current)
         renderer.setAssetBaseUrl?.(assetBaseUrl)
         renderer.setBattleEndHandler?.((result) => onBattleEndRef.current?.(result))
+        if (initialFlags) renderer.setInitialFlags?.(initialFlags)
         renderer.load(gameData ?? sampleRpgData)
       })
       .catch((err) => {
@@ -140,7 +147,7 @@ function RPGPlayer({
       rendererRef.current = null
       renderer.destroy()
     }
-  }, [gameData, view, assetBaseUrl, dialogStyle])
+  }, [gameData, view, assetBaseUrl, dialogStyle, initialFlags])
 
   // 設定変更を renderer に反映 + 永続化 (#138) — debounced
   useEffect(() => {

@@ -732,14 +732,20 @@ describe('フラグの書き手の固定 (#799)', () => {
   const sources = Object.keys(sourceMap).map((p) => p.replace(/^\.\//, ''))
   const read = (f: string): string => sourceMap[`./${f}`]
 
-  it('setFlag の呼び出しは GameState.ts の走査用の複製への適用（expandEvents）と NovelRenderer の Flag 分岐 1 か所だけ', () => {
+  // eventRunner / eventBranch は RPG の `[イベント]` のフラグ (#1069) で、ノベルの gameState には書かない
+  it('setFlag の呼び出しは GameState.ts の走査用の複製への適用（expandEvents）と NovelRenderer の Flag 分岐 1 か所と RPG のイベントだけ', () => {
     const hits: string[] = []
     for (const f of sources) {
       const text = read(f)
       const count = (text.match(/\.setFlag\(/g) ?? []).length
       if (count > 0) hits.push(`${f}:${count}`)
     }
-    expect(hits.sort()).toEqual(['GameState.ts:1', 'NovelRenderer.ts:1'])
+    expect(hits.sort()).toEqual([
+      'GameState.ts:1',
+      'NovelRenderer.ts:1',
+      'eventBranch.ts:2',
+      'eventRunner.ts:1',
+    ])
   })
 
   it('gameState.fromJSON（flags の置換）は 新規開始・復元の 3 か所だけ', () => {

@@ -6,6 +6,7 @@
 import { createNpcMoveQueue, resolveNpcSpeed, type MovableNpc } from '../game/fieldNpcMove'
 import type { Facing, Vec } from '../game/fieldWalk'
 import type { EventCommand, PartyPosition } from '../types'
+import { walkEventCommands } from '../game/eventCommands'
 
 /** 脚本で操作キャラ（主人公）を指す固定の名前 */
 export const PARTY_HERO_NAME = '主人公'
@@ -215,7 +216,7 @@ export function createFieldParty(deps: FieldPartyDeps): FieldParty {
 export function partyNamesInEvents(events: Iterable<readonly EventCommand[]>): Set<string> {
   const names = new Set<string>()
   for (const commands of events)
-    for (const c of commands)
+    for (const c of walkEventCommands(commands))
       if (c.type === 'PartyMove' || c.type === 'PartyPlace')
         for (const m of c.members) names.add(m.name)
   return names

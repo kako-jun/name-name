@@ -6,6 +6,7 @@
  * 操作は WASD/矢印キー + Q/E（左右ストレイフ）、Enter/Space で正面 NPC と会話。
  */
 
+import type { FlagValue } from '../types'
 import { Application, Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js'
 import { UiNpcData, UiRpgTrigger, RPGProject, TILE_COLORS_HEX, TileType } from '../types/rpg'
 import { DialogBox } from './DialogBox'
@@ -71,6 +72,8 @@ import {
   type ScriptedBattleSetup,
 } from './fieldBattle'
 import { EventRunner, type NpcMover } from './eventRunner'
+import { applyBattleFlags, createGameStateBranchHost, EventChoiceLayer } from './eventBranch'
+import { GameState } from './GameState'
 import { triggerDoneKey } from './TopDownRenderer'
 import { configureTrace } from '../trace/trace'
 import type { BattleEffects } from './battleEffects'
@@ -144,6 +147,19 @@ export class RaycastRenderer {
   private eventRunner: EventRunner | null = null
   /** イベント実行中の入力ロック。TopDown の #197 と同じ規約（実行中は移動・メニューを止める） */
   private inputLocked = false
+  /** `[フラグ:]` などのフラグ (#1069)。`load()` をまたいで残る */
+  private readonly eventFlags = new GameState()
+  /** `[選択]` の画面 (#1069) */
+  private readonly eventChoice = new EventChoiceLayer(() => {
+    if (!this.initialized) return null
+    this.menuOverlay?.hideMenu()
+    return {
+      parent: this.app.stage,
+      width: this.screenWidth,
+      height: this.screenHeight,
+      resolution: this.app.renderer.resolution,
+    }
+  })
   /** load() で受け取ったプロジェクト全体。イベント・トリガー・脚本戦闘の参照に使う (#1080) */
   private gameData: RPGProject | null = null
   /** 脚本制御の戦闘 (#741) の結果を待っている `startScriptedBattle` の解決関数。TopDown と同じ */
@@ -409,6 +425,11 @@ export class RaycastRenderer {
     this.battleEndHandler = handler
   }
 
+  /** ノベルパートで立てたフラグを引き継ぐ (#1069)。`load()` より前に呼ぶ */
+  setInitialFlags(flags: Record<string, FlagValue>): void {
+    this.eventFlags.fromJSON(flags)
+  }
+
   /** 会話窓のスタイル (#840)。frontmatter `dialog_style:` の値（`ff` のみ有効、他は従来の窓）。`init()` より前に呼ぶ */
   setDialogStyle(style: string | null | undefined): void {
     this.dialogStyle = normalizeDialogStyle(style)
@@ -529,10 +550,22 @@ export class RaycastRenderer {
    * `[場面移動:]`・`[買い物:]`・仲間系コマンドも TopDown と同様に host 未配線（警告して次へ進む）。
    */
   private createEventRunner(dialogBox: DialogBox, npcMover: NpcMover): EventRunner {
-    return new EventRunner(dialogBox, npcMover, {
-      startBattle: (id) => this.startScriptedBattle(id),
-      findEvent: (name) => this.gameData?.rpgEvents?.find((e) => e.name === name)?.commands,
-    })
+    const findEvent = (name: string) =>
+      this.gameData?.rpgEvents?.find((e) => e.name === name)?.commands
+    return new EventRunner(
+      dialogBox,
+      npcMover,
+      {
+        startBattle: async (id) =>
+          applyBattleFlags(this.eventFlags, await this.startScriptedBattle(id)),
+        findEvent,
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      createGameStateBranchHost({ flags: this.eventFlags, findEvent, choice: this.eventChoice })
+    )
   }
 
   /**
@@ -851,6 +884,11 @@ export class RaycastRenderer {
     // 戦闘終了時に押しっぱなしだったキーは、一度離されるまで移動に使わない
     if (this.inputGate.isReleaseGated(e.key)) return
     if (this.isEditableFocused()) return
+
+    if (this.eventChoice.active) {
+      this.eventChoice.handleKey(e)
+      return
+    }
 
     if (this.dialogBox?.isShowing) {
       if (e.key === ' ' || e.key === 'Enter') {
@@ -1290,6 +1328,7 @@ export class RaycastRenderer {
 
   private handleTap = (): void => {
     if (!this.initialized) return
+    if (this.eventChoice.active) return // 選択中はメニューを開かない (#1069)
     if (this.battleBusy) return // 戦闘中（演出中を含む）はフィールドのメニューを開かない（TopDownRenderer と同じ）
     if (this.dialogBox?.isShowing) {
       // ダイアログを開いた直後 (< DIALOG_JUST_SHOWN_GUARD_MS) は close 系操作を無視する。
@@ -1386,6 +1425,7 @@ export class RaycastRenderer {
       this.app.renderer.resize(this.screenWidth, this.screenHeight)
       this.dialogBox?.redraw(this.screenWidth, this.screenHeight)
       this.menuOverlay?.redraw(this.screenWidth, this.screenHeight)
+      this.eventChoice.redraw()
       // 戦闘中に画面サイズが変わったら戦闘画面も再配置する (#736)
       this.battleScreen?.redraw(this.screenWidth, this.screenHeight)
       this.transition.resize(this.screenWidth, this.screenHeight)

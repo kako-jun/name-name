@@ -5,7 +5,7 @@
  * DialogBox への委譲・NPC 移動・Wait を担当。
  * TopDownRenderer から呼ばれ、実行中は inputLocked = true を維持する。
  */
-import type { Direction, EventCommand, PartyPosition } from '../types'
+import type { ChoiceOption, Direction, EventCommand, FlagValue, PartyPosition } from '../types'
 import type { DialogBox } from './DialogBox'
 import type { BattleResult } from './loot'
 
@@ -66,6 +66,30 @@ export interface EventShopHost {
   openShop(items: readonly string[]): Promise<void>
 }
 
+/** 選択肢の 1 回分の表示 (#1069)。`onSelect` は受け付けなかったら false */
+export interface EventChoiceRequest {
+  options: ChoiceOption[]
+  columns?: number | null
+  locked: boolean[]
+  cleared: boolean[]
+  onSelect(jump: string): boolean
+}
+
+/**
+ * 脚本の `[フラグ:]` `[条件:]` `[ジャンプ:]` `[選択]` (#1069) を実行するためのホスト側の口。渡さないときは警告して次へ進む。
+ * `findEvent` は `[ジャンプ:]` と選択肢の行き先 `[イベント <name>]` のコマンド列（無ければ undefined）
+ */
+export interface EventBranchHost {
+  checkFlag(name: string): boolean
+  setFlag(name: string, value: FlagValue): void
+  findEvent(name: string): EventCommand[] | undefined
+  showChoice(request: EventChoiceRequest): void
+  hideChoice(): void
+}
+
+/** 台詞も選択肢も挟まない `[ジャンプ:]` の連続の上限（回り続けるのを止める安全弁） */
+export const MAX_JUMP_DEPTH = 32
+
 /** `次=` の分岐の連鎖の上限（イベント → 戦闘 → 次のイベント → 戦闘 … が際限なく続くのを止める安全弁） */
 export const MAX_BATTLE_BRANCH_DEPTH = 32
 
@@ -80,6 +104,10 @@ export class EventRunner {
   private sceneHost: EventSceneHost | undefined
   private shopHost: EventShopHost | undefined
   private partyHost: EventPartyHost | undefined
+  private branchHost: EventBranchHost | undefined
+  /** 選択肢を出して待っている間 true（`advance` は何もしない） */
+  private choosing = false
+  private jumpDepth = 0
   /** `run` ごとに進める世代。戦闘の待ちの間に `destroy` / 次の `run` があったら、古い待ちの続きを捨てる */
   private generation = 0
   private branchDepth = 0
@@ -91,7 +119,8 @@ export class EventRunner {
     emotionHost?: EventEmotionHost,
     sceneHost?: EventSceneHost,
     shopHost?: EventShopHost,
-    partyHost?: EventPartyHost
+    partyHost?: EventPartyHost,
+    branchHost?: EventBranchHost
   ) {
     this.dialogBox = dialogBox
     this.npcMover = npcMover
@@ -100,6 +129,7 @@ export class EventRunner {
     this.sceneHost = sceneHost
     this.shopHost = shopHost
     this.partyHost = partyHost
+    this.branchHost = branchHost
   }
 
   get isRunning(): boolean {
@@ -113,12 +143,14 @@ export class EventRunner {
     this.onComplete = onComplete
     this.generation++
     this.branchDepth = 0
+    this.jumpDepth = 0
+    this.closeChoice()
     this.step()
   }
 
   /** 現在の Dialog を送る（Enter/タップ時に呼ぶ）。表示中なら全文表示 → 続きのページがあれば次のページ → 済なら次のコマンド */
   advance(): void {
-    if (!this.running) return
+    if (!this.running || this.choosing) return
     if (this.dialogBox.isTyping()) {
       this.dialogBox.skipTypewriter()
     } else if (this.dialogBox.nextPage()) {
@@ -159,7 +191,18 @@ export class EventRunner {
       return
     }
 
+    if (cmd.type === 'Flag' || cmd.type === 'Condition' || cmd.type === 'Jump') {
+      this.runBranch(cmd)
+      return
+    }
+
+    if (cmd.type === 'Choice') {
+      this.runChoice(cmd)
+      return
+    }
+
     if (cmd.type === 'Dialog') {
+      this.jumpDepth = 0
       const name = cmd.character ?? ''
       const text = cmd.text.join('\n')
       this.dialogBox.show(name, text, undefined)
@@ -168,6 +211,7 @@ export class EventRunner {
     }
 
     if (cmd.type === 'Narration') {
+      this.jumpDepth = 0
       const text = cmd.text.join('\n')
       this.dialogBox.show('', text, undefined)
       // advance() 呼び出し待ち（step は advance() で続く）
@@ -202,6 +246,75 @@ export class EventRunner {
 
     // 未知のコマンドはスキップ
     this.step()
+  }
+
+  private runBranch(cmd: Extract<EventCommand, { type: 'Flag' | 'Condition' | 'Jump' }>): void {
+    const host = this.branchHost
+    if (!host) {
+      console.warn(`[EventRunner] ${cmd.type} を実行できない（ホストが分岐に対応していない）`)
+    } else if (cmd.type === 'Flag') {
+      host.setFlag(cmd.name, cmd.value)
+    } else if (cmd.type === 'Condition') {
+      // ここに来たときのフラグで判定する（直前の `[フラグ:]`・戦闘の結果が効く）
+      if (host.checkFlag(cmd.flag)) this.queue.unshift(...cmd.commands)
+    } else {
+      this.jumpTo(cmd.target)
+    }
+    this.step()
+  }
+
+  /** 現在のイベントの残りを捨てて `[イベント name]` へ移る。無ければ警告して残りを続ける */
+  private jumpTo(name: string): void {
+    const commands = this.branchHost?.findEvent(name)
+    if (!commands) {
+      console.warn(`[EventRunner] 行き先の [イベント ${name}] が無い（残りを続ける）`)
+    } else if (this.jumpDepth >= MAX_JUMP_DEPTH) {
+      console.warn(
+        `[EventRunner] 台詞も選択肢も無いジャンプが ${MAX_JUMP_DEPTH} 回続いた（[イベント ${name}] の手前で止める）`
+      )
+      this.queue = []
+    } else {
+      this.jumpDepth++
+      this.queue = [...commands]
+    }
+  }
+
+  private runChoice(cmd: Extract<EventCommand, { type: 'Choice' }>): void {
+    const host = this.branchHost
+    if (!host) {
+      console.warn('[EventRunner] 選択肢を出せない（ホストが分岐に対応していない）')
+      this.step()
+      return
+    }
+    const locked = cmd.options.map((o) => !!o.condition && !host.checkFlag(o.condition))
+    if (locked.every(Boolean)) {
+      // 何も選べず操作が戻らなくなるので出さない
+      console.warn('[EventRunner] 選べる選択肢が無い（飛ばす）')
+      this.step()
+      return
+    }
+    this.jumpDepth = 0
+    this.choosing = true
+    const gen = this.generation
+    host.showChoice({
+      options: cmd.options,
+      columns: cmd.columns,
+      locked,
+      cleared: cmd.options.map((o) => !!o.cleared && host.checkFlag(o.cleared)),
+      onSelect: (jump) => {
+        if (gen !== this.generation || !this.running || !this.choosing) return false
+        this.closeChoice()
+        this.jumpTo(jump)
+        this.step()
+        return true
+      },
+    })
+  }
+
+  private closeChoice(): void {
+    if (!this.choosing) return
+    this.choosing = false
+    this.branchHost?.hideChoice()
   }
 
   /** キューが尽きた。出ている仲間がいれば戻り切るまで実行中のままにする (#1269) */
@@ -353,5 +466,6 @@ export class EventRunner {
     this.running = false
     this.onComplete = undefined
     this.generation++
+    this.closeChoice()
   }
 }

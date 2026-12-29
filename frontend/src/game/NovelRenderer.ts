@@ -3078,6 +3078,11 @@ export class NovelRenderer {
    *  同期（DOM ボタンの disabled 制御・デバッグ HUD 等）に繋ぐ（setOnAutoModeChange 等と同じ
    *  配線パターン）。"to be continued..." 表示自体は `endingOverlay`（PixiJS 内部描画、#630）が
    *  この callback とは独立に担う。 */
+  /** いまのフラグ。RPG パートへの引き継ぎに使う (#1069) */
+  getFlags(): Record<string, FlagValue> {
+    return this.gameState.toJSON()
+  }
+
   setOnStoryEndedChange(cb: ((ended: boolean) => void) | null): void {
     this.onStoryEndedChangeCallback = cb
   }

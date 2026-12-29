@@ -1490,6 +1490,14 @@ export type EventCommand =
   | { type: 'PartyMerge' }
   | { type: 'Dialog'; character?: string; text: string[] }
   | { type: 'Narration'; text: string[] }
+  /** フラグを立てる (#1069)。`[フラグ: name = value]`（ノベルと同じ） */
+  | { type: 'Flag'; name: string; value: FlagValue }
+  /** 条件分岐 (#1069)。`[条件: flag] … [/条件]`。実行がここに来たときのフラグで判定する */
+  | { type: 'Condition'; flag: string; commands: EventCommand[] }
+  /** 別の `[イベント 名前]` へ移る (#1069)。`[ジャンプ: 名前]` */
+  | { type: 'Jump'; target: string }
+  /** 選択肢 (#1069)。`[選択] … [/選択]`。行き先は `[イベント 名前]` の名前 */
+  | { type: 'Choice'; options: ChoiceOption[]; columns?: number | null }
   /** 脚本制御の戦闘 (`[戦闘 id]`、#741) を始めて、終わるまで待つ。`[戦闘: id]` */
   | { type: 'Battle'; id: string }
   /** 一枚絵フィールドで店を開き、閉じるまで待つ (#1085)。`[買い物: id, id]`。items は `[アイテム]` の id */

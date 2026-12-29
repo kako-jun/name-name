@@ -119,6 +119,8 @@ import {
 import { DialogBox } from '../game/DialogBox'
 import { fieldDialogFontSize, fieldDialogOptions, fieldDialogStyleOptions } from '../game/ffDialog'
 import { EventRunner } from '../game/eventRunner'
+import { EventChoiceLayer } from '../game/eventBranch'
+import { eventFlagNames } from '../game/eventCommands'
 import {
   FieldConversation,
   createFieldEmotionHost,
@@ -128,6 +130,7 @@ import {
   resolveNpcCommands,
   resolveTriggerCommands,
   type FieldScriptEvents,
+  filterSupported,
 } from '../game/fieldScript'
 import { hasOwn, safeAssign } from '../game/ownProperty'
 import { clearWindowField } from './windowField'
@@ -898,7 +901,11 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
         `[field] ${what} (${p.x}, ${p.y}) は橙の上ですが、いまは通れない状態なので近い白へずらします。橙を避けた位置にしてください`
       )
   }
-  const startFlags = mergeFlags(config.flags, resumed?.field?.flags)
+  // 脚本の `[イベント]` が読み書きするフラグ (#1069) は、設定の `flags` に無くても false で持つ（セーブにも残る）
+  const declaredFlags = { ...config.flags }
+  for (const name of eventFlagNames(scriptEvents?.values() ?? []))
+    if (!hasOwn(declaredFlags, name)) safeAssign(declaredFlags, name, false)
+  const startFlags = mergeFlags(declaredFlags, resumed?.field?.flags)
   warnOrangeShifted(
     'start',
     scene,
@@ -1208,6 +1215,14 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     // `[メニュー]` の無いゲームの `[買い物:]` は読み込み時に取り除いてある（`checkShopCommands`）
     openScreen: (screen) => menuHost?.openShop(screen) ?? Promise.resolve(),
   })
+  // `[選択]` (#1069) の画面。開くたびに、いまの場面の大きさで作る
+  const eventChoice = new EventChoiceLayer(() => ({
+    parent: app.stage,
+    width: app.screen.width,
+    height: app.screen.height,
+    scaled: true,
+    resolution: app.renderer.resolution,
+  }))
   // 会話の実行器 (#841 段階2)。NpcMove (#1073)・Battle (#1073)・SceneMove (#1072) は下のホストが実行する
   const conversation = new FieldConversation(
     dialogBox,
@@ -1254,6 +1269,19 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
           after()
           return null
         },
+      },
+      {
+        checkFlag: (name) => hasOwn(flags, name) && flags[name],
+        // 一枚絵フィールドのフラグは真偽値。値はノベルの判定と同じに直す（false 以外は真）
+        setFlag: (name, value) => {
+          setFlag(name, 'Bool' in value ? value.Bool : true)
+        },
+        findEvent: (name) => {
+          const commands = scriptEvents?.get(name)
+          return commands ? filterSupported(name, commands) : undefined
+        },
+        showChoice: (request) => eventChoice.show(request),
+        hideChoice: () => eventChoice.hide(),
       }
     )
   )
@@ -2153,6 +2181,13 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     // checkbox / radio / button 以外の input（range・color・file・submit 等も含む）は text 扱い＝安全側で無視する
     const a = document.activeElement
     const typing = isTypingFocus()
+    // 選択肢を出している間 (#1069) は、キーは選択肢だけが受ける（Z は決定）
+    if (eventChoice.active) {
+      if (typing || ev.ctrlKey || ev.altKey || ev.metaKey) return
+      if (a instanceof HTMLElement && a !== document.body) a.blur()
+      eventChoice.handleKey(ev, ev.code === 'KeyZ' ? 'Enter' : ev.key)
+      return
+    }
     const d = decideTalkKey({
       code: ev.code,
       ctrl: ev.ctrlKey,

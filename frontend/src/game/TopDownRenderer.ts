@@ -6,6 +6,7 @@
  * 会話ダイアログを表示する。RPG プレイモードのデフォルトビュー。
  */
 
+import type { FlagValue } from '../types'
 import { Application, Assets, Container, Graphics, Sprite, Texture } from 'pixi.js'
 import { UiNpcData, UiRpgTrigger, RPGProject, TILE_COLORS_HEX, TileType } from '../types/rpg'
 import type { MonsterDef, PartyMemberDef } from '../types'
@@ -30,6 +31,8 @@ import {
 import { TouchMenuOverlay, DQ4_COMMANDS, type Dq4CommandId } from './TouchMenuOverlay'
 import { rollEncounter } from './encounter'
 import { EventRunner, type EventEmotionHost, type NpcMover } from './eventRunner'
+import { applyBattleFlags, createGameStateBranchHost, EventChoiceLayer } from './eventBranch'
+import { GameState } from './GameState'
 import type { BattleScreen } from './BattleScreen'
 import type { BattleEntity } from './spellDsl'
 import type { BattleResult } from './loot'
@@ -112,6 +115,19 @@ export class TopDownRenderer {
   private menuOverlay: TouchMenuOverlay | null = null
   private eventRunner: EventRunner | null = null
   private inputLocked = false
+  /** `[フラグ:]` などのフラグ (#1069)。`load()` をまたいで残る */
+  private readonly eventFlags = new GameState()
+  /** `[選択]` の画面 (#1069) */
+  private readonly eventChoice = new EventChoiceLayer(() => {
+    if (!this.initialized) return null
+    this.menuOverlay?.hideMenu()
+    return {
+      parent: this.app.stage,
+      width: this.screenWidth,
+      height: this.screenHeight,
+      resolution: this.app.renderer.resolution,
+    }
+  })
   private detachTouchInput: (() => void) | null = null
   /** isMoving 中に来たスワイプを 1 件だけキューする。連続スワイプの取りこぼし防止 (#178) */
   private pendingSwipe: Direction | null = null
@@ -275,6 +291,11 @@ export class TopDownRenderer {
     this.battleEndHandler = handler
   }
 
+  /** ノベルパートで立てたフラグを引き継ぐ (#1069)。`load()` より前に呼ぶ */
+  setInitialFlags(flags: Record<string, FlagValue>): void {
+    this.eventFlags.fromJSON(flags)
+  }
+
   /**
    * 脚本制御の戦闘 (`[戦闘 <id>]`、#741) を始める。`[イベント]` の `[戦闘: id]` が呼ぶほか、ホストが直接呼んでもよい。
    * 終わったら結果（`BattleResult.script` に結果フラグ・次のイベントが入る）で解決する。結果は `setBattleEndHandler` のハンドラにも渡る。
@@ -331,6 +352,8 @@ export class TopDownRenderer {
     this.isMoving = false
     this.moveStart = 0
     this.dialogBox?.hide()
+    // 前のマップの選択肢を持ち越さない (#1069)
+    if (this.eventChoice.active) this.eventRunner?.destroy()
     this.inputLocked = false
     this.gameData = gameData
 
@@ -638,6 +661,11 @@ export class TopDownRenderer {
         active.tagName === 'TEXTAREA' ||
         (active as HTMLElement).isContentEditable)
     ) {
+      return
+    }
+
+    if (this.eventChoice.active) {
+      this.eventChoice.handleKey(e)
       return
     }
 
@@ -997,6 +1025,7 @@ export class TopDownRenderer {
    */
   private handleTap = (): void => {
     if (!this.initialized) return
+    if (this.eventChoice.active) return // 選択中はメニューを開かない (#1069)
     if (this.battleBusy) return // 戦闘中（演出中を含む）はフィールドのメニューを開かない (#784)
     if (this.dialogBox?.isShowing) {
       // ダイアログを開いた直後 (< DIALOG_JUST_SHOWN_GUARD_MS) は advance / skip / hide すべて
@@ -1089,6 +1118,7 @@ export class TopDownRenderer {
       this.app.renderer.resize(this.screenWidth, this.screenHeight)
       this.dialogBox?.redraw(this.screenWidth, this.screenHeight)
       this.menuOverlay?.redraw(this.screenWidth, this.screenHeight)
+      this.eventChoice.redraw()
       // 戦闘中に画面サイズが変わったら戦闘画面も再配置する
       this.battleScreen?.redraw(this.screenWidth, this.screenHeight)
       this.transition.resize(this.screenWidth, this.screenHeight)
@@ -1138,14 +1168,21 @@ export class TopDownRenderer {
 
   /** NPC イベントの実行器。`emotionHost` の配線（#943）もここ（テストから担保できるよう init から切り出している） */
   private createEventRunner(dialogBox: DialogBox, npcMover: NpcMover): EventRunner {
+    const findEvent = (name: string) =>
+      this.gameData?.rpgEvents?.find((e) => e.name === name)?.commands
     return new EventRunner(
       dialogBox,
       npcMover,
       {
-        startBattle: (id) => this.startScriptedBattle(id),
-        findEvent: (name) => this.gameData?.rpgEvents?.find((e) => e.name === name)?.commands,
+        startBattle: async (id) =>
+          applyBattleFlags(this.eventFlags, await this.startScriptedBattle(id)),
+        findEvent,
       },
-      this.createEmotionHost()
+      this.createEmotionHost(),
+      undefined,
+      undefined,
+      undefined,
+      createGameStateBranchHost({ flags: this.eventFlags, findEvent, choice: this.eventChoice })
     )
   }
 
