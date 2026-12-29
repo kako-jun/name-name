@@ -180,6 +180,23 @@ function gearBonusOf(cfg: GearShopConfig, equipment: readonly string[]): StatBon
   return total
 }
 
+/** 属性の表示名。表に無い属性 id はそのまま出す */
+const ELEMENT_LABELS: Readonly<Record<string, string>> = {
+  fire: 'ひ',
+  water: 'みず',
+  ice: 'こおり',
+  wind: 'かぜ',
+  earth: 'つち',
+  thunder: 'かみなり',
+}
+
+/** 防具の属性防御の文（`みず を ふせぐ`）。防具でない・属性が無ければ空 */
+export function guardText(e: GearEntry): string {
+  if (e.kind !== 'armor' || !e.elements?.length) return ''
+  const names = e.elements.map((a) => (hasOwn(ELEMENT_LABELS, a) ? ELEMENT_LABELS[a] : a))
+  return `${names.join('・')} を ふせぐ`
+}
+
 /** 装備列が変わったときの能力値の変化（後 − 前）。店の品の `equipBonus` だけを見る */
 export function equipmentDelta(
   cfg: GearShopConfig,
@@ -286,7 +303,7 @@ function buildSellTab(ctx: GearMenuContext): MenuTab {
   const by: Record<string, MenuEntry[]> = {}
   for (const m of ctx.members) {
     const rows: MenuEntry[] = []
-    const counts = ownedCounts(ctx.state, m) // 人物ごとに 1 回の走査で集計
+    const counts = ownedCounts(ctx.state, m, ctx.cfg) // 人物ごとに 1 回の走査で集計
     for (const kind of ['blade', 'armor'] as const)
       for (const e of entriesOfKind(ctx.cfg, kind, m)) {
         const n = counts.get(e.id) ?? 0
@@ -405,7 +422,7 @@ export function changeGear(
   const name = nameOf(ctx, id)
   if (!e) return fail('売っていない品です')
   if (e.owner !== undefined && e.owner !== member) return fail('他の人の品は使えません')
-  if (!isOwned(ctx.state, member, id)) return fail('持っていません')
+  if (!isOwned(ctx.state, member, id, ctx.cfg)) return fail('持っていません')
   const def = memberDef(member, ctx.defs)
   if (e.kind === 'blade') {
     if (equippedBlade(ctx.state, member) === id && before.includes(id))
@@ -455,7 +472,7 @@ function equippedOfKind(ctx: GearMenuContext, member: string, kind: GearEntry['k
         e.id === id &&
         e.kind === 'armor' &&
         (e.owner === undefined || e.owner === member) &&
-        isOwned(ctx.state, member, id)
+        isOwned(ctx.state, member, id, ctx.cfg)
     )
   )
 }
@@ -472,7 +489,7 @@ export function buildEquipContent(ctx: GearMenuContext): {
   const headerByParty: Record<string, StatusRow[]> = {}
   const roster = gearRoster(ctx.cfg, ctx.names, ctx.otherKinds)
   for (const m of ctx.members) {
-    const owned = ownedIds(ctx.state, m)
+    const owned = ownedIds(ctx.state, m, ctx.cfg)
     const rows: MenuEntry[] = []
     for (const kind of ['blade', 'armor'] as const)
       for (const e of entriesOfKind(ctx.cfg, kind, m)) {
@@ -481,6 +498,11 @@ export function buildEquipContent(ctx: GearMenuContext): {
         const equipped = equippedOfKind(ctx, m, kind).includes(e.id)
         const change = changeGear(ctx, m, e.id, roster)
         const delta = change.ok ? formatDelta(change.delta ?? {}) : change.notice
+        // 属性防御のある防具 (#1240)。持ち替えの説明は、能力値が変わらなければ属性の文だけにする
+        const guard = guardText(e)
+        const noStatChange = Object.keys(change.delta ?? {}).length === 0
+        const effect =
+          guard === '' || !change.ok ? delta : noStatChange ? guard : `${delta}  ${guard}`
         rows.push({
           id: e.id,
           label: name,
@@ -488,9 +510,9 @@ export function buildEquipContent(ctx: GearMenuContext): {
           enabled: true,
           description: equipped
             ? kind === 'armor'
-              ? `${name}  はずすと ${formatDelta(change.delta ?? {})}`
+              ? `${name}  ${guard ? `${guard}  ` : ''}はずすと ${formatDelta(change.delta ?? {})}`
               : `${name}  すでに装備しています`
-            : `${name}  もちかえると ${delta}`,
+            : `${name}  もちかえると ${effect}`,
         })
       }
     safeAssign(entriesByParty, m, rows)

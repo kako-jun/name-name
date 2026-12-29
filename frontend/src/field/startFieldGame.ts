@@ -151,7 +151,11 @@ import {
 import { buildBattleMenu } from './battleMenu'
 import { fieldRenderResolution } from './renderResolution'
 import { BattleContain } from './battleContain'
-import { buildBattleEngineOptions, buildBattleScreenOptions } from './battleOptions'
+import {
+  buildBattleEngineOptions,
+  enemySkillOptions,
+  buildBattleScreenOptions,
+} from './battleOptions'
 import { firstRejection, settleStartup } from './startupSettle'
 import {
   collectBattlePreloadUrls,
@@ -1402,6 +1406,8 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
             ),
             savedBattle
           ),
+          // 敵の行動の特技 (#1152)
+          ...enemySkillOptions(config.skills, config.monsterSkills),
           // 脚本制御の戦闘 (#1073)。普通の戦闘は script を渡さない（従来どおり）
           ...(script ? { script } : {}),
         }

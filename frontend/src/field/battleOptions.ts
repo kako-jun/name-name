@@ -4,7 +4,7 @@
  */
 import type { BattleScreenOptions } from '../game/BattleScreen'
 import type { AtbMode, BattleEngineOptions } from '../game/battleEngine'
-import type { BattleMenuData } from '../game/battleMenu'
+import type { BattleMenuData, BattleSkillEntry } from '../game/battleMenu'
 import type { StatusDef } from '../types'
 import type { UiImagesConfig } from '../game/uiImages'
 import type { FieldBattleConfig } from './config'
@@ -91,4 +91,16 @@ export function buildBattleEngineOptions(
     ...(b.currencyName ? { currencyName: b.currencyName } : {}),
     ...(b.layout === 'side' && b.enemyGrid ? { enemyRow: { grid: b.enemyGrid } } : {}),
   }
+}
+
+/**
+ * 敵の行動が引く特技のマスター (#1152)。エンジンの `skills` は敵の行動だけが読む。
+ * `skills`（味方のわざ）も引けて、同じ id は `monsterSkills`（演出文・予兆つき）を使う。1 つも無ければ渡さない
+ */
+export function enemySkillOptions(
+  skills: readonly BattleSkillEntry[],
+  monsterSkills: readonly BattleSkillEntry[] = []
+): Pick<BattleEngineOptions, 'skills'> {
+  const all = [...skills, ...monsterSkills]
+  return all.length > 0 ? { skills: Object.fromEntries(all.map((x) => [x.id, x])) } : {}
 }

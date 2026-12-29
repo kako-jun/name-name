@@ -330,7 +330,7 @@ export interface PartyMemberDef {
 }
 
 /**
- * フィールドの共通設定 (#1104)。`[フィールド設定 速度=260 端のしきい値=6 端の接触=身体 文字間隔=30 刀の倍率=2]`（作品に1つ）。
+ * フィールドの共通設定 (#1104)。`[フィールド設定 速度=260 端のしきい値=6 端の接触=身体 文字間隔=30 刀の倍率=2 防具の共有=on]`（作品に1つ）。
  * 全項目が省略可（ただし1つは書く）。省略 = runtime の既定。
  */
 export interface FieldSettingsData {
@@ -354,6 +354,10 @@ export interface FieldSettingsData {
      * 刀の倍率（`刀の倍率=`。1 以上）
      */
     weapon_scale?: number;
+    /**
+     * 防具の共有（`防具の共有=on/off`。on = 持ち主の無い防具を全員で共有する。#1240）
+     */
+    share_armor?: boolean;
 }
 
 /**

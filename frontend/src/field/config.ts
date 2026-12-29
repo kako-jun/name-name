@@ -412,6 +412,8 @@ export interface FieldConfig {
   items: BattleItemEntry[]
   /** 「わざ」の候補 (#873)。味方全員共通（`id` / `name` / `target`〔特技の相対表現。既定 `相手単体`〕/ `effect` / `builtin`）。MP なし。`battle.commands` に `skill` があると `layout: "side"` の候補窓に出る（`commandLayout` は `grid` でも `cross` でも可）。未指定は空 */
   skills: BattleSkillEntry[]
+  /** 敵の行動だけが使う特技 (#1152)。味方の「わざ」には出ない */
+  monsterSkills?: BattleSkillEntry[]
   /** 状態の宣言 (#870)。戦闘と同じ `statuses`（`[{ id, name?, duration?, tickDamage?, action?, reverse?, cure?, expire? }]`）。戦闘の BattleEngine へ渡る。未指定は空＝状態異常の処理は走らない（従来どおり） */
   statuses: Record<string, StatusDef>
   /** 敵グリッドに収まらず無効化した群 (#839 段5)。`battle.enemyGrid` が有効で 1 件以上あるときだけ入る */
@@ -1031,6 +1033,14 @@ export function parseConfig(
   if (!items.ok) return items
   const skills = parseMenuList<BattleSkillEntry>(raw.skills, [], 'skills')
   if (!skills.ok) return skills
+  // 敵の行動が使う特技 (#1152)。`skills` と同じ検査に、敵の演出文・予兆の文言を足す
+  const monsterSkills = parseMenuList<BattleSkillEntry>(raw.monsterSkills, [], 'skills')
+  if (!monsterSkills.ok) return fail(`monsterSkills: ${monsterSkills.error}`)
+  monsterSkills.value.forEach((s, i) => {
+    const src = (raw.monsterSkills as Record<string, unknown>[])[i]
+    if (typeof src.message === 'string') s.message = src.message
+    if (typeof src.telegraph === 'string') s.telegraph = src.telegraph
+  })
   const statuses = parseStatuses(raw.statuses)
   if (!statuses.ok) return statuses
 
@@ -1494,6 +1504,7 @@ export function parseConfig(
       spells: spells.value,
       items: items.value,
       skills: skills.value,
+      ...(monsterSkills.value.length > 0 ? { monsterSkills: monsterSkills.value } : {}),
       statuses: statuses.value,
       battle: {
         layout: b.layout ?? 'side',

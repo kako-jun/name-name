@@ -25,6 +25,7 @@ import {
   gearEntriesRaw,
   itemsRaw,
   magicitesMaster,
+  enemySkillsRaw,
   monstersRaw,
   partyRaw,
   skillsRaw,
@@ -190,14 +191,22 @@ export function buildFieldRaw(
   if (gear.entries.length > 0) {
     const shop: Raw = { entries: gear.entries }
     put(shop, 'multiplier', settings?.weapon_scale)
+    // 防具の共有 (#1240)。off・未指定はキーを出さない
+    if (settings?.share_armor === true) shop.shareArmor = true
     raw.gearShop = shop
-  } else if (settings?.weapon_scale !== undefined) {
-    warnings.push('[フィールド設定] の 刀の倍率 は売り物が無いので無視します')
+  } else {
+    if (settings?.weapon_scale !== undefined)
+      warnings.push('[フィールド設定] の 刀の倍率 は売り物が無いので無視します')
+    if (settings?.share_armor !== undefined)
+      warnings.push('[フィールド設定] の 防具の共有 は売り物が無いので無視します')
   }
   if (Object.keys(flags).length > 0) raw.flags = flags
 
   // ---- マスター配列 ----
   raw.monsters = monstersRaw(master.monsters)
+  // 敵の行動が使う特技 (#1152)。味方の「わざ」(`skills`) とは別の欄にする（味方の候補に出さない）
+  const enemySkills = enemySkillsRaw(master, warnings)
+  if (enemySkills.length > 0) raw.monsterSkills = enemySkills
   const bladeAbilities = gear.entries
     .filter((e) => e.kind === 'blade')
     .flatMap((e) => (e.abilities as string[] | undefined) ?? [])

@@ -1491,6 +1491,13 @@ fn emit_events(
                 if let Some(v) = d.weapon_scale {
                     line.push_str(&format!(" 刀の倍率={v}"));
                 }
+                if let Some(v) = d.share_armor {
+                    line.push_str(if v {
+                        " 防具の共有=on"
+                    } else {
+                        " 防具の共有=off"
+                    });
+                }
                 line.push_str("]\n");
                 out.push_str(&line);
                 prev_was_dialog_or_text = false;
