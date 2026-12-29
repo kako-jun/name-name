@@ -119,6 +119,26 @@ describe('Battle コマンド', () => {
     expect(b.shown).toEqual(['新しい'])
   })
 
+  it('次= の連鎖は台詞を挟むたびに数え直す', async () => {
+    let calls = 0
+    const events: Record<string, EventCommand[]> = { loop: [say('間'), battle('b')] }
+    const { runner, advance } = makeRunner({
+      startBattle: () => {
+        calls++
+        return Promise.resolve(result('loop'))
+      },
+      findEvent: (n) => events[n],
+    })
+    runner.run([battle('b')])
+    for (let i = 0; i < MAX_BATTLE_BRANCH_DEPTH + 5; i++) {
+      await flush()
+      advance()
+    }
+    await flush()
+    expect(calls).toBeGreaterThan(MAX_BATTLE_BRANCH_DEPTH + 1)
+    runner.destroy()
+  })
+
   it('次= の分岐が MAX_BATTLE_BRANCH_DEPTH を超えて続くと止める（無限の連鎖にしない）', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     let calls = 0

@@ -210,3 +210,21 @@ describe('checkShopCommands: 戦闘の 次= の先 (#1085)', () => {
     expect(resolveBattleNextCommands('e', events, () => {})).toBeUndefined()
   })
 })
+
+describe('checkShopCommands: [条件:] の中 (#1069)', () => {
+  it.each([
+    ['全 id が無効', ['x'], true],
+    ['[メニュー] なし', ['a'], false],
+  ])('%s の [買い物:] は [条件:] の中でも取り除く', (_, ids, hasMenu) => {
+    const source: FieldScriptEvents = new Map([
+      ['e', [{ type: 'Condition', flag: 'f', commands: [{ type: 'Shop', items: ids }] }]],
+    ])
+    const { events, warnings } = checkShopCommands(
+      source,
+      [{ id: 'a', name: '品A', price: 1 }],
+      hasMenu
+    )
+    expect(events.get('e')).toEqual([{ type: 'Condition', flag: 'f', commands: [] }])
+    expect(warnings).toHaveLength(1)
+  })
+})

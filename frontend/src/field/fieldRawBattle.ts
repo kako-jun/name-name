@@ -43,7 +43,7 @@ const UNSUPPORTED_KEYS = [
 export interface FrontmatterRaw {
   /** `raw.battle` に入れる分(`logicalSize` を含む) */
   battle: Raw
-  /** `raw` の最上位に入れる分(`dialogStyle` `spriteStyle` `emotionsUrl` `menuUseMessage` `menuStatusLayout` `menuExp` `spriteBaseBackEdge`) */
+  /** `raw` の最上位に入れる分(`dialogStyle` `choiceStyle` `spriteStyle` `emotionsUrl` `menuUseMessage` `menuStatusLayout` `menuExp` `spriteBaseBackEdge`) */
   top: Raw
 }
 
@@ -91,6 +91,9 @@ export function frontmatterRaw(
     top.spriteBaseBackEdge = 'thin'
     battle.spriteBaseBackEdge = 'thin'
   }
+  // `[選択]` の見た目。値はノベルと同じく検査せず渡す（不明な値は default 扱い）
+  if (typeof doc.choice_style === 'string' && doc.choice_style !== '')
+    top.choiceStyle = doc.choice_style
   if (doc.dialog_style !== null && doc.dialog_style !== undefined) {
     const ds =
       typeof doc.dialog_style === 'string' ? doc.dialog_style.trim().toLowerCase() : undefined

@@ -1126,305 +1126,11 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                 if !name.is_empty() {
                     let event_open_line = pos as i64 + 1 + line_base;
                     pos += 1;
-                    let mut commands: Vec<EventCommand> = Vec::new();
-                    let mut pending_dialog_char: Option<String> = None;
-                    let mut pending_dialog_lines: Vec<String> = Vec::new();
-                    while pos < len && lines[pos].trim() != "[/イベント]" {
-                        let cmd_line = lines[pos].trim();
-                        // [フィールド終了] (#1100)。値なし。呼び出し位置へ戻らず、`[フィールド: …]` の次の行へ進むだけ
-                        if cmd_line == "[フィールド終了]" {
-                            flush_pending_dialog(
-                                &mut commands,
-                                &mut pending_dialog_char,
-                                &mut pending_dialog_lines,
-                            );
-                            commands.push(EventCommand::FieldEnd);
-                            pos += 1;
-                            continue;
-                        }
-                        // [ワープ: 名前] (#1102)。`[ワープ 名前 → …]` の宣言を名前で呼ぶ。名前は空白を含まない1語
-                        if let Some(rest) = cmd_line
-                            .strip_prefix("[ワープ:")
-                            .and_then(|r| r.strip_suffix(']'))
-                        {
-                            flush_pending_dialog(
-                                &mut commands,
-                                &mut pending_dialog_char,
-                                &mut pending_dialog_lines,
-                            );
-                            let name = rest.trim();
-                            if name.is_empty() || name.contains(char::is_whitespace) {
-                                emit_warning(&format!(
-                                    "[name-name-parser] warning: {} 行目の [ワープ:] は名前が空か空白を含むため読み捨てた: {}",
-                                    pos as i64 + 1 + line_base,
-                                    truncate_for_warning(cmd_line)
-                                ));
-                            } else {
-                                commands.push(EventCommand::Warp {
-                                    id: name.to_string(),
-                                });
-                            }
-                            pos += 1;
-                            continue;
-                        }
-                        // [場面移動: 場面ID @x,y 向き=左] (#1072)。書式は `[フィールド:]` と同じ。別の場面へ移る
-                        if let Some(rest) = cmd_line
-                            .strip_prefix("[場面移動:")
-                            .and_then(|r| r.strip_suffix(']'))
-                        {
-                            flush_pending_dialog(
-                                &mut commands,
-                                &mut pending_dialog_char,
-                                &mut pending_dialog_lines,
-                            );
-                            if let Some(Event::Field {
-                                scene,
-                                x,
-                                y,
-                                direction,
-                            }) = parse_field_target(
-                                rest,
-                                pos as i64 + 1 + line_base,
-                                cmd_line,
-                                "[場面移動:]",
-                            ) {
-                                commands.push(EventCommand::SceneMove {
-                                    scene,
-                                    x,
-                                    y,
-                                    direction,
-                                });
-                            }
-                            pos += 1;
-                            continue;
-                        }
-                        // [NPC移動: <npc> → @x,y 速度=N 向き=<dir>]
-                        if let Some(rest) = cmd_line.strip_prefix("[NPC移動:") {
-                            if rest.ends_with(']') {
-                                // flush pending dialog
-                                flush_pending_dialog(
-                                    &mut commands,
-                                    &mut pending_dialog_char,
-                                    &mut pending_dialog_lines,
-                                );
-                                let inner = rest.trim_end_matches(']').trim();
-                                if let Some(cmd) = parse_npc_move_command(inner) {
-                                    commands.push(cmd);
-                                }
-                                pos += 1;
-                                continue;
-                            }
-                        }
-                        // [仲間移動: …] [仲間配置: …] [仲間合流] (#1269)
-                        if let Some(cmd) = parse_party_command(cmd_line, pos as i64 + 1 + line_base)
-                        {
-                            flush_pending_dialog(
-                                &mut commands,
-                                &mut pending_dialog_char,
-                                &mut pending_dialog_lines,
-                            );
-                            commands.extend(cmd);
-                            pos += 1;
-                            continue;
-                        }
-                        // [待機: N]
-                        if let Some(rest) = cmd_line.strip_prefix("[待機:") {
-                            if rest.ends_with(']') {
-                                flush_pending_dialog(
-                                    &mut commands,
-                                    &mut pending_dialog_char,
-                                    &mut pending_dialog_lines,
-                                );
-                                let ms_str = rest.trim_end_matches(']').trim();
-                                if let Ok(ms) = ms_str.parse::<u32>() {
-                                    commands.push(EventCommand::Wait { ms });
-                                }
-                                pos += 1;
-                                continue;
-                            }
-                        }
-                        // [戦闘: <id>] (#741)。脚本制御の戦闘 `[戦闘 <id>]` を始めて、終わるまで待つ
-                        if let Some(rest) = cmd_line.strip_prefix("[戦闘:") {
-                            if rest.ends_with(']') {
-                                flush_pending_dialog(
-                                    &mut commands,
-                                    &mut pending_dialog_char,
-                                    &mut pending_dialog_lines,
-                                );
-                                let id = rest.trim_end_matches(']').trim();
-                                if id.is_empty() {
-                                    emit_warning(
-                                        "[name-name-parser] warning: [戦闘: ] は id が空のため捨てた",
-                                    );
-                                } else {
-                                    commands.push(EventCommand::Battle { id: id.to_string() });
-                                }
-                                pos += 1;
-                                continue;
-                            }
-                        }
-                        // [買い物: id, id] (#1085)。区切りは `,` `、`。id が 1 つも無ければ捨てる
-                        if let Some(rest) = cmd_line
-                            .strip_prefix("[買い物:")
-                            .and_then(|r| r.strip_suffix(']'))
-                        {
-                            flush_pending_dialog(
-                                &mut commands,
-                                &mut pending_dialog_char,
-                                &mut pending_dialog_lines,
-                            );
-                            let items: Vec<String> = rest
-                                .split([',', '、', '，'])
-                                .map(str::trim)
-                                .filter(|s| !s.is_empty())
-                                .map(str::to_string)
-                                .collect();
-                            if items.is_empty() {
-                                emit_warning(
-                                    "[name-name-parser] warning: [買い物: ] は品の id が無いため捨てた",
-                                );
-                            } else {
-                                commands.push(EventCommand::Shop { items });
-                            }
-                            pos += 1;
-                            continue;
-                        }
-                        // [感情: 対象, 種類(, 持続=ms)] (#946)。`Event::Emotion` (#943) と同じ構文。不正行（対象か種類が空）は捨てる
-                        if let Some(rest) = cmd_line.strip_prefix("[感情:") {
-                            if rest.ends_with(']') {
-                                // 台詞の行だけ確定し、話者は保持する（途中の感情のあとに続く台詞も同じ話者のまま）
-                                if let Some(char) = pending_dialog_char.as_ref() {
-                                    if !pending_dialog_lines.is_empty() {
-                                        commands.push(EventCommand::Dialog {
-                                            character: Some(char.clone()),
-                                            text: std::mem::take(&mut pending_dialog_lines),
-                                        });
-                                    }
-                                } else if !pending_dialog_lines.is_empty() {
-                                    commands.push(EventCommand::Dialog {
-                                        character: None,
-                                        text: std::mem::take(&mut pending_dialog_lines),
-                                    });
-                                }
-                                if let Some(Event::Emotion {
-                                    target,
-                                    kind,
-                                    duration_ms,
-                                }) = parse_emotion_directive(rest.trim_end_matches(']'))
-                                {
-                                    commands.push(EventCommand::Emotion {
-                                        target,
-                                        kind,
-                                        duration_ms,
-                                    });
-                                }
-                                pos += 1;
-                                continue;
-                            }
-                        }
-                        // > テキスト → Narration
-                        if cmd_line.starts_with("> ") {
-                            flush_pending_dialog(
-                                &mut commands,
-                                &mut pending_dialog_char,
-                                &mut pending_dialog_lines,
-                            );
-                            let mut narr_lines: Vec<String> = Vec::new();
-                            while pos < len {
-                                let l = lines[pos].trim();
-                                if l.starts_with("> ") {
-                                    narr_lines.push(l.strip_prefix("> ").unwrap_or("").to_string());
-                                    pos += 1;
-                                } else {
-                                    break;
-                                }
-                            }
-                            commands.push(EventCommand::Narration { text: narr_lines });
-                            continue;
-                        }
-                        // **キャラ**: → Dialog speaker
-                        if cmd_line.starts_with("**") && is_speaker_line(cmd_line) {
-                            flush_pending_dialog(
-                                &mut commands,
-                                &mut pending_dialog_char,
-                                &mut pending_dialog_lines,
-                            );
-                            let after_stars = &cmd_line[2..];
-                            let name_end = after_stars.find("**").unwrap_or(after_stars.len());
-                            pending_dialog_char = Some(after_stars[..name_end].to_string());
-                            pos += 1;
-                            continue;
-                        }
-                        // empty line flushes dialog
-                        if cmd_line.is_empty() {
-                            flush_pending_dialog(
-                                &mut commands,
-                                &mut pending_dialog_char,
-                                &mut pending_dialog_lines,
-                            );
-                            pos += 1;
-                            continue;
-                        }
-                        // 選択肢行（`- はい → s2`）は台詞に混ぜない。イベントは選択を実行できないので
-                        // 未対応として警告し、読み捨てる (#1081)
-                        if is_choice_option_line(cmd_line) {
-                            emit_warning(&format!(
-                                "[name-name-parser] warning: {} 行目は [イベント] 内では未対応の選択肢行のため読み捨てた: {}",
-                                pos as i64 + 1 + line_base,
-                                truncate_for_warning(cmd_line)
-                            ));
-                            pos += 1;
-                            continue;
-                        }
-                        // plain text → dialog lines
-                        if !cmd_line.starts_with('[') {
-                            pending_dialog_lines.push(cmd_line.to_string());
-                            pos += 1;
-                            continue;
-                        }
-                        // 上のどの分岐にも消費されなかった `[...]` 行は読み捨てる。頭が未知のものは
-                        // トップレベルと同じく警告を出す (#1001)。既知の頭（イベント内では解釈しない
-                        // [ジャンプ: …] など）は、記法名つきの別文言で警告する (#1081)。
-                        if is_known_directive_head(cmd_line) && !cmd_line.ends_with(']') {
-                            // 閉じ `]` がなく、コマンドとして読めなかった行 (#1081)
-                            emit_warning(&format!(
-                                "[name-name-parser] warning: {} 行目は閉じ括弧 ] がないため読み捨てた: {}",
-                                pos as i64 + 1 + line_base,
-                                truncate_for_warning(cmd_line)
-                            ));
-                        } else if is_known_directive_head(cmd_line) {
-                            // 既知の記法だがイベントでは未対応（[フラグ:] [条件:] [ジャンプ:] [選択] ほか）。
-                            // 黙って捨てず、記法名つきで警告する (#1081)
-                            emit_warning(&format!(
-                                "[name-name-parser] warning: {} 行目は [イベント] 内では未対応の記法 [{}] のため読み捨てた: {}",
-                                pos as i64 + 1 + line_base,
-                                directive_head_name(cmd_line),
-                                truncate_for_warning(cmd_line)
-                            ));
-                        } else {
-                            emit_warning(&format!(
-                                "[name-name-parser] warning: {} 行目は未知のディレクティブのため読み捨てた: {}",
-                                pos as i64 + 1 + line_base,
-                                truncate_for_warning(cmd_line)
-                            ));
-                        }
-                        pos += 1;
-                    }
-                    // flush pending dialog at end
-                    if let Some(char) = pending_dialog_char.take() {
-                        if !pending_dialog_lines.is_empty() {
-                            commands.push(EventCommand::Dialog {
-                                character: Some(char),
-                                text: pending_dialog_lines,
-                            });
-                        }
-                        // text が空の場合は話者行だけで終わったとみなし、skip
-                    } else if !pending_dialog_lines.is_empty() {
-                        commands.push(EventCommand::Dialog {
-                            character: None,
-                            text: pending_dialog_lines,
-                        });
-                    }
+                    let close = (pos..len)
+                        .find(|&i| lines[i].trim() == "[/イベント]")
+                        .unwrap_or(len);
+                    let commands = parse_event_commands(&lines[..close], pos, line_base, None);
+                    pos = close;
                     if pos < len {
                         pos += 1; // skip [/イベント]
                     } else {
@@ -1545,40 +1251,7 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
         if trimmed == "[選択]" || trimmed.starts_with("[選択:") {
             let columns = parse_choice_columns(trimmed);
             pos += 1;
-            let mut options: Vec<ChoiceOption> = Vec::new();
-            while pos < len && lines[pos].trim() != "[/選択]" {
-                let opt_line = lines[pos].trim();
-                if let Some(rest) = opt_line.strip_prefix("- ") {
-                    if let Some(arrow_pos) = rest.find('→') {
-                        let text = rest[..arrow_pos].trim().to_string();
-                        let after_arrow = rest[arrow_pos + '→'.len_utf8()..].trim();
-                        // jump の後ろに任意で `[条件: flag]`（#591、ロック）と `[完了: flag]`
-                        // （#594、#596でキーワード改名。完了=クリア済み視覚状態）を付けられる。
-                        // 両方併記可能で順序は問わない（例: `- 異邦 → jump [条件: a] [完了: b]` /
-                        // `[完了: b] [条件: a]` のどちらも同じ結果になる）。
-                        // flag の真偽判定はどちらも既存の `[条件:]` ブロックと同じ規則
-                        // （GameFlags::check / checkFlag 参照: 未定義/false なら偽）。
-                        let cond_pos = after_arrow.find("[条件:");
-                        let cleared_pos = after_arrow.find("[完了:");
-                        let jump_end = match (cond_pos, cleared_pos) {
-                            (Some(a), Some(b)) => a.min(b),
-                            (Some(a), None) => a,
-                            (None, Some(b)) => b,
-                            (None, None) => after_arrow.len(),
-                        };
-                        let jump = after_arrow[..jump_end].trim().to_string();
-                        let condition = extract_bracket_flag(after_arrow, "[条件:");
-                        let cleared = extract_bracket_flag(after_arrow, "[完了:");
-                        options.push(ChoiceOption {
-                            text,
-                            jump,
-                            condition,
-                            cleared,
-                        });
-                    }
-                }
-                pos += 1;
-            }
+            let options = parse_choice_options(&lines, &mut pos);
             if pos < len {
                 pos += 1; // skip [/選択]
             }
@@ -1593,26 +1266,10 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                 pos += 1;
                 // 中身の先頭行の、元ファイルでの行番号（1 始まり）。警告の行番号補正に使う (#1001)
                 let inner_first_line = pos as i64 + 1 + line_base;
-                let mut inner_lines: Vec<String> = Vec::new();
-                let mut depth = 1;
-                while pos < len && depth > 0 {
-                    let inner = lines[pos].trim();
-                    if inner.starts_with("[条件:") {
-                        depth += 1;
-                    }
-                    if inner == "[/条件]" {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                    inner_lines.push(lines[pos].to_string());
-                    pos += 1;
-                }
-                if pos < len {
-                    pos += 1; // skip [/条件]
-                }
-                // Recursively parse inner content
+                let close = find_condition_end(&lines, pos);
+                let inner_lines = &lines[pos..close];
+                pos = (close + 1).min(len); // skip [/条件]
+                                            // Recursively parse inner content
                 let inner_text = inner_lines.join("\n");
                 let inner_events =
                     parse_events_only(&inner_text, event_image_transition, inner_first_line);
@@ -1879,6 +1536,454 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
 /// Parse just the events from a string (used for nested condition blocks)
 ///
 /// `default_transition` は呼び出し元（外側の `parse()`）が解決済みの frontmatter
+/// `[イベント]` の中身（`lines[start..]`）をコマンド列にする。`lines` は `[/イベント]` の手前で切って渡す。
+/// `[条件:]` の中身も同じ関数で読む（再帰。`lines` を `[/条件]` の手前で切る）。行番号は元のまま。
+/// `[フラグ:]` `[条件:]…[/条件]` を挟んだ素の行は、ノベルと同じく直前の話者 (`inherited`) を引き継ぐ。
+fn parse_event_commands(
+    lines: &[&str],
+    start: usize,
+    line_base: i64,
+    inherited: Option<String>,
+) -> Vec<EventCommand> {
+    let len = lines.len();
+    let mut pos = start;
+    let mut commands: Vec<EventCommand> = Vec::new();
+    let mut pending_dialog_char: Option<String> = None;
+    let mut pending_dialog_lines: Vec<String> = Vec::new();
+    // 直前の話者行の名前と、次の素の行がそれを引き継ぐか（[フラグ:] [条件:] の直後だけ true）
+    let mut carry_speaker = inherited.is_some();
+    let mut last_speaker = inherited;
+    while pos < len {
+        let cmd_line = lines[pos].trim();
+        if !cmd_line.is_empty() {
+            let is_plain = !cmd_line.starts_with('[')
+                && !cmd_line.starts_with("> ")
+                && cmd_line != ">"
+                && !(cmd_line.starts_with("**") && is_speaker_line(cmd_line))
+                && !is_choice_option_line(cmd_line);
+            if is_plain && carry_speaker && pending_dialog_lines.is_empty() {
+                pending_dialog_char = pending_dialog_char.or_else(|| last_speaker.clone());
+            }
+            carry_speaker = false;
+        }
+        // [フィールド終了] (#1100)。値なし。呼び出し位置へ戻らず、`[フィールド: …]` の次の行へ進むだけ
+        if cmd_line == "[フィールド終了]" {
+            flush_pending_dialog(
+                &mut commands,
+                &mut pending_dialog_char,
+                &mut pending_dialog_lines,
+            );
+            commands.push(EventCommand::FieldEnd);
+            pos += 1;
+            continue;
+        }
+        // [ワープ: 名前] (#1102)。`[ワープ 名前 → …]` の宣言を名前で呼ぶ。名前は空白を含まない1語
+        if let Some(rest) = cmd_line
+            .strip_prefix("[ワープ:")
+            .and_then(|r| r.strip_suffix(']'))
+        {
+            flush_pending_dialog(
+                &mut commands,
+                &mut pending_dialog_char,
+                &mut pending_dialog_lines,
+            );
+            let name = rest.trim();
+            if name.is_empty() || name.contains(char::is_whitespace) {
+                emit_warning(&format!(
+                    "[name-name-parser] warning: {} 行目の [ワープ:] は名前が空か空白を含むため読み捨てた: {}",
+                    pos as i64 + 1 + line_base,
+                    truncate_for_warning(cmd_line)
+                ));
+            } else {
+                commands.push(EventCommand::Warp {
+                    id: name.to_string(),
+                });
+            }
+            pos += 1;
+            continue;
+        }
+        // [場面移動: 場面ID @x,y 向き=左] (#1072)。書式は `[フィールド:]` と同じ。別の場面へ移る
+        if let Some(rest) = cmd_line
+            .strip_prefix("[場面移動:")
+            .and_then(|r| r.strip_suffix(']'))
+        {
+            flush_pending_dialog(
+                &mut commands,
+                &mut pending_dialog_char,
+                &mut pending_dialog_lines,
+            );
+            if let Some(Event::Field {
+                scene,
+                x,
+                y,
+                direction,
+            }) = parse_field_target(rest, pos as i64 + 1 + line_base, cmd_line, "[場面移動:]")
+            {
+                commands.push(EventCommand::SceneMove {
+                    scene,
+                    x,
+                    y,
+                    direction,
+                });
+            }
+            pos += 1;
+            continue;
+        }
+        // [NPC移動: <npc> → @x,y 速度=N 向き=<dir>]
+        if let Some(rest) = cmd_line.strip_prefix("[NPC移動:") {
+            if rest.ends_with(']') {
+                // flush pending dialog
+                flush_pending_dialog(
+                    &mut commands,
+                    &mut pending_dialog_char,
+                    &mut pending_dialog_lines,
+                );
+                let inner = rest.trim_end_matches(']').trim();
+                if let Some(cmd) = parse_npc_move_command(inner) {
+                    commands.push(cmd);
+                }
+                pos += 1;
+                continue;
+            }
+        }
+        // [仲間移動: …] [仲間配置: …] [仲間合流] (#1269)
+        if let Some(cmd) = parse_party_command(cmd_line, pos as i64 + 1 + line_base) {
+            flush_pending_dialog(
+                &mut commands,
+                &mut pending_dialog_char,
+                &mut pending_dialog_lines,
+            );
+            commands.extend(cmd);
+            pos += 1;
+            continue;
+        }
+        // [待機: N]
+        if let Some(rest) = cmd_line.strip_prefix("[待機:") {
+            if rest.ends_with(']') {
+                flush_pending_dialog(
+                    &mut commands,
+                    &mut pending_dialog_char,
+                    &mut pending_dialog_lines,
+                );
+                let ms_str = rest.trim_end_matches(']').trim();
+                if let Ok(ms) = ms_str.parse::<u32>() {
+                    commands.push(EventCommand::Wait { ms });
+                }
+                pos += 1;
+                continue;
+            }
+        }
+        // [戦闘: <id>] (#741)。脚本制御の戦闘 `[戦闘 <id>]` を始めて、終わるまで待つ
+        if let Some(rest) = cmd_line.strip_prefix("[戦闘:") {
+            if rest.ends_with(']') {
+                flush_pending_dialog(
+                    &mut commands,
+                    &mut pending_dialog_char,
+                    &mut pending_dialog_lines,
+                );
+                let id = rest.trim_end_matches(']').trim();
+                if id.is_empty() {
+                    emit_warning("[name-name-parser] warning: [戦闘: ] は id が空のため捨てた");
+                } else {
+                    commands.push(EventCommand::Battle { id: id.to_string() });
+                }
+                pos += 1;
+                continue;
+            }
+        }
+        // [買い物: id, id] (#1085)。区切りは `,` `、`。id が 1 つも無ければ捨てる
+        if let Some(rest) = cmd_line
+            .strip_prefix("[買い物:")
+            .and_then(|r| r.strip_suffix(']'))
+        {
+            flush_pending_dialog(
+                &mut commands,
+                &mut pending_dialog_char,
+                &mut pending_dialog_lines,
+            );
+            let items: Vec<String> = rest
+                .split([',', '、', '，'])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect();
+            if items.is_empty() {
+                emit_warning("[name-name-parser] warning: [買い物: ] は品の id が無いため捨てた");
+            } else {
+                commands.push(EventCommand::Shop { items });
+            }
+            pos += 1;
+            continue;
+        }
+        // [感情: 対象, 種類(, 持続=ms)] (#946)。`Event::Emotion` (#943) と同じ構文。不正行（対象か種類が空）は捨てる
+        if let Some(rest) = cmd_line.strip_prefix("[感情:") {
+            if rest.ends_with(']') {
+                // 台詞の行だけ確定し、話者は保持する（途中の感情のあとに続く台詞も同じ話者のまま）
+                if let Some(char) = pending_dialog_char.as_ref() {
+                    if !pending_dialog_lines.is_empty() {
+                        commands.push(EventCommand::Dialog {
+                            character: Some(char.clone()),
+                            text: std::mem::take(&mut pending_dialog_lines),
+                        });
+                    }
+                } else if !pending_dialog_lines.is_empty() {
+                    commands.push(EventCommand::Dialog {
+                        character: None,
+                        text: std::mem::take(&mut pending_dialog_lines),
+                    });
+                }
+                if let Some(Event::Emotion {
+                    target,
+                    kind,
+                    duration_ms,
+                }) = parse_emotion_directive(rest.trim_end_matches(']'))
+                {
+                    commands.push(EventCommand::Emotion {
+                        target,
+                        kind,
+                        duration_ms,
+                    });
+                }
+                pos += 1;
+                continue;
+            }
+        }
+        // > テキスト → Narration
+        if cmd_line.starts_with("> ") {
+            flush_pending_dialog(
+                &mut commands,
+                &mut pending_dialog_char,
+                &mut pending_dialog_lines,
+            );
+            let mut narr_lines: Vec<String> = Vec::new();
+            while pos < len {
+                let l = lines[pos].trim();
+                if l.starts_with("> ") {
+                    narr_lines.push(l.strip_prefix("> ").unwrap_or("").to_string());
+                    pos += 1;
+                } else {
+                    break;
+                }
+            }
+            commands.push(EventCommand::Narration { text: narr_lines });
+            continue;
+        }
+        // **キャラ**: → Dialog speaker
+        if cmd_line.starts_with("**") && is_speaker_line(cmd_line) {
+            flush_pending_dialog(
+                &mut commands,
+                &mut pending_dialog_char,
+                &mut pending_dialog_lines,
+            );
+            let after_stars = &cmd_line[2..];
+            let name_end = after_stars.find("**").unwrap_or(after_stars.len());
+            pending_dialog_char = Some(after_stars[..name_end].to_string());
+            last_speaker = pending_dialog_char.clone();
+            pos += 1;
+            continue;
+        }
+        // empty line flushes dialog
+        if cmd_line.is_empty() {
+            flush_pending_dialog(
+                &mut commands,
+                &mut pending_dialog_char,
+                &mut pending_dialog_lines,
+            );
+            pos += 1;
+            continue;
+        }
+        // [フラグ: name = value] [ジャンプ: 名前] (#1069)。読み方はノベルと同じ
+        if cmd_line.starts_with("[フラグ:") || cmd_line.starts_with("[ジャンプ:") {
+            flush_pending_dialog(
+                &mut commands,
+                &mut pending_dialog_char,
+                &mut pending_dialog_lines,
+            );
+            match parse_directive(cmd_line, EventImageTransition::Fade) {
+                Some(Event::Flag { name, value }) => {
+                    carry_speaker = true;
+                    commands.push(EventCommand::Flag { name, value });
+                }
+                Some(Event::Jump { target }) => {
+                    commands.push(EventCommand::Jump { target });
+                }
+                _ => emit_warning(&format!(
+                    "[name-name-parser] warning: {} 行目は書式が違うため読み捨てた: {}",
+                    pos as i64 + 1 + line_base,
+                    truncate_for_warning(cmd_line)
+                )),
+            }
+            pos += 1;
+            continue;
+        }
+        // [条件: flag] … [/条件] (#1069)。中身は同じ読み方で再帰する
+        if let Some(flag) = cmd_line
+            .strip_prefix("[条件:")
+            .and_then(|r| r.strip_suffix(']'))
+        {
+            flush_pending_dialog(
+                &mut commands,
+                &mut pending_dialog_char,
+                &mut pending_dialog_lines,
+            );
+            let close = find_condition_end(lines, pos + 1);
+            if close == len {
+                emit_warning(&format!(
+                    "[name-name-parser] warning: {} 行目の [条件:] に対応する [/条件] がありません",
+                    pos as i64 + 1 + line_base
+                ));
+            }
+            commands.push(EventCommand::Condition {
+                flag: flag.trim().to_string(),
+                commands: parse_event_commands(
+                    &lines[..close],
+                    pos + 1,
+                    line_base,
+                    last_speaker.clone(),
+                ),
+            });
+            carry_speaker = true;
+            pos = close + 1;
+            continue;
+        }
+        // [選択] … [/選択] (#1069)。選択肢行の読み方はノベルと同じ
+        if cmd_line == "[選択]" || cmd_line.starts_with("[選択:") {
+            flush_pending_dialog(
+                &mut commands,
+                &mut pending_dialog_char,
+                &mut pending_dialog_lines,
+            );
+            let columns = parse_choice_columns(cmd_line);
+            let open_line = pos as i64 + 1 + line_base;
+            pos += 1;
+            let options = parse_choice_options(lines, &mut pos);
+            if pos < len {
+                pos += 1; // skip [/選択]
+            } else {
+                emit_warning(&format!(
+                    "[name-name-parser] warning: {open_line} 行目の [選択] に対応する [/選択] がありません"
+                ));
+            }
+            if !options.is_empty() {
+                commands.push(EventCommand::Choice { options, columns });
+            }
+            continue;
+        }
+        // `[選択]` の外の選択肢行（`- はい → s2`）は台詞に混ぜない。手前の台詞は確定する
+        if is_choice_option_line(cmd_line) {
+            flush_pending_dialog(
+                &mut commands,
+                &mut pending_dialog_char,
+                &mut pending_dialog_lines,
+            );
+            emit_warning(&format!(
+                "[name-name-parser] warning: {} 行目は [イベント] 内では未対応の選択肢行（[選択] の外）のため読み捨てた: {}",
+                pos as i64 + 1 + line_base,
+                truncate_for_warning(cmd_line)
+            ));
+            pos += 1;
+            continue;
+        }
+        // plain text → dialog lines
+        if !cmd_line.starts_with('[') {
+            pending_dialog_lines.push(cmd_line.to_string());
+            pos += 1;
+            continue;
+        }
+        // 上のどの分岐にも消費されなかった `[...]` 行は読み捨てる。頭が未知のものは
+        // トップレベルと同じく警告を出す (#1001)。既知の頭（イベント内では解釈しない
+        // [背景: …] など）は、記法名つきの別文言で警告する (#1081)。
+        if is_known_directive_head(cmd_line) && !cmd_line.ends_with(']') {
+            // 閉じ `]` がなく、コマンドとして読めなかった行 (#1081)
+            emit_warning(&format!(
+                "[name-name-parser] warning: {} 行目は閉じ括弧 ] がないため読み捨てた: {}",
+                pos as i64 + 1 + line_base,
+                truncate_for_warning(cmd_line)
+            ));
+        } else if is_known_directive_head(cmd_line) {
+            // 既知の記法だがイベントでは未対応（[背景:] [BGM:] ほか）。
+            // 黙って捨てず、記法名つきで警告する (#1081)
+            emit_warning(&format!(
+                "[name-name-parser] warning: {} 行目は [イベント] 内では未対応の記法 [{}] のため読み捨てた: {}",
+                pos as i64 + 1 + line_base,
+                directive_head_name(cmd_line),
+                truncate_for_warning(cmd_line)
+            ));
+        } else {
+            emit_warning(&format!(
+                "[name-name-parser] warning: {} 行目は未知のディレクティブのため読み捨てた: {}",
+                pos as i64 + 1 + line_base,
+                truncate_for_warning(cmd_line)
+            ));
+        }
+        pos += 1;
+    }
+    flush_pending_dialog(
+        &mut commands,
+        &mut pending_dialog_char,
+        &mut pending_dialog_lines,
+    );
+    commands
+}
+
+/// `[条件:]` の次の行 `from` から、対応する `[/条件]` の行番号（添字）を返す。無ければ `lines.len()`。
+fn find_condition_end(lines: &[&str], from: usize) -> usize {
+    let mut depth = 1;
+    for (i, line) in lines.iter().enumerate().skip(from) {
+        let line = line.trim();
+        if line.starts_with("[条件:") {
+            depth += 1;
+        }
+        if line == "[/条件]" {
+            depth -= 1;
+            if depth == 0 {
+                return i;
+            }
+        }
+    }
+    lines.len()
+}
+
+/// `[選択]` の次の行から `[/選択]`（または末尾）までの選択肢行を読む。`pos` は `[/選択]` の行で止まる。
+fn parse_choice_options(lines: &[&str], pos: &mut usize) -> Vec<ChoiceOption> {
+    let len = lines.len();
+    let mut options: Vec<ChoiceOption> = Vec::new();
+    while *pos < len && lines[*pos].trim() != "[/選択]" {
+        let opt_line = lines[*pos].trim();
+        if let Some(rest) = opt_line.strip_prefix("- ") {
+            if let Some(arrow_pos) = rest.find('→') {
+                let text = rest[..arrow_pos].trim().to_string();
+                let after_arrow = rest[arrow_pos + '→'.len_utf8()..].trim();
+                // jump の後ろに任意で `[条件: flag]`（#591、ロック）と `[完了: flag]`
+                // （#594、#596でキーワード改名。完了=クリア済み視覚状態）を付けられる。
+                // 両方併記可能で順序は問わない（例: `- 異邦 → jump [条件: a] [完了: b]` /
+                // `[完了: b] [条件: a]` のどちらも同じ結果になる）。
+                // flag の真偽判定はどちらも既存の `[条件:]` ブロックと同じ規則
+                // （GameFlags::check / checkFlag 参照: 未定義/false なら偽）。
+                let cond_pos = after_arrow.find("[条件:");
+                let cleared_pos = after_arrow.find("[完了:");
+                let jump_end = match (cond_pos, cleared_pos) {
+                    (Some(a), Some(b)) => a.min(b),
+                    (Some(a), None) => a,
+                    (None, Some(b)) => b,
+                    (None, None) => after_arrow.len(),
+                };
+                let jump = after_arrow[..jump_end].trim().to_string();
+                let condition = extract_bracket_flag(after_arrow, "[条件:");
+                let cleared = extract_bracket_flag(after_arrow, "[完了:");
+                options.push(ChoiceOption {
+                    text,
+                    jump,
+                    condition,
+                    cleared,
+                });
+            }
+        }
+        *pos += 1;
+    }
+    options
+}
+
 /// `event_image_transition`（#599）。`[条件:]` ブロックの中身は独立の fake document として
 /// 再帰的に `parse()` するため、内側の `[イベント絵:]`（`遷移=` 未指定）にも外側と同じ
 /// デフォルトが効くよう fake frontmatter に埋め込んで伝播する（省略すると内側だけ `Fade` に
@@ -10437,17 +10542,16 @@ mod unknown_directive_warning_tests {
     fn unsupported_syntax_inside_event_warns_with_line_and_name() {
         let _ = take_test_warnings();
         let doc = parse(&format!(
-            "{HEAD}[イベント e]\n[フラグ: k=true]\n[条件: k]\n[ジャンプ: 1-2]\n[選択]\n- はい → s2\n[/選択]\n[/イベント]\n"
+            "{HEAD}[イベント e]\n[BGM: a.ogg]\n[背景: k.png]\n[/条件]\n[/選択]\n- はい → s2\n[/イベント]\n"
         ));
         let w = unsupported_warnings();
-        assert_eq!(w.len(), 6, "{w:?}");
+        assert_eq!(w.len(), 5, "{w:?}");
         for (line, name) in [
-            ("10 行目", "[フラグ]"),
-            ("11 行目", "[条件]"),
-            ("12 行目", "[ジャンプ]"),
-            ("13 行目", "[選択]"),
+            ("10 行目", "[BGM]"),
+            ("11 行目", "[背景]"),
+            ("12 行目", "[/条件]"),
+            ("13 行目", "[/選択]"),
             ("14 行目", "選択肢行"),
-            ("15 行目", "[/選択]"),
         ] {
             assert!(
                 w.iter().any(|m| m.contains(line) && m.contains(name)),
@@ -10511,15 +10615,12 @@ mod unknown_directive_warning_tests {
     #[test]
     fn warning_line_numbers_are_correct_with_crlf() {
         let _ = take_test_warnings();
-        let input = format!("{HEAD}[イベント e]\n[フラグ: k=true]\n- はい → s2\n[/イベント]\n")
+        let input = format!("{HEAD}[イベント e]\n[BGM: a.ogg]\n- はい → s2\n[/イベント]\n")
             .replace('\n', "\r\n");
         let _ = parse(&input);
         let w = unsupported_warnings();
         assert_eq!(w.len(), 2, "{w:?}");
-        assert!(
-            w[0].contains("10 行目") && w[0].contains("[フラグ]"),
-            "{w:?}"
-        );
+        assert!(w[0].contains("10 行目") && w[0].contains("[BGM]"), "{w:?}");
         assert!(w[1].contains("11 行目"), "{w:?}");
     }
 
@@ -10531,6 +10632,32 @@ mod unknown_directive_warning_tests {
             "{HEAD}[イベント e]\n[NPC移動: x → @1,2]\n[待機: 500]\n[戦闘: g]\n[感情: 主人公, ？]\n> ナレ\n**カコ** (a, 左):\nやあ - ね\n[/イベント]\n"
         ));
         assert!(unsupported_warnings().is_empty());
+    }
+
+    /// #1069: `[/条件]` `[/選択]` を書き忘れても行番号つきで警告し、`[/イベント]` より先は読み込まない。
+    #[test]
+    fn unclosed_branch_block_warns_and_stays_inside_its_event() {
+        for (open, inner, close) in [
+            ("[条件: f]", "> x", "[/条件]"),
+            ("[選択]", "- はい → s2", "[/選択]"),
+        ] {
+            let _ = take_test_warnings();
+            let doc = parse(&format!(
+                "{HEAD}[イベント a]\n{open}\n{inner}\n[/イベント]\n[イベント b]\n> y\n[/イベント]\n"
+            ));
+            let w = take_test_warnings();
+            assert_eq!(w.len(), 1, "{w:?}");
+            assert!(w[0].contains("10 行目") && w[0].contains(close), "{w:?}");
+            let events = &doc.chapters[0].scenes[0].events;
+            assert_eq!(events.len(), 2, "{events:?}");
+            match &events[1] {
+                Event::RpgEvent { name, commands } => {
+                    assert_eq!(name, "b");
+                    assert_eq!(commands.len(), 1, "{commands:?}");
+                }
+                other => panic!("expected RpgEvent, got {other:?}"),
+            }
+        }
     }
 
     /// 条件ブロック内のイベントブロックでも行番号は元ファイル基準。

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import NovelPlayer, { type NovelPlayerHandle } from '../components/NovelPlayer'
 import RPGPlayer from '../components/RPGPlayer'
 import FieldPlayer from '../components/FieldPlayer'
-import type { Event, EventDocument, EventScene } from '../types'
+import type { Event, EventDocument, EventScene, FlagValue } from '../types'
 import type { RPGProject } from '../types/rpg'
 import { parseMarkdown } from '../wasm/parser'
 import { findRpgSceneIndex, rpgProjectFromDoc } from '../game/rpgProjectFromDoc'
@@ -762,8 +762,11 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
     [doc, defaultRpgScenePos]
   )
   const [preRpgDone, setPreRpgDone] = useState(false)
+  // ノベルパートで立てたフラグ。続く RPG の `[条件:]` が見る (#1069)
+  const [preRpgFlags, setPreRpgFlags] = useState<Record<string, FlagValue>>()
   useEffect(() => {
     setPreRpgDone(false)
+    setPreRpgFlags(undefined)
   }, [doc])
   const showPreRpgNovel =
     rpgProject !== null &&
@@ -1078,8 +1081,10 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           <RPGPlayer
             gameData={rpgProject}
             view={rpgProject.view}
+            initialFlags={preRpgFlags}
             assetBaseUrl={assetBaseUrl}
             dialogStyle={doc?.dialog_style ?? null}
+            choiceStyle={doc?.choice_style ?? null}
             raycastPalette={doc?.raycast_palette ?? null}
           />
         ) : fieldEntry !== null && entryPathRef.current !== null && !showPreRpgNovel ? (
@@ -1213,7 +1218,8 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
             events={showPreRpgNovel ? preRpgEvents : novelEvents}
             onStoryEndedChange={
               showPreRpgNovel
-                ? (ended) => {
+                ? (ended, flags) => {
+                    if (ended) setPreRpgFlags(flags)
                     if (ended) setPreRpgDone(true)
                   }
                 : undefined

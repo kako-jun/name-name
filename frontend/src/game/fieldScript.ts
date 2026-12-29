@@ -7,12 +7,13 @@ import { hasOwn, safeAssign } from './ownProperty'
 import type { BattleScriptDef, EventCommand, EventDocument } from '../types'
 import type { DialogBox } from './DialogBox'
 import type { EventEmotionHost, EventRunner } from './eventRunner'
+import { walkEventCommands } from './eventCommands'
 import { resolveEmotion, type EmotionResolveContext } from './fieldEmotionScript'
 
 /** 脚本から集めた `[イベント <name>]`（名前 → コマンド列。同名は先勝ち） */
 export type FieldScriptEvents = Map<string, EventCommand[]>
 
-/** field が実行できるコマンド（台詞・ナレーション・待機・感情 #946・場面移動 #1072・NPC 移動と戦闘 #1073） */
+/** field が実行できるコマンド（台詞・ナレーション・待機・感情 #946・場面移動 #1072・NPC 移動と戦闘 #1073・分岐 #1069） */
 const SUPPORTED: readonly string[] = [
   'Dialog',
   'Narration',
@@ -25,9 +26,22 @@ const SUPPORTED: readonly string[] = [
   'PartyMove',
   'PartyPlace',
   'PartyMerge',
+  'Flag',
+  'Condition',
+  'Jump',
+  'Choice',
 ]
-/** NPC の会話として成り立つコマンド。どれも無いイベントは固定の `line` に戻す（`[待機:]` / `[感情:]` / `[NPC移動:]` だけでは会話にならない） */
-const NPC_MEANINGFUL: readonly string[] = ['Dialog', 'Narration', 'SceneMove', 'Battle', 'Shop']
+/** NPC の会話として成り立つコマンド。どれも無いイベントは固定の `line` に戻す（`[待機:]` / `[感情:]` / `[NPC移動:]` だけでは会話にならない）。`[フラグ:]` だけでも実行する（他のホストと同じ） */
+const NPC_MEANINGFUL: readonly string[] = [
+  'Dialog',
+  'Narration',
+  'SceneMove',
+  'Battle',
+  'Shop',
+  'Jump',
+  'Choice',
+  'Flag',
+]
 /** トリガーで起こす意味があるコマンド。NPC の会話と違い固定の `line` が無いので、`[NPC移動:]` だけの演出も起こす */
 const TRIGGER_MEANINGFUL: readonly string[] = [
   ...NPC_MEANINGFUL,
@@ -86,6 +100,22 @@ export async function loadFieldScript(
   }
 }
 
+/** field で実行できないコマンドを警告して取り除く（`[条件:]` の中も） */
+export function filterSupported(
+  name: string,
+  commands: readonly EventCommand[],
+  warn: (msg: string) => void = (m) => console.warn(m)
+): EventCommand[] {
+  return commands.flatMap<EventCommand>((c) => {
+    if (!SUPPORTED.includes(c.type)) {
+      warn(`[field] [イベント ${name}] の ${c.type} はフィールドでは未対応です（読み飛ばします）`)
+      return []
+    }
+    if (c.type === 'Condition') return [{ ...c, commands: filterSupported(name, c.commands, warn) }]
+    return [c]
+  })
+}
+
 /**
  * field で実行できないコマンド（ワープ・フィールド終了など）を警告して取り除く。
  * `meaningful` のコマンド（既定は NPC の会話として成り立つもの）が 1 つも残らなければ undefined（呼び出し側は固定 `line` に戻る）
@@ -96,14 +126,9 @@ export function supportedCommands(
   warn: (msg: string) => void = (m) => console.warn(m),
   meaningful: readonly string[] = NPC_MEANINGFUL
 ): EventCommand[] | undefined {
-  const out: EventCommand[] = []
-  for (const c of commands) {
-    if (SUPPORTED.includes(c.type)) out.push(c)
-    else
-      warn(`[field] [イベント ${name}] の ${c.type} はフィールドでは未対応です（読み飛ばします）`)
-  }
+  const out = filterSupported(name, commands, warn)
   // 台詞・場面移動・戦闘の無いイベントは会話にならない（Wait だけで閉じてしまう）ので固定 line に戻す
-  return out.some((c) => meaningful.includes(c.type)) ? out : undefined
+  return [...walkEventCommands(out)].some((c) => meaningful.includes(c.type)) ? out : undefined
 }
 
 /** 開けない `[買い物:]` を取り除いたイベント (#1085)。空になっても `次=` の分岐先としては残す */

@@ -392,6 +392,138 @@ fn escape_body_line(line: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+fn emit_choice(out: &mut String, options: &[ChoiceOption], columns: Option<u32>) {
+    // 列数指定 (#508) があるときだけ `[選択: 列=N]`、無指定時は従来どおり `[選択]`。
+    match columns {
+        Some(n) => out.push_str(&format!("[選択: 列={n}]\n")),
+        None => out.push_str("[選択]\n"),
+    }
+    for opt in options {
+        // 条件付きロック (#591) と完了(クリア済み)視覚状態 (#594、#596でキーワード改名)。
+        // それぞれ `Some` のときだけ末尾に `[条件: flag]`/`[完了: flag]` を付ける。両方指定時は
+        // `[条件:]` → `[完了:]` の順で併記する（parser 側は順序を問わず両方読める）。
+        let mut suffix = String::new();
+        if let Some(flag) = &opt.condition {
+            suffix.push_str(&format!(" [条件: {flag}]"));
+        }
+        if let Some(flag) = &opt.cleared {
+            suffix.push_str(&format!(" [完了: {flag}]"));
+        }
+        out.push_str(&format!("- {} → {}{suffix}\n", opt.text, opt.jump));
+    }
+    out.push_str("[/選択]\n");
+}
+
+fn emit_flag(out: &mut String, name: &str, value: &FlagValue) {
+    let val_str = match value {
+        FlagValue::Bool(b) => b.to_string(),
+        FlagValue::String(s) => format!("\"{s}\""),
+        FlagValue::Number(n) => format_number(*n),
+    };
+    out.push_str(&format!("[フラグ: {name} = {val_str}]\n"));
+}
+
+/// `[イベント]` の中身を書き出す。`[条件:]` の中は再帰する。
+fn emit_event_commands(out: &mut String, commands: &[EventCommand]) {
+    for cmd in commands {
+        match cmd {
+            EventCommand::Flag { name, value } => emit_flag(out, name, value),
+            EventCommand::Condition {
+                flag,
+                commands: inner,
+            } => {
+                out.push_str(&format!("[条件: {flag}]\n"));
+                emit_event_commands(out, inner);
+                out.push_str("[/条件]\n");
+            }
+            EventCommand::Jump { target } => {
+                out.push_str(&format!("[ジャンプ: {target}]\n"));
+            }
+            EventCommand::Choice { options, columns } => emit_choice(out, options, *columns),
+            EventCommand::NpcMove {
+                npc,
+                x,
+                y,
+                speed,
+                direction,
+            } => {
+                let dir_part = match direction {
+                    Some(d) => format!(" 向き={}", direction_ja(*d)),
+                    None => String::new(),
+                };
+                out.push_str(&format!(
+                    "[NPC移動: {npc} → @{x},{y} 速度={speed}{dir_part}]\n"
+                ));
+            }
+            EventCommand::Wait { ms } => {
+                out.push_str(&format!("[待機: {ms}]\n"));
+            }
+            EventCommand::PartyMove { members } => {
+                out.push_str(&format!("[仲間移動: {}]\n", party_list(members, true)));
+            }
+            EventCommand::PartyPlace { members } => {
+                out.push_str(&format!("[仲間配置: {}]\n", party_list(members, false)));
+            }
+            EventCommand::PartyMerge => {
+                out.push_str("[仲間合流]\n");
+            }
+            EventCommand::Dialog { character, text } => {
+                if let Some(ch) = character {
+                    out.push_str(&format!("**{ch}**:\n"));
+                }
+                for line in text {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+            EventCommand::Narration { text } => {
+                for line in text {
+                    out.push_str(&format!("> {line}\n"));
+                }
+            }
+            EventCommand::Battle { id } => {
+                out.push_str(&format!("[戦闘: {id}]\n"));
+            }
+            EventCommand::Shop { items } => {
+                out.push_str(&format!("[買い物: {}]\n", items.join(", ")));
+            }
+            EventCommand::Emotion {
+                target,
+                kind,
+                duration_ms,
+            } => {
+                let kv = match duration_ms {
+                    Some(n) => format!(", 持続={n}"),
+                    None => String::new(),
+                };
+                out.push_str(&format!("[感情: {target}, {kind}{kv}]\n"));
+            }
+            EventCommand::FieldEnd => {
+                out.push_str("[フィールド終了]\n");
+            }
+            EventCommand::Warp { id } => {
+                out.push_str(&format!("[ワープ: {id}]\n"));
+            }
+            EventCommand::SceneMove {
+                scene,
+                x,
+                y,
+                direction,
+            } => {
+                let mut line = format!("[場面移動: {scene}");
+                if let (Some(px), Some(py)) = (x, y) {
+                    line.push_str(&format!(" @{px},{py}"));
+                }
+                if let Some(d) = direction {
+                    line.push_str(&format!(" 向き={}", direction_ja(*d)));
+                }
+                line.push_str("]\n");
+                out.push_str(&line);
+            }
+        }
+    }
+}
+
 /// `default_transition` は frontmatter `event_image_transition`（#599）の実効デフォルト。
 /// `Event::EventImage.transition` がこれと一致する場合は `遷移=` kv を省略する（round-trip 安定。
 /// 既定 Fade のプロジェクトでは従来どおり `遷移=pixelate` のときだけ出力し、既定 Pixelate の
@@ -1047,39 +1179,14 @@ fn emit_events(out: &mut String, events: &[Event], default_transition: EventImag
                 if prev_was_dialog_or_text {
                     out.push('\n');
                 }
-                // 列数指定 (#508) があるときだけ `[選択: 列=N]`、無指定時は従来どおり `[選択]`。
-                match columns {
-                    Some(n) => out.push_str(&format!("[選択: 列={n}]\n")),
-                    None => out.push_str("[選択]\n"),
-                }
-                for opt in options {
-                    // 条件付きロック (#591) と完了(クリア済み)視覚状態 (#594、#596でキーワード
-                    // 改名)。それぞれ `Some` のときだけ末尾に `[条件: flag]`/`[完了: flag]` を
-                    // 付ける（無指定時は従来どおり非破壊）。両方指定時は `[条件:]` → `[完了:]`
-                    // の順で併記する（parser 側は順序を問わず両方読めるが、emit は
-                    // docs/spec の例と揃えて一意な順序にする）。
-                    let mut suffix = String::new();
-                    if let Some(flag) = &opt.condition {
-                        suffix.push_str(&format!(" [条件: {flag}]"));
-                    }
-                    if let Some(flag) = &opt.cleared {
-                        suffix.push_str(&format!(" [完了: {flag}]"));
-                    }
-                    out.push_str(&format!("- {} → {}{suffix}\n", opt.text, opt.jump));
-                }
-                out.push_str("[/選択]\n");
+                emit_choice(out, options, *columns);
                 prev_was_dialog_or_text = false;
             }
             Event::Flag { name, value } => {
                 if prev_was_dialog_or_text {
                     out.push('\n');
                 }
-                let val_str = match value {
-                    FlagValue::Bool(b) => b.to_string(),
-                    FlagValue::String(s) => format!("\"{s}\""),
-                    FlagValue::Number(n) => format_number(*n),
-                };
-                out.push_str(&format!("[フラグ: {name} = {val_str}]\n"));
+                emit_flag(out, name, value);
                 prev_was_dialog_or_text = false;
             }
             Event::Condition {
@@ -1979,90 +2086,7 @@ fn emit_events(out: &mut String, events: &[Event], default_transition: EventImag
                     out.push('\n');
                 }
                 out.push_str(&format!("[イベント {name}]\n"));
-                for cmd in commands {
-                    match cmd {
-                        EventCommand::NpcMove {
-                            npc,
-                            x,
-                            y,
-                            speed,
-                            direction,
-                        } => {
-                            let dir_part = match direction {
-                                Some(d) => format!(" 向き={}", direction_ja(*d)),
-                                None => String::new(),
-                            };
-                            out.push_str(&format!(
-                                "[NPC移動: {npc} → @{x},{y} 速度={speed}{dir_part}]\n"
-                            ));
-                        }
-                        EventCommand::Wait { ms } => {
-                            out.push_str(&format!("[待機: {ms}]\n"));
-                        }
-                        EventCommand::PartyMove { members } => {
-                            out.push_str(&format!("[仲間移動: {}]\n", party_list(members, true)));
-                        }
-                        EventCommand::PartyPlace { members } => {
-                            out.push_str(&format!("[仲間配置: {}]\n", party_list(members, false)));
-                        }
-                        EventCommand::PartyMerge => {
-                            out.push_str("[仲間合流]\n");
-                        }
-                        EventCommand::Dialog { character, text } => {
-                            if let Some(ch) = character {
-                                out.push_str(&format!("**{ch}**:\n"));
-                            }
-                            for line in text {
-                                out.push_str(line);
-                                out.push('\n');
-                            }
-                        }
-                        EventCommand::Narration { text } => {
-                            for line in text {
-                                out.push_str(&format!("> {line}\n"));
-                            }
-                        }
-                        EventCommand::Battle { id } => {
-                            out.push_str(&format!("[戦闘: {id}]\n"));
-                        }
-                        EventCommand::Shop { items } => {
-                            out.push_str(&format!("[買い物: {}]\n", items.join(", ")));
-                        }
-                        EventCommand::Emotion {
-                            target,
-                            kind,
-                            duration_ms,
-                        } => {
-                            let kv = match duration_ms {
-                                Some(n) => format!(", 持続={n}"),
-                                None => String::new(),
-                            };
-                            out.push_str(&format!("[感情: {target}, {kind}{kv}]\n"));
-                        }
-                        EventCommand::FieldEnd => {
-                            out.push_str("[フィールド終了]\n");
-                        }
-                        EventCommand::Warp { id } => {
-                            out.push_str(&format!("[ワープ: {id}]\n"));
-                        }
-                        EventCommand::SceneMove {
-                            scene,
-                            x,
-                            y,
-                            direction,
-                        } => {
-                            let mut line = format!("[場面移動: {scene}");
-                            if let (Some(px), Some(py)) = (x, y) {
-                                line.push_str(&format!(" @{px},{py}"));
-                            }
-                            if let Some(d) = direction {
-                                line.push_str(&format!(" 向き={}", direction_ja(*d)));
-                            }
-                            line.push_str("]\n");
-                            out.push_str(&line);
-                        }
-                    }
-                }
+                emit_event_commands(out, commands);
                 out.push_str("[/イベント]\n");
                 prev_was_dialog_or_text = false;
             }

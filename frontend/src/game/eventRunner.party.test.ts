@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { EventRunner, type EventPartyHost, type EventSceneHost } from './eventRunner'
+import {
+  EventRunner,
+  type EventBranchHost,
+  type EventPartyHost,
+  type EventSceneHost,
+} from './eventRunner'
 import type { DialogBox } from './DialogBox'
 import type { EventCommand } from '../types'
 
@@ -26,7 +31,11 @@ const deferred = () => {
 const flush = () => new Promise((r) => setTimeout(r, 0))
 const members = [{ name: 'ミナ', x: 1, y: 2 }]
 
-function setup(sceneHost?: EventSceneHost, party?: Partial<EventPartyHost>) {
+function setup(
+  sceneHost?: EventSceneHost,
+  party?: Partial<EventPartyHost>,
+  branch?: EventBranchHost
+) {
   const d = dialog()
   const host: EventPartyHost = {
     moveParty: vi.fn(() => Promise.resolve()),
@@ -42,7 +51,8 @@ function setup(sceneHost?: EventSceneHost, party?: Partial<EventPartyHost>) {
     undefined,
     sceneHost,
     undefined,
-    host
+    host,
+    branch
   )
   return { d, host, runner }
 }
@@ -120,6 +130,46 @@ describe('EventRunner の仲間の命令 (#1269)', () => {
     expect(host.placeParty).toHaveBeenCalledTimes(2)
     expect(runner.isRunning).toBe(false)
   })
+
+  it.each([true, false])(
+    '場面移動の後のフラグ・条件ごしの [仲間配置:] は着いたときだけ置き、フラグは 1 回だけ立てる（着く=%s）',
+    async (arrives) => {
+      const flags = new Set<string>()
+      const branch: EventBranchHost = {
+        checkFlag: (n) => flags.has(n),
+        setFlag: vi.fn((n: string) => void flags.add(n)),
+        findEvent: () => undefined,
+        showChoice: vi.fn(),
+        hideChoice: vi.fn(),
+      }
+      const { host, runner } = setup(
+        {
+          moveScene: (_s, _x, _y, _d, onArrive) => {
+            if (arrives) onArrive?.()
+            return Promise.resolve()
+          },
+        },
+        undefined,
+        branch
+      )
+      runner.run([
+        { type: 'SceneMove', scene: 'b', x: 1, y: 1 },
+        { type: 'Flag', name: 'f', value: { Bool: true } },
+        {
+          type: 'Condition',
+          flag: 'f',
+          commands: [
+            { type: 'Flag', name: 'g', value: { Bool: true } },
+            { type: 'PartyPlace', members },
+          ],
+        },
+      ])
+      await flush()
+      expect(host.placeParty).toHaveBeenCalledTimes(arrives ? 1 : 0)
+      expect(branch.setFlag).toHaveBeenCalledTimes(2)
+      expect(runner.isRunning).toBe(false)
+    }
+  )
 
   it('仲間に対応しないホストでは読み飛ばして続く', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

@@ -4,7 +4,7 @@
  * RPG イベントのコマンド単体 (#187 / #196)。
  * RpgEvent の commands に列挙され、EventRunner が順に実行する。
  */
-export type EventCommand = { type: "NpcMove"; npc: string; x: number; y: number; speed?: number; direction?: Direction } | { type: "Wait"; ms: number } | { type: "PartyMove"; members: PartyPosition[] } | { type: "PartyPlace"; members: PartyPosition[] } | { type: "PartyMerge" } | { type: "Dialog"; character: string | undefined; text: string[] } | { type: "Narration"; text: string[] } | { type: "Battle"; id: string } | { type: "Shop"; items: string[] } | { type: "Emotion"; target: string; kind: string; duration_ms?: number } | { type: "FieldEnd" } | { type: "Warp"; id: string } | { type: "SceneMove"; scene: string; x?: number; y?: number; direction?: Direction };
+export type EventCommand = { type: "NpcMove"; npc: string; x: number; y: number; speed?: number; direction?: Direction } | { type: "Wait"; ms: number } | { type: "PartyMove"; members: PartyPosition[] } | { type: "PartyPlace"; members: PartyPosition[] } | { type: "PartyMerge" } | { type: "Flag"; name: string; value: FlagValue } | { type: "Condition"; flag: string; commands: EventCommand[] } | { type: "Jump"; target: string } | { type: "Choice"; options: ChoiceOption[]; columns?: number } | { type: "Dialog"; character: string | undefined; text: string[] } | { type: "Narration"; text: string[] } | { type: "Battle"; id: string } | { type: "Shop"; items: string[] } | { type: "Emotion"; target: string; kind: string; duration_ms?: number } | { type: "FieldEnd" } | { type: "Warp"; id: string } | { type: "SceneMove"; scene: string; x?: number; y?: number; direction?: Direction };
 
 /**
  * `[仲間移動:]` `[仲間配置:]` の 1 人分 (#1269)。`名前 → @x,y 速度=N 向き=D`。座標は背景ピクセル。

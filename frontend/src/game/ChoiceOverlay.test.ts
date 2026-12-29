@@ -2993,3 +2993,34 @@ describe('ChoiceOverlay 選択肢テキストの折り返し (#658)', () => {
     canvas.restore()
   })
 })
+
+describe('ChoiceOverlay 色を差し替えたときの選択位置とロック (#1069)', () => {
+  const chrome = { bg: 0x000000, frame: 0xffffff, text: 0xffffff, bands: [0x999999, 0x555555] }
+  const labels = (o: ChoiceOverlay) =>
+    (o as unknown as { buttonContainers: { children: unknown[] }[] }).buttonContainers.map((b) =>
+      b.children.find((c): c is PixiText => c instanceof PixiText)
+    )
+  const fills = (o: ChoiceOverlay) => labels(o).map((l) => Number(l!.style.fill))
+
+  it('キーボードで選んだ項目だけ文字色が反転し、ロック項目は帯の明るい色', () => {
+    const overlay = new ChoiceOverlay(800, 600)
+    overlay.setChromeColors(chrome)
+    overlay.show(
+      [
+        { text: 'a', jump: 'a' },
+        { text: 'b', jump: 'b' },
+        { text: 'c', jump: 'c' },
+      ],
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      [false, false, true]
+    )
+    expect(fills(overlay)).toEqual([0xffffff, 0xffffff, 0x999999])
+    overlay.handleKeyDown('ArrowDown')
+    expect(fills(overlay)).toEqual([0xffffff, 0x000000, 0x999999])
+    overlay.handleKeyDown('ArrowUp')
+    expect(fills(overlay)).toEqual([0x000000, 0xffffff, 0x999999])
+  })
+})

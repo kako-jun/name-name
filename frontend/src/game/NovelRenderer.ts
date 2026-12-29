@@ -3074,6 +3074,11 @@ export class NovelRenderer {
     this.onSeekActiveChange = cb
   }
 
+  /** いまのフラグ。RPG パートへの引き継ぎに使う (#1069) */
+  getFlags(): Record<string, FlagValue> {
+    return this.gameState.toJSON()
+  }
+
   /** 終劇状態の変化コールバックを登録する (#386)。NovelPlayer が postMessage 通知・React state
    *  同期（DOM ボタンの disabled 制御・デバッグ HUD 等）に繋ぐ（setOnAutoModeChange 等と同じ
    *  配線パターン）。"to be continued..." 表示自体は `endingOverlay`（PixiJS 内部描画、#630）が

@@ -12,7 +12,7 @@ import {
 } from 'react'
 import { Assets } from 'pixi.js'
 import { FiSettings } from 'react-icons/fi'
-import { Event, EventImageTransition, EventScene } from '../types'
+import { Event, EventImageTransition, EventScene, FlagValue } from '../types'
 import { NovelRenderer } from '../game/NovelRenderer'
 import { INACTIVITY_MS } from '../game/SeekBar'
 import { type NovelGameState, type StartFromOptions } from '../game/GameState'
@@ -303,7 +303,7 @@ interface NovelPlayerProps {
    * PlayerScreen が「RPG シーンより前のノベルパート → RPGPlayer」ハンドオフの
    * 切り替え判定に使う。未指定なら従来どおり何もしない。
    */
-  onStoryEndedChange?: (ended: boolean) => void
+  onStoryEndedChange?: (ended: boolean, flags?: Record<string, FlagValue>) => void
 }
 
 const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function NovelPlayer(
@@ -693,7 +693,7 @@ const NovelPlayer = forwardRef<NovelPlayerHandle, NovelPlayerProps>(function Nov
       // ?scene=/project が変わる＝iframe 再読み込み＝再マウントなので stale にならない。
       renderer.setOnStoryEndedChange((ended) => {
         setStoryEnded(ended)
-        onStoryEndedChangeRef.current?.(ended)
+        onStoryEndedChangeRef.current?.(ended, ended ? renderer.getFlags?.() : undefined)
         if (ended && isEmbedded()) {
           const message = buildStoryEndedMessage(initialSceneId ?? null, docKey ?? '')
           window.parent.postMessage(message, '*')

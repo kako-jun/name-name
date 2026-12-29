@@ -161,26 +161,29 @@ export function checkShopCommands(
   for (const [name, commands] of events) {
     const where = `[field] [イベント ${name}] の [買い物:]`
     let stripped = false
-    const kept = commands.flatMap<EventCommand>((c) => {
-      if (c.type !== 'Shop') return [c]
-      if (!hasMenu) {
-        warnings.push(`${where} には [メニュー] が必要です（読み飛ばします）`)
-        stripped = true
-        return []
-      }
-      const known = c.items.filter((id) => {
-        const item = items.find((i) => i.id === id)
-        if (!item)
-          warnings.push(
-            `${where} の "${id}" は店で売れる [アイテム] にありません（並べません。刀・防具はアプリストアだけ）`
-          )
-        else if (item.price === undefined)
-          warnings.push(`${where} の "${id}" に 価格 がありません（買えません）`)
-        return !!item
+    const strip = (list: readonly EventCommand[]): EventCommand[] =>
+      list.flatMap<EventCommand>((c) => {
+        if (c.type === 'Condition') return [{ ...c, commands: strip(c.commands) }]
+        if (c.type !== 'Shop') return [c]
+        if (!hasMenu) {
+          warnings.push(`${where} には [メニュー] が必要です（読み飛ばします）`)
+          stripped = true
+          return []
+        }
+        const known = c.items.filter((id) => {
+          const item = items.find((i) => i.id === id)
+          if (!item)
+            warnings.push(
+              `${where} の "${id}" は店で売れる [アイテム] にありません（並べません。刀・防具はアプリストアだけ）`
+            )
+          else if (item.price === undefined)
+            warnings.push(`${where} の "${id}" に 価格 がありません（買えません）`)
+          return !!item
+        })
+        if (known.length === 0) stripped = true
+        return known.length > 0 ? [{ ...c, items: known }] : []
       })
-      if (known.length === 0) stripped = true
-      return known.length > 0 ? [{ ...c, items: known }] : []
-    })
+    const kept = strip(commands)
     if (stripped) strippedShopEvents.add(kept)
     out.set(name, kept)
   }

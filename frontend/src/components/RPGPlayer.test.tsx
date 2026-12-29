@@ -49,6 +49,7 @@ vi.mock('../game/RaycastRenderer', () => ({
       setInputSuspended: vi.fn(),
       setAssetBaseUrl: vi.fn(),
       setDialogStyle: vi.fn(),
+      setInitialFlags: vi.fn(),
     }
     raycastInstances.push(inst)
     return inst
@@ -178,5 +179,19 @@ describe('RPGPlayer の dialogStyle (#840)', () => {
     expect(raycastInstances[before].setDialogStyle).toHaveBeenCalledWith('ff')
     render(<RPGPlayer view="raycast" />)
     expect(raycastInstances[before + 1].setDialogStyle).toHaveBeenCalledWith(undefined)
+  })
+})
+
+describe('RPGPlayer: ノベルのフラグを renderer に渡す (#1069)', () => {
+  it('load() より前に setInitialFlags(initialFlags) が呼ばれる', async () => {
+    raycastInstances.length = 0
+    const flags = { f: { Bool: true } }
+    render(<RPGPlayer view="raycast" initialFlags={flags} />)
+    await new Promise((r) => setTimeout(r, 0))
+    const r = raycastInstances[0] as unknown as Record<string, ReturnType<typeof vi.fn>>
+    expect(r.setInitialFlags).toHaveBeenCalledWith(flags)
+    expect(r.setInitialFlags.mock.invocationCallOrder[0]).toBeLessThan(
+      r.load.mock.invocationCallOrder[0]
+    )
   })
 })

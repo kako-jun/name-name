@@ -31,6 +31,7 @@ import type {
   UiImagesData,
   Direction,
 } from '../types'
+import { walkEventCommands } from '../game/eventCommands'
 import {
   collectFieldBattleScripts,
   collectFieldEvents,
@@ -211,12 +212,15 @@ function* objectEvents(scene: EventScene): Generator<Exclude<Event, string>> {
   }
 }
 
-/** `Flag` の名前を入れ子の `Condition.events` も含めて集める */
+/** `Flag` の名前を入れ子の `Condition.events` と `[イベント]` の中も含めて集める */
 function collectFlagNames(events: readonly Event[], out: string[]): void {
   for (const ev of events) {
     if (typeof ev === 'string') continue
     if ('Flag' in ev) out.push(ev.Flag.name)
     else if ('Condition' in ev) collectFlagNames(ev.Condition.events, out)
+    else if ('RpgEvent' in ev)
+      for (const c of walkEventCommands(ev.RpgEvent.commands as EventCommand[]))
+        if (c.type === 'Flag') out.push(c.name)
   }
 }
 
@@ -554,8 +558,11 @@ export function collectSceneMoveTargets(
     const name = queue.shift()!
     if (seen.has(name)) continue
     seen.add(name)
-    for (const c of events.get(name) ?? []) {
+    for (const c of walkEventCommands(events.get(name) ?? [])) {
       if (c.type === 'SceneMove') out.push(c.scene)
+      // `[ジャンプ:]`・選択肢の行き先のイベントも辿る (#1069)
+      else if (c.type === 'Jump') queue.push(c.target)
+      else if (c.type === 'Choice') queue.push(...c.options.map((o) => o.jump))
       else if (c.type === 'Battle') {
         const rules = battleRules.get(c.id)
         if (!rules) continue
