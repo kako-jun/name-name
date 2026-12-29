@@ -270,6 +270,8 @@ export function gearEntriesRaw(
     put(r, 'image', it.image)
     put(r, 'lockedMessage', it.lockedMessage)
     put(r, 'equipBonus', it.equipBonus)
+    // 属性防御 (#1240)。刀の分も写し、無視と警告は装備の解決（`resolveMemberEquipment`）に任せる
+    if (it.elements && it.elements.length > 0) r.elements = [...it.elements]
     if (it.abilities && it.abilities.length > 0) r.abilities = [...it.abilities]
     if (it.unlockFlag !== undefined) unlockFlags.push(it.unlockFlag)
     entries.push(r)

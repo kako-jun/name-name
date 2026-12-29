@@ -154,6 +154,7 @@ export function gearRoster(
       name: displayName(cfg, names, e.id),
       kind: e.kind === 'blade' ? '武器' : '防具',
       ...(e.equipBonus !== undefined ? { equipBonus: e.equipBonus } : {}),
+      ...(e.elements !== undefined ? { elements: [...e.elements] } : {}),
       ...(e.owner !== undefined ? { equippableBy: [e.owner] } : {}),
     }
     safeAssign(items, e.id, def)

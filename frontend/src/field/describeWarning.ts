@@ -41,6 +41,7 @@ const GEAR_KEYS: Record<string, string> = {
   image: '画像:',
   lockedMessage: '解禁前の文:',
   equipBonus: '装備時:',
+  elements: '属性:',
   abilities: 'わざ:',
 }
 const MENU_ITEM_KEYS: Record<string, string> = {

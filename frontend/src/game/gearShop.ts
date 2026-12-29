@@ -15,6 +15,7 @@
  */
 import { equipItem, unequipItem, type EquipmentRoster } from './equipment'
 import { parseStatBonus } from './magicite'
+import { normalizeAttrId } from './affinity'
 import { MAX_GOLD } from './goldEffect'
 import { hasOwn, safeAssign } from './ownProperty'
 import type { PartyMemberDef } from '../types'
@@ -44,6 +45,8 @@ export interface GearEntry {
   image?: string
   /** 装備している間だけ能力値に足す分（`atk+5, def+2` 形式。魔石・アイテムの `装備時` と同じ書式）。そうび画面の変更前後の差分に使う。省略 = 能力値は変わらない（値は仮・未決。刀の値段の決定とは別で、正本が未決） */
   equipBonus?: string
+  /** 属性防御（`[アイテム]` の `属性`。正規化済み・重複なし）。防具を装備している間だけ戦闘の耐性の層になる（刀の分は装備の解決が警告して無視する。#1240） */
+  elements?: string[]
   /** 表示名（アプリストア・そうびの一覧）。省略は `[アイテム]` の name、それも無ければ id。売り物のためだけの品は `[アイテム]` に書かなくてよい（戦闘のアイテム窓に出ない） */
   name?: string
   /** 解禁前（`unlockFlag` が立つまで）に説明バーへ出す文。省略は「まだ買えません」。解禁条件が分かる文を書ける */
@@ -555,7 +558,7 @@ type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /**
- * 設定 JSON の `gearShop`。`{ multiplier?, entries: [{ id, kind, owner?, basePrice?, price?, unlockFlag?, image?, equipBonus?, name?, lockedMessage?, abilities? }] }`。
+ * 設定 JSON の `gearShop`。`{ multiplier?, entries: [{ id, kind, owner?, basePrice?, price?, unlockFlag?, image?, equipBonus?, elements?, name?, lockedMessage?, abilities? }] }`。
  * 不正な項目は警告して捨てる。`gearShop` が無い（undefined / false / null）はキーなし＝従来どおり。
  * 基準額は人物ごとに揃えるのが前提（食い違いは警告）。基準額なし = 購入不可。値段の決定値は基準額 10,000 円・防具 5,000 円（sit-by-me の台帳の決定、2026-11-05 kako-jun）。テスト・サンプルに書く値は動作確認用で、決定値とは別
  */
@@ -648,6 +651,16 @@ export function parseGearShopConfig(raw: unknown): ParsedGearShop {
       } else
         warnings.push(
           `${where}.equipBonus は文字列（例: atk+5）にしてください（能力値なしにします）`
+        )
+    }
+    // 属性防御 (#1240)。層の上限（魔石と合わせて 2 つ）は装備の解決が数える
+    if (it.elements !== undefined) {
+      if (Array.isArray(it.elements) && it.elements.every((a) => typeof a === 'string')) {
+        const ids = (it.elements as string[]).map((a) => normalizeAttrId(a.trim())).filter(Boolean)
+        if (ids.length > 0) entry.elements = [...new Set(ids)]
+      } else
+        warnings.push(
+          `${where}.elements は属性 id（文字列）の配列にしてください（属性なしにします）`
         )
     }
     // 刀のアビリティ（戦闘の「わざ」に出る特技 id）。刀以外・不正は警告して捨てる
