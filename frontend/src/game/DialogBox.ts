@@ -190,6 +190,12 @@ export interface DialogBoxConfig {
    */
   ffWindow?: boolean
   /**
+   * 話者名を一切表示しない（デフォルト: false）(#1288)。frontmatter `dialog_style: dq` の作品が
+   * `fieldDialogOptions` 経由で渡す。窓の位置・見た目・タイプライタ・改ページは従来のまま変えず、
+   * 名札・インライン名・設計どおりの窓（ffPlacement）の名前行のすべてを落とす（DQ 形式）
+   */
+  hideSpeakerName?: boolean
+  /**
    * 窓の配色 (#1147)。`dark` = 戦闘窓と同じ黒単色（PANEL_*・グラデーションなし・文字の影なし）/ `ff-blue` = ffWindow なら青い帯状グラデーション、
    * 非 ffWindow なら従来の `bgColor` の窓。既定 `ff-blue`（未指定の直接利用・ノベル・adv・RPG 経路は従来どおり）。
    * 一枚絵フィールドが `window_style` を渡す。非 ffWindow の `dark` は窓と名札の塗り・枠だけが変わる（寸法・名前の位置・色は不変）
@@ -394,6 +400,8 @@ export class DialogBox extends Container {
   private nameColor: number
   private nameSeparateBox: boolean
   private readonly ffWindow: boolean
+  /** 話者名を一切出さない（`dialog_style: dq`）(#1288)。窓の見た目・位置は変えない */
+  private readonly hideSpeakerName: boolean
   private readonly ffWindowStyle: WindowStyle
   /** 設計どおりの窓の置き場所 (#1153)。未指定なら従来の ffWindow（上部固定） */
   private readonly ffPlacement: (() => FfPlacement) | undefined
@@ -502,6 +510,7 @@ export class DialogBox extends Container {
       nameColor = 0xffffff,
       nameSeparateBox = true,
       ffWindow = false,
+      hideSpeakerName = false,
       ffWindowStyle = 'ff-blue',
       ffPlacement,
       ffWindowHeightRatio = FIELD_DIALOG_HEIGHT_RATIO,
@@ -517,6 +526,7 @@ export class DialogBox extends Container {
     this.nameColor = nameColor
     this.nameSeparateBox = nameSeparateBox
     this.ffWindow = ffWindow
+    this.hideSpeakerName = hideSpeakerName
     this.ffWindowStyle = ffWindowStyle
     this.ffPlacement = ffWindow ? ffPlacement : undefined
     this.ffHeightRatio = ffWindowHeightRatio
@@ -2121,6 +2131,13 @@ export class DialogBox extends Container {
 
   private updateNameDisplay(name: string | null): void {
     this.ffNameLine = false
+    // dialog_style: dq の作品は話者名を一切出さない（名札・インライン名・名前行とも無し。従来の窓では本文の位置は従来どおり、設計どおりの窓では名前行自体が立たない）(#1288)
+    if (this.hideSpeakerName) {
+      this.nameBox.visible = false
+      this.nameText.visible = false
+      if (this.inlineNameText) this.inlineNameText.visible = false
+      return
+    }
     if (this.ffPlacement && name && !this.effectiveBorderless()) {
       // 設計どおりの窓 (#1153): 話者名は窓内の左上に 1 行（外側タブにしない）。白文字・本文と同じ影。本文はその 1 行下から
       this.ffNameLine = true

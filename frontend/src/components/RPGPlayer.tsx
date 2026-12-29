@@ -31,7 +31,7 @@ interface RPGPlayerProps {
   /** プロジェクトのアセットのベース URL（例 `${apiBaseUrl}/api/projects/${name}/assets/raw`）。相対の画像パスを `${base}/images/...` に解決する (#746) */
   assetBaseUrl?: string
   /**
-   * 会話窓のスタイル (#840)。frontmatter `dialog_style:` の値。`ff` のときだけ FF 風の窓（画面上部・名前なし・改ページ）、
+   * 会話窓のスタイル (#840)。frontmatter `dialog_style:` の値。`ff` のときだけ FF 風の窓（画面上部・名前なし・改ページ）、`dq` のときは従来の窓のまま名前だけ出さない (#1288)、
    * 未指定・`adv`・`novel`・その他は従来の下部の窓（RPG モードに novel の窓は無い）。窓は init で作るので、変わると renderer を作り直す
    */
   dialogStyle?: string | null

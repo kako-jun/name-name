@@ -957,7 +957,7 @@ describe('buildFieldRaw: frontmatter', () => {
       q('battle_atb', 'x', '"on" / "off"'),
       q('battle_atb_mode', 'x', '"wait" / "active"'),
       q('sprite_style', 'x', '"none" / "acrylic"'),
-      'frontmatter の dialog_style は "ff" / "adv" / "novel" のどれかにしてください: "weird"（無視します）',
+      'frontmatter の dialog_style は "ff" / "dq" / "adv" / "novel" のどれかにしてください: "weird"（無視します）',
       "frontmatter の battle_commands の 'bogus' は未知のコマンドです（省きます）",
       "frontmatter の battle_commands の 'attack' は重複しています（省きます）",
       'frontmatter の battle_enemy_window_overlap は数値にしてください: "abc"（無視します）',
@@ -998,7 +998,7 @@ describe('buildFieldRaw: frontmatter の大小・空白と dialog_style', () => 
     })
   })
 
-  it('dialog_style: adv・novel は黙り、ff は渡し、未知の値だけ警告する', () => {
+  it('dialog_style: adv・novel は黙り、ff・dq は渡し、未知の値だけ警告する', () => {
     for (const v of ['adv', 'novel', 'Novel']) {
       const r = ok({ frontmatter: { dialog_style: v } })
       expect(r.warnings).toEqual([])
@@ -1007,6 +1007,9 @@ describe('buildFieldRaw: frontmatter の大小・空白と dialog_style', () => 
     const ff = ok({ frontmatter: { dialog_style: 'FF' } })
     expect(ff.warnings).toEqual([])
     expect(ff.raw).toMatchObject({ dialogStyle: 'ff' })
+    const dq = ok({ frontmatter: { dialog_style: 'DQ' } })
+    expect(dq.warnings).toEqual([])
+    expect(dq.raw).toMatchObject({ dialogStyle: 'dq' })
   })
 
   it('trace (#1197): on / off を渡し、不正は警告して無視する。他のキーを変えない', () => {
