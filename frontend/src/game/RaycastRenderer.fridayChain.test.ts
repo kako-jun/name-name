@@ -5,18 +5,24 @@
  * 共有 EventRunner に配線したが、本番 (2026-12-29) では (5,6) の踏み込みトリガーも
  * ガイドの scene 会話も発火しなかった。切り分けの結果、コードの経路
  * （実 WASM パーサ → rpgProjectFromDoc → PlayerScreen/RPGPlayer → RaycastRenderer）に
- * データの欠落は無く、本番側は #1282 を含まないビルドが配信されていたことが原因と判明した。
+ * データの欠落は無く、本番症状は「#1282 を含まないビルドが配信されていた」挙動と
+ * 完全に一致するため、本番 Pages デプロイの未追随が原因と判断した（#1291。
+ * 最終確認は再デプロイ後の本番再実測で行う）。
  * レンダラー単体テストは手組みの RPGProject を注入するため、この種の「チェーンのどこかで
  * 落ちる／本番だけ古い」事故を検出できない。本テストは friday の実脚本（全文 verbatim、
- * 2026-12-29 時点の friday-1930 main `3dda387` の scripts/ja/script.md）を実パーサで読み、
- * 本番の init/load 順序（EventRunner を init で生成 → load）・実 DialogBox で駆動して、
- * チェーン全体が triggers / rpgEvents / Npc.scene を保持し実行することを固定する。
+ * 2026-12-29 時点の friday-1930 main `9cff02a` の scripts/ja/script.md とバイト一致）を
+ * 実パーサで読み、本番の init/load 順序（EventRunner を init で生成 → load）・実 DialogBox
+ * で駆動して、チェーン全体が triggers / rpgEvents / Npc.scene を保持し実行することを固定する。
+ * なお init() そのもの（Pixi Application の初期化）と PlayerScreen/RPGPlayer のマウントは
+ * jsdom で再現できないため本テストの対象外で、その間の project の受け渡しはコード調査で
+ * 欠落が無いことを確認済み（#1291）。
  *
  * 検証する本番症状:
  *  1. 開始位置 (5,7) から北へ 1 タイル進むと (5,6) の踏み込みトリガー「町の合図」が発火する
  *  2. once=true のトリガーは 2 回目以降発火しない
  *  3. ガイド (5,4) に密着して Enter で scene=「ガイドの話」が EventRunner で実行される
- *  4. load() はプレイヤーを PlayerStart に初期化する（位置の永続化は存在しないことの固定）
+ *  4. load() はプレイヤーを PlayerStart に初期化する（位置の永続化が無いことはコード調査結果。
+ *     ここでは load 時初期化の不変条件だけを固定する）
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { Container } from 'pixi.js'
@@ -294,7 +300,7 @@ describe('friday 実脚本 → 実チェーン統合 (#1291)', () => {
     expect(i.inputLocked).toBe(false)
   })
 
-  it('load() はプレイヤーを PlayerStart に初期化する（位置は永続化されない）', async () => {
+  it('load() はプレイヤーを PlayerStart に初期化する（load 時初期化の不変条件）', async () => {
     const { r, i } = await makeProductionRenderer()
     const project = await fridayProject()
     walk(i, 'forward', () => Math.floor(i.playerY) === 6)
