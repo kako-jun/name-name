@@ -88,6 +88,11 @@ jobs:
 
       - run: npm test -- --run
 
+      # 本番 (CF Pages) は `npm run build` でデプロイされるが、CI がそれを回していないと
+      # ビルドが壊れても全チェック緑のまま本番だけ古いビルドに凍結する (#1291)。
+      # Pages と同じコマンドをここでも担保する。
+      - run: npm run build
+
   worker:
     name: Worker (Cloudflare)
     runs-on: ubuntu-latest
