@@ -576,6 +576,7 @@ function EventDisplay({ event, isDark }: EventDisplayProps) {
         {f.edge_contact ? ` 端の接触=${f.edge_contact === 'Foot' ? '足元' : '身体'}` : ''}
         {f.ms_per_char != null ? ` 文字間隔=${f.ms_per_char}` : ''}
         {f.weapon_scale != null ? ` 刀の倍率=${f.weapon_scale}` : ''}
+        {f.share_armor != null ? ` 防具の共有=${f.share_armor ? 'on' : 'off'}` : ''}
       </div>
     )
   }

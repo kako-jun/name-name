@@ -536,6 +536,8 @@ export interface FieldSettingsData {
   ms_per_char?: number
   /** 刀の倍率（≥ 1） */
   weapon_scale?: number
+  /** 防具の共有（#1240）。true = 持ち主の無い防具を全員で共有する */
+  share_armor?: boolean
 }
 
 /** 歩行絵の対象 (#1104)。`主人公` / `同行者` */

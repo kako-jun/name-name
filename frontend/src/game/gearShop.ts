@@ -15,6 +15,7 @@
  */
 import { equipItem, unequipItem, type EquipmentRoster } from './equipment'
 import { parseStatBonus } from './magicite'
+import { normalizeAttrId } from './affinity'
 import { MAX_GOLD } from './goldEffect'
 import { hasOwn, safeAssign } from './ownProperty'
 import type { PartyMemberDef } from '../types'
@@ -32,7 +33,7 @@ export interface GearEntry {
   /** `[アイテム]` の id */
   id: string
   kind: GearKind
-  /** 持ち主の人物 id。刀は必須（他人の刀は買えず装備できない）。防具は省略 = 誰でも（購入・所有は人物ごと） */
+  /** 持ち主の人物 id。刀は必須（他人の刀は買えず装備できない）。防具は省略 = 誰でも（購入・所有は人物ごと。`shareArmor` の作品では全員で共有する） */
   owner?: string
   /** 刀の 1 本目の値段（円）。無ければ購入不可。決定値は 10,000 円（4 人とも同額。`SIT.blade-base-price-10000`。sit-by-me の台帳の決定、2026-11-05 kako-jun） */
   basePrice?: number
@@ -44,6 +45,8 @@ export interface GearEntry {
   image?: string
   /** 装備している間だけ能力値に足す分（`atk+5, def+2` 形式。魔石・アイテムの `装備時` と同じ書式）。そうび画面の変更前後の差分に使う。省略 = 能力値は変わらない（値は仮・未決。刀の値段の決定とは別で、正本が未決） */
   equipBonus?: string
+  /** 属性防御（`[アイテム]` の `属性`。正規化済み・重複なし）。防具を装備している間だけ戦闘の耐性の層になる（刀の分は装備の解決が警告して無視する。#1240） */
+  elements?: string[]
   /** 表示名（アプリストア・そうびの一覧）。省略は `[アイテム]` の name、それも無ければ id。売り物のためだけの品は `[アイテム]` に書かなくてよい（戦闘のアイテム窓に出ない） */
   name?: string
   /** 解禁前（`unlockFlag` が立つまで）に説明バーへ出す文。省略は「まだ買えません」。解禁条件が分かる文を書ける */
@@ -55,6 +58,8 @@ export interface GearEntry {
 export interface GearShopConfig {
   /** 刀の倍率（既定 2）。1 以上の有限の数 */
   multiplier: number
+  /** true = 持ち主の無い防具を全員で共有する（所持・入手済み・売却の数は全員の合算。#1240）。省略は人物ごと */
+  shareArmor?: boolean
   entries: GearEntry[]
 }
 
@@ -138,27 +143,60 @@ export function findEntry(cfg: GearShopConfig, id: string): GearEntry | undefine
   return cfg.entries.find((e) => e.id === id)
 }
 
-/** 人物の持っている品 id（種類。個数にかかわらず 1 回ずつ。入手した順） */
-export function ownedIds(state: GearState, member: string): readonly string[] {
-  return hasOwn(state.owned, member) ? [...new Set(state.owned[member])] : []
+/**
+ * その人物が使える持ち物の列（同じ id の数が個数）。`cfg.shareArmor` のとき、持ち主の無い防具は他の人物の分も合わせる
+ * （保存の形は人物ごとのまま。#1240）
+ */
+function heldBy(state: GearState, member: string, cfg?: GearShopConfig): readonly string[] {
+  const own = hasOwn(state.owned, member) ? state.owned[member] : []
+  if (!cfg?.shareArmor) return own
+  const shared = new Set(
+    cfg.entries.filter((e) => e.kind === 'armor' && e.owner === undefined).map((e) => e.id)
+  )
+  const others = Object.keys(state.owned)
+    .filter((m) => m !== member)
+    .flatMap((m) => state.owned[m].filter((id) => shared.has(id)))
+  return others.length > 0 ? [...own, ...others] : own
+}
+
+/** 人物の持っている品 id（種類。個数にかかわらず 1 回ずつ。入手した順）。共有の防具を数えるには `cfg` を渡す */
+export function ownedIds(
+  state: GearState,
+  member: string,
+  cfg?: GearShopConfig
+): readonly string[] {
+  return [...new Set(heldBy(state, member, cfg))]
 }
 
 /** 人物の品ごとの個数（1 回の走査で集計する。一覧を作るときに品ごとの `ownedCount` を繰り返さないため） */
-export function ownedCounts(state: GearState, member: string): Map<string, number> {
+export function ownedCounts(
+  state: GearState,
+  member: string,
+  cfg?: GearShopConfig
+): Map<string, number> {
   const m = new Map<string, number>()
-  if (hasOwn(state.owned, member))
-    for (const id of state.owned[member]) m.set(id, (m.get(id) ?? 0) + 1)
+  for (const id of heldBy(state, member, cfg)) m.set(id, (m.get(id) ?? 0) + 1)
   return m
 }
 
 /** 人物が持っている品の個数（持っていなければ 0） */
-export function ownedCount(state: GearState, member: string, id: string): number {
-  return hasOwn(state.owned, member) ? state.owned[member].filter((x) => x === id).length : 0
+export function ownedCount(
+  state: GearState,
+  member: string,
+  id: string,
+  cfg?: GearShopConfig
+): number {
+  return heldBy(state, member, cfg).filter((x) => x === id).length
 }
 
 /** 持っているか（個数 1 以上） */
-export function isOwned(state: GearState, member: string, id: string): boolean {
-  return ownedCount(state, member, id) > 0
+export function isOwned(
+  state: GearState,
+  member: string,
+  id: string,
+  cfg?: GearShopConfig
+): boolean {
+  return ownedCount(state, member, id, cfg) > 0
 }
 
 /**
@@ -229,7 +267,7 @@ export function canBuy(
   if (e.kind === 'blade' && e.owner !== member) return block('otherOwner')
   if (e.kind === 'armor' && e.owner !== undefined && e.owner !== member) return block('otherOwner')
   // 入手済みには次の値段を付けない（その品はもう買えない）
-  if (isOwned(state, member, id)) return block('owned')
+  if (isOwned(state, member, id, cfg)) return block('owned')
   const price = computePrice(cfg, state, member, id)
   if (price === 'unset') return block('unbuyable')
   if (price === 'overflow') return block('uncomputable')
@@ -294,7 +332,7 @@ export function grant(
   if (e.kind === 'armor' && e.owner !== undefined && e.owner !== member) return fail('otherOwner')
   if (!Number.isSafeInteger(count) || count < 1 || count > MAX_OWNED_PER_ITEM)
     return fail('badCount')
-  if (ownedCount(state, member, id) + count > MAX_OWNED_PER_ITEM) return fail('tooMany')
+  if (ownedCount(state, member, id, cfg) + count > MAX_OWNED_PER_ITEM) return fail('tooMany')
   const list = hasOwn(next.owned, member) ? next.owned[member] : []
   safeAssign(next.owned, member, [...list, ...Array<string>(count).fill(id)])
   return { ok: true, state: next }
@@ -344,7 +382,7 @@ export function canSell(
   if (!e) return block('unknown')
   if (e.kind === 'blade' && e.owner !== member) return block('otherOwner')
   if (e.kind === 'armor' && e.owner !== undefined && e.owner !== member) return block('otherOwner')
-  const n = count ?? ownedCount(state, member, id)
+  const n = count ?? ownedCount(state, member, id, cfg)
   if (n === 0) return block('notOwned')
   if (n === 1) return block('last')
   const price = computePrice(cfg, state, member, id)
@@ -367,7 +405,12 @@ export function sell(
     return { ok: false, reason: 'badGold', message: MESSAGES.badGold, state: next, gold }
   const check = canSell(cfg, state, member, id)
   if (!check.ok) return { ...check, state: next, gold }
-  const list = next.owned[member]
+  // 共有の防具は、本人の列に無ければ持っている人物の列から減らす
+  const holder = ownedCount(next, member, id) > 0 ? member : undefined
+  const list =
+    next.owned[
+      holder ?? (Object.keys(next.owned).find((m) => next.owned[m].includes(id)) as string)
+    ]
   list.splice(list.lastIndexOf(id), 1)
   // 所持金は `MAX_GOLD`（所持金の効果 DSL と同じ上限）で頭打ち
   return { ...check, state: next, gold: Math.min(MAX_GOLD, gold + (check.price as number)) }
@@ -555,7 +598,7 @@ type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /**
- * 設定 JSON の `gearShop`。`{ multiplier?, entries: [{ id, kind, owner?, basePrice?, price?, unlockFlag?, image?, equipBonus?, name?, lockedMessage?, abilities? }] }`。
+ * 設定 JSON の `gearShop`。`{ multiplier?, shareArmor?, entries: [{ id, kind, owner?, basePrice?, price?, unlockFlag?, image?, equipBonus?, elements?, name?, lockedMessage?, abilities? }] }`。
  * 不正な項目は警告して捨てる。`gearShop` が無い（undefined / false / null）はキーなし＝従来どおり。
  * 基準額は人物ごとに揃えるのが前提（食い違いは警告）。基準額なし = 購入不可。値段の決定値は基準額 10,000 円・防具 5,000 円（sit-by-me の台帳の決定、2026-11-05 kako-jun）。テスト・サンプルに書く値は動作確認用で、決定値とは別
  */
@@ -650,6 +693,16 @@ export function parseGearShopConfig(raw: unknown): ParsedGearShop {
           `${where}.equipBonus は文字列（例: atk+5）にしてください（能力値なしにします）`
         )
     }
+    // 属性防御 (#1240)。層の上限（魔石と合わせて 2 つ）は装備の解決が数える
+    if (it.elements !== undefined) {
+      if (Array.isArray(it.elements) && it.elements.every((a) => typeof a === 'string')) {
+        const ids = (it.elements as string[]).map((a) => normalizeAttrId(a.trim())).filter(Boolean)
+        if (ids.length > 0) entry.elements = [...new Set(ids)]
+      } else
+        warnings.push(
+          `${where}.elements は属性 id（文字列）の配列にしてください（属性なしにします）`
+        )
+    }
     // 刀のアビリティ（戦闘の「わざ」に出る特技 id）。刀以外・不正は警告して捨てる
     if (it.abilities !== undefined) {
       if (it.kind !== 'blade')
@@ -679,7 +732,12 @@ export function parseGearShopConfig(raw: unknown): ParsedGearShop {
       warnings.push(
         `gearShop: ${owner} の刀の basePrice が食い違っています（仕様では人物ごとの 1 本目の基準額に揃える前提です）`
       )
-  return { value: { multiplier, entries }, warnings }
+  let shareArmor = false
+  if (raw.shareArmor !== undefined) {
+    if (typeof raw.shareArmor === 'boolean') shareArmor = raw.shareArmor
+    else warnings.push('gearShop.shareArmor は true / false にしてください（共有しません）')
+  }
+  return { value: { multiplier, ...(shareArmor ? { shareArmor } : {}), entries }, warnings }
 }
 
 /** セーブの `gear` の形の検査（定義との突き合わせは `resolveGear`）。不正なら理由、正常なら null */

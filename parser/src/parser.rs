@@ -5400,6 +5400,7 @@ fn parse_field_settings(inner: &str, line_no: i64, line: &str) -> Option<Event> 
         edge_contact: None,
         ms_per_char: None,
         weapon_scale: None,
+        share_armor: None,
     };
     for (key, val) in pairs {
         match key {
@@ -5437,6 +5438,16 @@ fn parse_field_settings(inner: &str, line_no: i64, line: &str) -> Option<Event> 
                     return None;
                 };
                 d.weapon_scale = Some(v);
+            }
+            "防具の共有" => {
+                d.share_armor = Some(match val {
+                    "on" => true,
+                    "off" => false,
+                    _ => {
+                        warn(&format!("防具の共有={val} が on/off でない"));
+                        return None;
+                    }
+                });
             }
             _ => {
                 warn(&format!("未知の指定 {key}= がある"));
@@ -11603,6 +11614,7 @@ mod field_settings_notation_tests {
                     edge_contact: Some(EdgeContact::Foot),
                     ms_per_char: Some(30.0),
                     weapon_scale: Some(2.0),
+                    share_armor: None,
                 }),
                 Event::FieldWalkSprite(FieldWalkSpriteData {
                     kind: WalkSpriteKind::Player,
@@ -11632,6 +11644,27 @@ mod field_settings_notation_tests {
             ]
         );
         assert!(take_test_warnings().is_empty());
+    }
+
+    #[test]
+    fn share_armor_on_off_and_bad_value() {
+        for (line, want) in [
+            ("[フィールド設定 防具の共有=on]", Some(true)),
+            ("[フィールド設定 防具の共有=off]", Some(false)),
+        ] {
+            let evs = events_of(&format!("{line}\n"));
+            assert!(
+                matches!(&evs[..], [Event::FieldSettings(d)] if d.share_armor == want),
+                "{evs:?}"
+            );
+            assert!(take_test_warnings().is_empty());
+            let doc = parse(&format!(
+                "---\nengine: name-name\nchapter: 1\ntitle: t\n---\n\n## a: b\n\n{line}\n"
+            ));
+            assert!(crate::emitter::emit(&doc).contains(line));
+        }
+        assert!(events_of("[フィールド設定 防具の共有=yes]\n").is_empty());
+        assert!(take_test_warnings()[0].contains("on/off"));
     }
 
     #[test]

@@ -201,6 +201,28 @@ export function skillsRaw(
   })
 }
 
+/**
+ * 敵の行動（`行動:` `反撃:` `死亡時:`）が引く特技 (#1152)。どれを引くかは戦闘中に決まるので、`[特技]` を全部渡す。
+ * そういう敵がいないゲームは空（設定に欄を作らない）。召喚獣の参照は効果を継ぐ。
+ * `覚える`（ラーニング）は一枚絵フィールドに未接続 (#1124) なので渡さない
+ */
+export function enemySkillsRaw(master: FieldMasterData, warnings: string[]): Raw[] {
+  const acts = Object.values(master.monsters).some(
+    (m) => (m.actions?.length ?? 0) > 0 || (m.counters?.length ?? 0) > 0 || !!m.onDeath
+  )
+  if (!acts) return []
+  const refs = resolveSummonRefs({ skills: master.skills, summons: master.summons })
+  warnings.push(...refs.warnings)
+  return Object.entries(refs.skills ?? {}).map(([id, s]) => {
+    const r: Raw = { id, name: s.name, target: s.target }
+    put(r, 'effect', s.effect)
+    put(r, 'builtin', s.builtin)
+    put(r, 'message', s.message)
+    put(r, 'telegraph', s.telegraph)
+    return r
+  })
+}
+
 export function itemsRaw(items: Readonly<Record<string, ItemDef>>): Raw[] {
   const out: Raw[] = []
   for (const [id, it] of Object.entries(items)) {
@@ -270,6 +292,8 @@ export function gearEntriesRaw(
     put(r, 'image', it.image)
     put(r, 'lockedMessage', it.lockedMessage)
     put(r, 'equipBonus', it.equipBonus)
+    // 属性防御 (#1240)。刀の分も写し、無視と警告は装備の解決（`resolveMemberEquipment`）に任せる
+    if (it.elements && it.elements.length > 0) r.elements = [...it.elements]
     if (it.abilities && it.abilities.length > 0) r.abilities = [...it.abilities]
     if (it.unlockFlag !== undefined) unlockFlags.push(it.unlockFlag)
     entries.push(r)

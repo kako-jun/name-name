@@ -564,7 +564,7 @@ pub enum EdgeContact {
     Foot,
 }
 
-/// フィールドの共通設定 (#1104)。`[フィールド設定 速度=260 端のしきい値=6 端の接触=身体 文字間隔=30 刀の倍率=2]`（作品に1つ）。
+/// フィールドの共通設定 (#1104)。`[フィールド設定 速度=260 端のしきい値=6 端の接触=身体 文字間隔=30 刀の倍率=2 防具の共有=on]`（作品に1つ）。
 /// 全項目が省略可（ただし1つは書く）。省略 = runtime の既定。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(target_arch = "wasm32", derive(Tsify))]
@@ -585,6 +585,9 @@ pub struct FieldSettingsData {
     /// 刀の倍率（`刀の倍率=`。1 以上）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weapon_scale: Option<f64>,
+    /// 防具の共有（`防具の共有=on/off`。on = 持ち主の無い防具を全員で共有する。#1240）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share_armor: Option<bool>,
 }
 
 /// 歩行絵の対象 (#1104)。`主人公` / `同行者`（NPC は `[NPC]` 側の規則で指定する）。
