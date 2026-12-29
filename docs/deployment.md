@@ -96,6 +96,12 @@ CF Pages のダッシュボードで Production / Preview それぞれに設定�
 3. URL バーは `ogurasia.llll-ll.com` のまま（ブランディング用）
 4. `name-name` / `www` / `admin` は予約語で、ゲーム名としては扱わない (`RESERVED_HOSTS` 参照)
 
+### 存在しないファイルとチャンクの読み込み失敗 (#1302)
+
+- 直下に `404.html` が無いので、Pages は無いパスへ `index.html` を 200 で返す（SPA。`/play/<game>` はこれで動く）
+- `/assets/` だけは `frontend/public/assets/404.html` により 404 になる。**直下に `404.html` を置かない**（SPA が壊れる）
+- 動的 import に失敗したページは、`/assets/` をキャッシュを飛ばして取り直してから、タブにつき1回だけ読み直す（`frontend/src/utils/chunkRecovery.ts`）
+
 ### デプロイ
 
 `main` ブランチへの push で自動デプロイ。CI 完了後、約 1〜2 分で反映。
