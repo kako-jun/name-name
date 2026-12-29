@@ -1,5 +1,6 @@
 use crate::models::*;
 use crate::parser::npc_base_slug;
+use crate::parser::Speaker;
 use std::fmt::Write as _;
 
 /// Emit a Document back to Markdown format.
@@ -361,7 +362,13 @@ pub fn emit(doc: &Document) -> String {
             ));
             out.push('\n');
 
-            emit_events(&mut out, &scene.events, doc.event_image_transition);
+            // 話し手は場面ごとにナレーションから始まる
+            emit_events(
+                &mut out,
+                &scene.events,
+                doc.event_image_transition,
+                &mut Speaker::default(),
+            );
         }
     }
 
@@ -425,7 +432,7 @@ fn emit_flag(out: &mut String, name: &str, value: &FlagValue) {
 
 /// `[イベント]` の中身を書き出す。`[条件:]` の中は再帰する。
 fn emit_event_commands(out: &mut String, commands: &[EventCommand]) {
-    for cmd in commands {
+    for (i, cmd) in commands.iter().enumerate() {
         match cmd {
             EventCommand::Flag { name, value } => emit_flag(out, name, value),
             EventCommand::Condition {
@@ -467,18 +474,37 @@ fn emit_event_commands(out: &mut String, commands: &[EventCommand]) {
             EventCommand::PartyMerge => {
                 out.push_str("[仲間合流]\n");
             }
-            EventCommand::Dialog { character, text } => {
-                if let Some(ch) = character {
-                    out.push_str(&format!("**{ch}**:\n"));
+            // 話者のない台詞は素の行で書くと直前の話者に付くので、地の文で書く (#1298)
+            EventCommand::Dialog {
+                character: None,
+                text,
+            }
+            | EventCommand::Narration { text } => {
+                // 地の文が続くときは空行で区切る（詰めると1つにまとまる）
+                if i > 0
+                    && matches!(
+                        commands[i - 1],
+                        EventCommand::Narration { .. }
+                            | EventCommand::Dialog {
+                                character: None,
+                                ..
+                            }
+                    )
+                {
+                    out.push('\n');
                 }
+                for line in text {
+                    out.push_str(&format!("> {line}\n"));
+                }
+            }
+            EventCommand::Dialog {
+                character: Some(ch),
+                text,
+            } => {
+                out.push_str(&format!("**{ch}**:\n"));
                 for line in text {
                     out.push_str(line);
                     out.push('\n');
-                }
-            }
-            EventCommand::Narration { text } => {
-                for line in text {
-                    out.push_str(&format!("> {line}\n"));
                 }
             }
             EventCommand::Battle { id } => {
@@ -528,7 +554,12 @@ fn emit_event_commands(out: &mut String, commands: &[EventCommand]) {
 /// `Event::EventImage.transition` がこれと一致する場合は `遷移=` kv を省略する（round-trip 安定。
 /// 既定 Fade のプロジェクトでは従来どおり `遷移=pixelate` のときだけ出力し、既定 Pixelate の
 /// プロジェクトでは逆に `遷移=fade` のときだけ出力する）。
-fn emit_events(out: &mut String, events: &[Event], default_transition: EventImageTransition) {
+fn emit_events(
+    out: &mut String,
+    events: &[Event],
+    default_transition: EventImageTransition,
+    speaker: &mut Speaker,
+) {
     let mut prev_was_dialog_or_text = false;
 
     for (i, event) in events.iter().enumerate() {
@@ -567,7 +598,23 @@ fn emit_events(out: &mut String, events: &[Event], default_transition: EventImag
                 }
 
                 // Check if we need to emit a speaker line
-                let need_speaker = needs_speaker_line(events, i);
+                // 話者行を省けるのは、読み直したときの話し手が表情・位置・フィット・depth まで
+                // 同じになるときだけ。本文の無い台詞は、省くと行ごと消える (#1298)
+                let current = Speaker {
+                    character: character.clone(),
+                    expression: expression.clone(),
+                    position: position.clone(),
+                    fit: *fit,
+                    depth: *depth,
+                };
+                let need_speaker = text.iter().all(|l| l.trim().is_empty())
+                    || *speaker != current
+                    || !follows_speaker(events, i);
+                if character.is_some() {
+                    *speaker = current;
+                } else {
+                    speaker.narrate();
+                }
                 if need_speaker {
                     if let Some(ref ch) = character {
                         out.push_str(&format!("**{ch}**"));
@@ -606,7 +653,13 @@ fn emit_events(out: &mut String, events: &[Event], default_transition: EventImag
                 }
 
                 for line in text {
-                    out.push_str(&escape_body_line(line));
+                    if character.is_some() {
+                        out.push_str(&escape_body_line(line));
+                    } else {
+                        // 素の行は直前の話者に付くので、地の文で書く (#1298)
+                        out.push_str("> ");
+                        out.push_str(line);
+                    }
                     out.push('\n');
                 }
 
@@ -618,6 +671,7 @@ fn emit_events(out: &mut String, events: &[Event], default_transition: EventImag
                 font_family,
                 bubble_style,
             } => {
+                speaker.narrate();
                 if prev_was_dialog_or_text {
                     out.push('\n');
                 }
@@ -1197,7 +1251,7 @@ fn emit_events(out: &mut String, events: &[Event], default_transition: EventImag
                     out.push('\n');
                 }
                 out.push_str(&format!("[条件: {flag}]\n"));
-                emit_events(out, inner, default_transition);
+                emit_events(out, inner, default_transition, speaker);
                 out.push_str("[/条件]\n");
                 prev_was_dialog_or_text = false;
             }
@@ -1216,6 +1270,8 @@ fn emit_events(out: &mut String, events: &[Event], default_transition: EventImag
                     out.push('\n');
                 }
                 out.push_str(&format!("**{character}** → {expression}:\n"));
+                speaker.character = Some(character.clone());
+                speaker.expression = Some(expression.clone());
                 prev_was_dialog_or_text = false;
             }
             Event::RpgMap(map) => {
@@ -2630,58 +2686,14 @@ fn direction_ja(d: Direction) -> &'static str {
     }
 }
 
-/// Determine if a Dialog event needs a speaker line emitted.
-/// A speaker line is needed if:
-/// - It's the first dialog, OR
-/// - The character/expression/position changed from previous dialog, OR
-/// - There was a non-dialog event in between
-fn needs_speaker_line(events: &[Event], idx: usize) -> bool {
-    if idx == 0 {
-        return true;
-    }
-    // 直前イベントを探すとき、手動改頁マーカー (#292) は透過する。
-    // `---` で割られた同一話者の継続セリフは、`---` を挟んでも話者名を再掲しない
-    // （`セリフ。\n---\nセリフ。` を 1 話者の 2 ページとして round-trip させる）。
-    // PageBreak だけが連続するケース（`---\n---`）も遡って最初の非 PageBreak まで見る。
-    let mut prev_idx = idx;
-    while prev_idx > 0 {
-        prev_idx -= 1;
-        if !matches!(events[prev_idx], Event::PageBreak) {
-            break;
-        }
-    }
-    // 遡った先がまだ PageBreak（＝先頭から PageBreak しかなかった）なら話者行が要る。
-    if matches!(events[prev_idx], Event::PageBreak) {
-        return true;
-    }
-    // Look at previous event
-    let prev = &events[prev_idx];
-    let curr = &events[idx];
-
-    match (prev, curr) {
-        (
-            Event::Dialog {
-                character: prev_ch,
-                expression: prev_ex,
-                position: prev_pos,
-                ..
-            },
-            Event::Dialog {
-                character: curr_ch,
-                expression: curr_ex,
-                position: curr_pos,
-                ..
-            },
-        ) => {
-            // Same speaker continuation: no speaker line needed
-            !(prev_ch == curr_ch && prev_ex == curr_ex && prev_pos == curr_pos)
-        }
-        (Event::ExpressionChange { .. }, Event::Dialog { .. }) => {
-            // After expression change, no speaker line (expression change already shows who)
-            false
-        }
-        _ => true,
-    }
+/// 直前（手動改頁 `---` #292 は透過）が台詞か表情変更で、話者行を省いて続けられる並びか。
+/// 話し手が同じかは呼び出し側が [`Speaker`] で確かめる。
+fn follows_speaker(events: &[Event], idx: usize) -> bool {
+    events[..idx]
+        .iter()
+        .rev()
+        .find(|e| !matches!(e, Event::PageBreak))
+        .is_some_and(|e| matches!(e, Event::Dialog { .. } | Event::ExpressionChange { .. }))
 }
 
 // 注: f64 演算結果（例: 0.1 + 0.2 = 0.30000000000000004）をそのまま書き戻すと

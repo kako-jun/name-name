@@ -92,7 +92,11 @@ describe('markdown から戦闘まで', () => {
     const project = rpgProjectFromDoc(doc)
     expect(project?.battleScripts?.noto.id).toBe('noto')
     const start = project?.rpgEvents?.find((e) => e.name === 'start')
-    expect(start?.commands.map((c: EventCommand) => c.type)).toEqual(['Dialog', 'Battle', 'Dialog'])
+    expect(start?.commands.map((c: EventCommand) => c.type)).toEqual([
+      'Narration',
+      'Battle',
+      'Narration',
+    ])
     expect(start?.commands[1]).toEqual({ type: 'Battle', id: 'noto' })
   })
 

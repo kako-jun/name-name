@@ -100,7 +100,7 @@ fn flag_line_closes_the_dialog_before_it() {
 fn choice_option_line_closes_the_dialog_before_it() {
     assert_eq!(
         commands("**カコ**:\n前\n- はい → s2\n後"),
-        vec![say(Some("カコ"), "前"), say(None, "後")]
+        vec![say(Some("カコ"), "前"), say(Some("カコ"), "後")]
     );
 }
 
@@ -122,13 +122,13 @@ fn plain_line_after_flag_and_around_condition_keeps_the_speaker() {
 }
 
 #[test]
-fn plain_line_after_wait_still_has_no_speaker() {
+fn plain_line_after_wait_keeps_the_speaker() {
     assert_eq!(
         commands("**カコ**:\n一\n[待機: 100]\n二"),
         vec![
             say(Some("カコ"), "一"),
             EventCommand::Wait { ms: 100 },
-            say(None, "二"),
+            say(Some("カコ"), "二"),
         ]
     );
 }
@@ -141,5 +141,13 @@ fn branch_commands_survive_parse_emit_parse() {
     assert_eq!(
         second.chapters[0].scenes[0].events,
         first.chapters[0].scenes[0].events
+    );
+}
+
+#[test]
+fn expression_change_line_is_not_body_text_and_takes_over_the_speaker() {
+    assert_eq!(
+        commands("**カコ**:\n前\n**トモ** → 笑顔:\n後"),
+        vec![say(Some("カコ"), "前"), say(Some("トモ"), "後")]
     );
 }

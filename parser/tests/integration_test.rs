@@ -13247,3 +13247,36 @@ fn test_fullscreen_toggle_round_trip_and_omit() {
         "None なら emit に出ない: {none}"
     );
 }
+
+/// #1298: 表情変更の直後に別の話者の台詞があるとき、話者行を省かない。
+#[test]
+fn speaker_line_after_another_characters_expression_change_survives_roundtrip() {
+    let input = "---\nengine: name-name\nchapter: 1\ntitle: t\n---\n\n## 1-1: t\n\n**A** → 笑顔:\n\n**B**:\nやあ\n";
+    let first = parser::parse(input);
+    let second = parser::parse(&emitter::emit(&first));
+    assert_eq!(
+        first.chapters[0].scenes[0].events,
+        second.chapters[0].scenes[0].events
+    );
+}
+
+/// #1298: 閉じた知らないブロックの中身は本文にしない。閉じていなければ広げない。
+#[test]
+fn body_of_a_closed_unknown_block_is_not_text() {
+    let head = "---\nengine: name-name\nchapter: 1\ntitle: t\n---\n\n## 1-1: t\n\n";
+    let texts = |body: &str| -> Vec<String> {
+        parser::parse(&format!("{head}{body}")).chapters[0].scenes[0]
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Narration { text, .. } => Some(text.join("/")),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        texts("[キャラ a]\n名前: A\n\nメモ\n[/キャラ]\n後\n"),
+        ["後"]
+    );
+    assert_eq!(texts("[キャラ a]\n名前: A\n"), ["名前: A"]);
+}
