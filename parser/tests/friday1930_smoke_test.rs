@@ -77,15 +77,36 @@ fn friday1930_opening_has_novel_elements() {
             .any(|e| matches!(e, Event::Bgm { .. })),
         "opening should contain Bgm event"
     );
+    // DQ 形式 (friday-1930 #12): 話者名つきの台詞は置かず、地の文だけで進める。
+    // 旧「ナレーター」台詞は帰属なしの Narration として抽出される。
     let narrator_dialogs = opening
         .events
         .iter()
         .filter(|e| matches!(e, Event::Dialog { character: Some(c), .. } if c == "ナレーター"))
         .count();
     assert_eq!(
-        narrator_dialogs, 2,
-        "opening should have 2 ナレーター dialogs"
+        narrator_dialogs, 0,
+        "opening should have no ナレーター dialogs (DQ-style narration only)"
     );
+    let narration_lines: Vec<&String> = opening
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Narration { text, .. } => Some(text),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    for line in [
+        "これは Friday 19:30 の動作確認サンプルです。",
+        "ノベルパートと RPG (raycast) パートが切り替わります。",
+        "では、町を歩いてみましょう。",
+    ] {
+        assert!(
+            narration_lines.iter().any(|l| *l == line),
+            "opening narration should include: {line}"
+        );
+    }
 
     assert!(
         opening
