@@ -136,7 +136,7 @@ export class RaycastRenderer {
   private stepWallSpritesContainer: Container
   private npcLayer: Container
   private dialogBox: DialogBox | null = null
-  /** 会話窓のスタイル (#840)。frontmatter `dialog_style:` の値。`init()` より前に渡す（窓は init で作る）。未指定・`ff` 以外は従来の窓 */
+  /** 会話窓のスタイル (#840)。frontmatter `dialog_style:` の値。`init()` より前に渡す（窓は init で作る）。未指定・`ff`・`dq` 以外は従来の窓 */
   private dialogStyle: DialogStyle | undefined = undefined
   private menuOverlay: TouchMenuOverlay | null = null
   private minimap: MinimapOverlay | null = null
@@ -361,7 +361,7 @@ export class RaycastRenderer {
       bgColor: 0x000033,
       nameColor: 0xffe066,
       nameSeparateBox: false,
-      // frontmatter `dialog_style: ff` の作品だけ FF 風の窓（上部固定・名前なし・改ページ）(#840)。未指定は従来の下部の窓
+      // frontmatter `dialog_style: ff` の作品だけ FF 風の窓（上部固定・名前なし・改ページ）(#840)。`dq` は従来の窓のまま名前だけ出さない (#1288)。未指定は従来の下部の窓
       ...fieldDialogOptions({ dialogStyle: this.dialogStyle }),
     })
     this.app.stage.addChild(this.dialogBox)
@@ -409,7 +409,7 @@ export class RaycastRenderer {
     this.battleEndHandler = handler
   }
 
-  /** 会話窓のスタイル (#840)。frontmatter `dialog_style:` の値（`ff` のみ有効、他は従来の窓）。`init()` より前に呼ぶ */
+  /** 会話窓のスタイル (#840)。frontmatter `dialog_style:` の値（`ff` / `dq` のみ有効、他は従来の窓）。`init()` より前に呼ぶ */
   setDialogStyle(style: string | null | undefined): void {
     this.dialogStyle = normalizeDialogStyle(style)
   }

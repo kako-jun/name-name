@@ -2101,6 +2101,15 @@ describe('dialogStyle / dialogMsPerChar (#840)', () => {
     expect(c.dialogStyle).toBe('ff')
     expect(c.warnings).toBeUndefined()
   })
+  it("dialogStyle: 'dq' を読む (#1288)", () => {
+    const c = ok(
+      mutated((c) => {
+        c.dialogStyle = 'dq'
+      })
+    )
+    expect(c.dialogStyle).toBe('dq')
+    expect(c.warnings).toBeUndefined()
+  })
   it('dialogStyle が不正は警告して無視（読み込みは成功・従来の窓）', () => {
     for (const bad of ['dark', 'ff-blue', '', 1, null, true]) {
       const c = ok(

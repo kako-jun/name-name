@@ -79,9 +79,11 @@ describe('computeFfDialogRect (#840)', () => {
 })
 
 describe('normalizeDialogStyle / normalizeMsPerChar (#840)', () => {
-  it("'ff' だけを受け付ける（大文字・空白は許容）", () => {
+  it("'ff' / 'dq' だけを受け付ける（大文字・空白は許容）", () => {
     expect(normalizeDialogStyle('ff')).toBe('ff')
     expect(normalizeDialogStyle(' FF ')).toBe('ff')
+    expect(normalizeDialogStyle('dq')).toBe('dq')
+    expect(normalizeDialogStyle(' DQ ')).toBe('dq')
   })
   it('未指定・未知値・非文字列は undefined（従来の窓）', () => {
     for (const bad of [undefined, null, '', 'dark', 'ff-blue', 1, true, {}])
@@ -148,6 +150,15 @@ describe('fieldDialogOptions (#840)', () => {
     const o = fieldDialogOptions({ dialogMsPerChar: 50 })
     expect(o).toEqual({ msPerChar: 50 })
     expect('ffWindow' in o).toBe(false)
+  })
+  it('dq は hideSpeakerName だけ（ffWindow・既定速度は付かない）(#1288)', () => {
+    expect(fieldDialogOptions({ dialogStyle: 'dq' })).toEqual({ hideSpeakerName: true })
+  })
+  it('dq でも dialogMsPerChar があれば速さだけ足される（ff の既定速度は付かない）', () => {
+    expect(fieldDialogOptions({ dialogStyle: 'dq', dialogMsPerChar: 50 })).toEqual({
+      hideSpeakerName: true,
+      msPerChar: 50,
+    })
   })
 })
 

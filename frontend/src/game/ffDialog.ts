@@ -8,15 +8,20 @@ import { BATTLE_LOG_MS_PER_CHAR } from './battleLogTypewriter'
 import { BATTLE_UI_BASE_HEIGHT, MESSAGE_WINDOW_FONT_SIZE } from './battleLogicalSize'
 import type { WindowStyle } from './windowStyle'
 
-/** 会話窓のスタイル。`ff` = 画面上部固定・ff-blue・1 文字ずつ。未指定（undefined）は従来の下部の窓 */
-export type DialogStyle = 'ff'
+/**
+ * 会話窓のスタイル。`ff` = 画面上部固定・ff-blue・1 文字ずつ。`dq` = 従来の窓のまま話者名だけ出さない (#1288)。
+ * 未指定（undefined）は従来の下部の窓（名前あり）
+ */
+export type DialogStyle = 'ff' | 'dq'
 
 /**
- * 設定の値を正規化する。`'ff'` だけを受け付け、それ以外（未指定・空・未知値）は undefined（従来の窓）。
+ * 設定の値を正規化する。`'ff'` / `'dq'` だけを受け付け、それ以外（未指定・空・未知値）は undefined（従来の窓）。
  * 設定 JSON 側は未知値を警告するので、ここは判定だけ。
  */
 export function normalizeDialogStyle(raw: unknown): DialogStyle | undefined {
-  return typeof raw === 'string' && raw.trim().toLowerCase() === 'ff' ? 'ff' : undefined
+  if (typeof raw !== 'string') return undefined
+  const v = raw.trim().toLowerCase()
+  return v === 'ff' || v === 'dq' ? v : undefined
 }
 
 /** ff の既定の 1 文字あたり ms。戦闘ログの 1 文字表示 (#755) と同じ（目視調整値は向こうが正本） */
@@ -219,6 +224,7 @@ export function normalizeMsPerChar(raw: unknown): number | undefined {
 /**
  * 設定（`dialogStyle` / `dialogMsPerChar`）から DialogBox に渡す追加オプションを作る。
  * 未指定なら空（キーが無い＝従来の窓・既定の速さ）。ff なら ffWindow と既定速度。`windowStyle` が渡されたら（設計どおりの窓の指定）ff の窓にして ffWindowStyle も渡す。
+ * dq なら hideSpeakerName だけ（窓の位置・見た目・速さは従来のまま、話者名だけ出さない）(#1288)。
  * `dialogMsPerChar` は指定があれば ff の既定より優先し、0 は即時表示。
  */
 export function fieldDialogOptions(c: {
@@ -234,8 +240,10 @@ export function fieldDialogOptions(c: {
   ffWindow?: true
   ffWindowStyle?: WindowStyle
   msPerChar?: number
+  hideSpeakerName?: true
 } {
   return {
+    ...(c.dialogStyle === 'dq' ? { hideSpeakerName: true as const } : {}),
     ...(c.dialogStyle === 'ff' || c.windowStyle ? { ffWindow: true as const } : {}),
     ...(c.windowStyle ? { ffWindowStyle: c.windowStyle } : {}),
     ...(c.dialogMsPerChar !== undefined
