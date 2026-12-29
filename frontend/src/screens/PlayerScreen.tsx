@@ -1080,6 +1080,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
             view={rpgProject.view}
             assetBaseUrl={assetBaseUrl}
             dialogStyle={doc?.dialog_style ?? null}
+            raycastPalette={doc?.raycast_palette ?? null}
           />
         ) : fieldEntry !== null && entryPathRef.current !== null && !showPreRpgNovel ? (
           // エントリ md が `[フィールド: …]` で始まる作品は FieldPlayer (#1135)。

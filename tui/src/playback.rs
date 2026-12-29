@@ -2332,6 +2332,7 @@ mod tests {
             font_family: None,
             font_size: None,
             dialog_style: None,
+            raycast_palette: None,
             protagonist: None,
             character_y_ratio: None,
             character_height_ratio: None,

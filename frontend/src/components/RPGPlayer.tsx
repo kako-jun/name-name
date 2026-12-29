@@ -19,6 +19,8 @@ type RendererLike = {
   setAssetBaseUrl?(url: string | undefined): void
   /** 会話窓のスタイル（frontmatter `dialog_style:` の値、#840）。`init()` より前に渡す（窓は init で作る） */
   setDialogStyle?(style: string | null | undefined): void
+  /** Raycast パレット（frontmatter `raycast_palette:` の値、#1287）。`init()` より前に渡す（テクスチャは load で作る）。TopDown には無い */
+  setRaycastPalette?(palette: string | null | undefined): void
   /** 戦闘の結果（経験値・ゴールド・戦利品、#831）を受け取るハンドラ。戦闘画面を畳んだ直後に呼ばれる */
   setBattleEndHandler?(handler: ((result: BattleResult) => void) | undefined): void
 }
@@ -33,6 +35,12 @@ interface RPGPlayerProps {
    * 未指定・`adv`・`novel`・その他は従来の下部の窓（RPG モードに novel の窓は無い）。窓は init で作るので、変わると renderer を作り直す
    */
   dialogStyle?: string | null
+  /**
+   * Raycast パレット (#1287)。frontmatter `raycast_palette:` の値。`gb` / `fc` のときだけ
+   * RaycastRenderer がピクセルアートテクスチャ＋パレット色で描く。未指定・その他は従来描画。
+   * テクスチャは load で作るので、変わると renderer を作り直す（dialogStyle と同じ）
+   */
+  raycastPalette?: string | null
   /**
    * 戦闘が終わって画面を畳んだ直後に、結果（経験値・ゴールド・獲得した戦利品）を受け取る (#831)。
    * エンジンは所持品を持たないので、反映や戦利品の画面はホスト側が作る（`battle_transition: ff` / `ff-mosaic` では暗転の間に呼ばれる）
@@ -90,6 +98,7 @@ function RPGPlayer({
   view = 'topdown',
   assetBaseUrl,
   dialogStyle,
+  raycastPalette,
   onBattleEnd,
 }: RPGPlayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -113,6 +122,7 @@ function RPGPlayer({
       view === 'raycast' ? new RaycastRenderer() : new TopDownRenderer()
     rendererRef.current = renderer
     renderer.setDialogStyle?.(dialogStyle)
+    renderer.setRaycastPalette?.(raycastPalette)
     let cancelled = false
 
     renderer
@@ -140,7 +150,7 @@ function RPGPlayer({
       rendererRef.current = null
       renderer.destroy()
     }
-  }, [gameData, view, assetBaseUrl, dialogStyle])
+  }, [gameData, view, assetBaseUrl, dialogStyle, raycastPalette])
 
   // 設定変更を renderer に反映 + 永続化 (#138) — debounced
   useEffect(() => {

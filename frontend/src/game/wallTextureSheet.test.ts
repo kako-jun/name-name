@@ -2,9 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Renderer } from 'pixi.js'
 import {
   __resetWallHeightClampWarning,
+  clearSkyTextureCache,
   computeWallTextureCrop,
   computeWallU,
   getStackedWallSheet,
+  loadSkyTexture,
+  loadWallTexture,
   TEXTURE_WIDTH,
   uToColumn,
 } from './wallTextureSheet'
@@ -302,6 +305,70 @@ describe('getStackedWallSheet キャッシュ (Issue #93)', () => {
     const countAfterFirst = renderSpy.mock.calls.length
     getStackedWallSheet(r, 'tree', 2)
     expect(renderSpy.mock.calls.length).toBe(countAfterFirst)
+  })
+})
+
+describe('パレット別キャッシュ分離 (Issue #1287)', () => {
+  /** renderer モック（#93 のハーネスと同じ。render は no-op で十分） */
+  function makeRendererMock(): Renderer {
+    return { render: vi.fn() } as unknown as Renderer
+  }
+
+  it('loadWallTexture: demo / gb / fc でベーステクスチャが分離される', async () => {
+    const r = makeRendererMock()
+    const demo = await loadWallTexture('tree', r)
+    const gb = await loadWallTexture('tree', r, 'gb')
+    const fc = await loadWallTexture('tree', r, 'fc')
+    expect(demo).not.toBeNull()
+    expect(gb).not.toBeNull()
+    expect(fc).not.toBeNull()
+    const demoSrc = demo!.columns[0].source
+    const gbSrc = gb!.columns[0].source
+    const fcSrc = fc!.columns[0].source
+    expect(demoSrc).not.toBe(gbSrc)
+    expect(demoSrc).not.toBe(fcSrc)
+    expect(gbSrc).not.toBe(fcSrc)
+  })
+
+  it('loadWallTexture: 同じパレットでは 2 回目も同じベースを使い回す（再 build しない）', async () => {
+    const r = makeRendererMock()
+    const renderSpy = r.render as ReturnType<typeof vi.fn>
+    const first = await loadWallTexture('water', r, 'gb')
+    const countAfterFirst = renderSpy.mock.calls.length
+    const second = await loadWallTexture('water', r, 'gb')
+    expect(second!.columns[0].source).toBe(first!.columns[0].source)
+    expect(renderSpy.mock.calls.length).toBe(countAfterFirst)
+  })
+
+  it('loadWallTexture: パレットテクスチャの source は nearest（ドット感の維持）', async () => {
+    const r = makeRendererMock()
+    const gb = await loadWallTexture('tree', r, 'gb')
+    expect(gb!.columns[0].source.scaleMode).toBe('nearest')
+  })
+
+  it('getStackedWallSheet: palette 引数でキャッシュが分離される', () => {
+    const r = makeRendererMock()
+    const demo = getStackedWallSheet(r, 'tree', 2)
+    const gb = getStackedWallSheet(r, 'tree', 2, 'gb')
+    const fc = getStackedWallSheet(r, 'tree', 2, 'fc')
+    expect(demo).not.toBe(gb)
+    expect(demo).not.toBe(fc)
+    expect(gb).not.toBe(fc)
+    // 同じ引数では同じインスタンス（キャッシュヒット）
+    expect(getStackedWallSheet(r, 'tree', 2, 'gb')).toBe(gb)
+    expect(getStackedWallSheet(r, 'tree', 2)).toBe(demo)
+  })
+
+  it('loadSkyTexture: パレットごとにキャッシュされ、clear で作り直される', () => {
+    const r = makeRendererMock()
+    const gb1 = loadSkyTexture(r, 'gb')
+    expect(loadSkyTexture(r, 'gb')).toBe(gb1)
+    const fc = loadSkyTexture(r, 'fc')
+    expect(fc).not.toBe(gb1)
+    expect(gb1.source.scaleMode).toBe('nearest')
+    clearSkyTextureCache(r)
+    const gb2 = loadSkyTexture(r, 'gb')
+    expect(gb2).not.toBe(gb1)
   })
 })
 

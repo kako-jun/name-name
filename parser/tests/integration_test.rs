@@ -4825,6 +4825,87 @@ title: "テスト"
     assert_eq!(doc_none.dialog_style, None);
 }
 
+// --- #1287: raycast_palette (gb / fc の 2 択) ---
+
+#[test]
+fn test_document_raycast_palette_parses_from_frontmatter() {
+    // frontmatter `raycast_palette: gb` が Some("gb") で parse されること (#1287)。
+    // parser はバリデーションせず生文字列を透過する（dialog_style と同じ流儀）
+    let input = r#"---
+engine: name-name
+chapter: 1
+title: "テスト"
+raycast_palette: gb
+---
+
+## 1-1: シーン
+
+ナレーションです。
+"#;
+    let doc = parser::parse(input);
+    assert_eq!(
+        doc.raycast_palette.as_deref(),
+        Some("gb"),
+        "frontmatter の raycast_palette が parse されること"
+    );
+
+    // 未知値も parser は透過する（runtime 側で警告して無視する）
+    let input_unknown = input.replace("raycast_palette: gb", "raycast_palette: sfc");
+    let doc_unknown = parser::parse(&input_unknown);
+    assert_eq!(doc_unknown.raycast_palette.as_deref(), Some("sfc"));
+
+    // 未指定・空なら None（runtime で従来描画フォールバック）
+    let input_none = r#"---
+engine: name-name
+chapter: 1
+title: "テスト"
+---
+
+## 1-1: シーン
+
+ナレ。
+"#;
+    let doc_none = parser::parse(input_none);
+    assert_eq!(doc_none.raycast_palette, None);
+    let input_empty = input.replace("raycast_palette: gb", "raycast_palette:");
+    let doc_empty = parser::parse(&input_empty);
+    assert_eq!(doc_empty.raycast_palette, None);
+}
+
+#[test]
+fn test_document_raycast_palette_round_trip() {
+    // parse → emit → parse で raycast_palette が保持されること (#1287)
+    let input = r#"---
+engine: name-name
+chapter: 1
+title: "テスト"
+raycast_palette: fc
+---
+
+## 1-1: シーン
+
+ナレーションです。
+"#;
+    let doc1 = parser::parse(input);
+    let emitted = emitter::emit(&doc1);
+    assert!(
+        emitted.contains("raycast_palette:"),
+        "emit 出力に raycast_palette が含まれること: {emitted}"
+    );
+    let doc2 = parser::parse(&emitted);
+    assert_eq!(doc1.raycast_palette, doc2.raycast_palette);
+    assert_eq!(doc2.raycast_palette.as_deref(), Some("fc"));
+
+    // None なら emit に出ないこと（dialog_style と同じく Some のときだけ出す）
+    let mut doc_none = doc1.clone();
+    doc_none.raycast_palette = None;
+    let emitted_none = emitter::emit(&doc_none);
+    assert!(
+        !emitted_none.contains("raycast_palette:"),
+        "raycast_palette が None なら emit に含まれないこと: {emitted_none}"
+    );
+}
+
 #[test]
 fn test_document_dialog_style_round_trip() {
     // parse → emit → parse で dialog_style が保持されること (#283)
@@ -5304,6 +5385,7 @@ fn test_font_family_emit_strips_inner_quotes_to_protect_round_trip() {
         font_family: Some(r#"My "Quoted" Font, sans-serif"#.to_string()),
         font_size: None,
         dialog_style: None,
+        raycast_palette: None,
         protagonist: None,
         character_y_ratio: None,
         character_height_ratio: None,
@@ -10515,6 +10597,7 @@ fn telop_test_doc_base() -> Document {
         font_family: None,
         font_size: None,
         dialog_style: None,
+        raycast_palette: None,
         protagonist: None,
         character_y_ratio: None,
         character_height_ratio: None,

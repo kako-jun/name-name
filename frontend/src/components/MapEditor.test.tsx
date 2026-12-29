@@ -151,3 +151,23 @@ describe('MapEditor のプレビュー (#840)', () => {
     expect(rpgPlayerProps).toHaveBeenLastCalledWith(expect.objectContaining({ dialogStyle: 'ff' }))
   })
 })
+
+describe('MapEditor のプレビュー (#1287)', () => {
+  it('raycastPalette がプレビューの RPGPlayer に渡る', () => {
+    rpgPlayerProps.mockClear()
+    const map = makeMap()
+    render(
+      <MapEditor
+        mapData={map}
+        rpgProject={makeProject(map)}
+        onChange={vi.fn()}
+        isDark={false}
+        raycastPalette="gb"
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Raycastでプレビュー/ }))
+    expect(rpgPlayerProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ raycastPalette: 'gb' })
+    )
+  })
+})

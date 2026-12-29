@@ -1916,6 +1916,58 @@ describe('PlayerScreen', () => {
     expect(rpgPlayerProps).toHaveBeenLastCalledWith(expect.objectContaining({ dialogStyle: null }))
   })
 
+  it('#1287: frontmatter raycast_palette: gb の RPG 作品は RPGPlayer に raycastPalette="gb" が渡る（未指定は null）', async () => {
+    const rpgDoc = (extra: Record<string, unknown>) => ({
+      engine: 'name-name',
+      ...extra,
+      chapters: [
+        {
+          id: 'c1',
+          title: 'rpg chapter',
+          default_bgm: null,
+          scenes: [
+            {
+              id: 'rpg-map',
+              title: 'rpg scene',
+              events: [
+                {
+                  RpgMap: {
+                    width: 1,
+                    height: 1,
+                    tile_size: 16,
+                    tiles: [[0]],
+                    wall_heights: null,
+                    floor_heights: null,
+                    ceiling_heights: null,
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    listProjectsMock.mockResolvedValue([{ name: 'demo', title: 'demo', repo: 'kako-jun/demo' }])
+    getContentsMock.mockResolvedValue({ path: 'script.md', sha: 'sha2', content: '# rpg' })
+    parseMarkdownMock.mockResolvedValue(rpgDoc({ raycast_palette: 'gb' }))
+    const { unmount } = render(
+      <PlayerScreen projectName="demo" apiBaseUrl="http://api.test" onBack={() => {}} />
+    )
+    await waitFor(() => expect(screen.getByTestId('rpg-player')).toBeInTheDocument())
+    expect(rpgPlayerProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ raycastPalette: 'gb' })
+    )
+    unmount()
+
+    rpgPlayerProps.mockReset()
+    parseMarkdownMock.mockResolvedValue(rpgDoc({}))
+    render(<PlayerScreen projectName="demo" apiBaseUrl="http://api.test" onBack={() => {}} />)
+    await waitFor(() => expect(screen.getByTestId('rpg-player')).toBeInTheDocument())
+    expect(rpgPlayerProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ raycastPalette: null })
+    )
+  })
+
   it('#284: listScripts が 0 件のときは「準備中」案内を表示する', async () => {
     listProjectsMock.mockResolvedValue([
       { name: 'missing', title: 'まだ無いゲーム', repo: 'kako-jun/missing' },

@@ -36,6 +36,11 @@ pub fn emit(doc: &Document) -> String {
         if let Some(ref style) = doc.dialog_style {
             out.push_str(&format!("dialog_style: \"{style}\"\n"));
         }
+        // Emit raycast_palette only when present (#1287)。dialog_style と同じく
+        // Some のときだけ出す流儀（明示指定をそのまま保持）。
+        if let Some(ref palette) = doc.raycast_palette {
+            out.push_str(&format!("raycast_palette: \"{palette}\"\n"));
+        }
         // Emit protagonist only when present (#286)。dialog_style と同じく Some のときだけ出す。
         // 話者名はカンマや空白を含み得るので double-quote で包む（font_family と同方針）。
         if let Some(ref name) = doc.protagonist {
@@ -2708,6 +2713,7 @@ mod tests {
             font_family: None,
             font_size: None,
             dialog_style: None,
+            raycast_palette: None,
             protagonist: None,
             character_y_ratio: None,
             character_height_ratio: None,
@@ -3251,6 +3257,7 @@ mod tests {
             font_family: None,
             font_size: None,
             dialog_style: None,
+            raycast_palette: None,
             protagonist: None,
             character_y_ratio: None,
             character_height_ratio: None,

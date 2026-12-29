@@ -21,6 +21,8 @@ interface MapEditorProps {
   assetBaseUrl?: string
   /** プレビューの RPGPlayer に転送する会話窓のスタイル (#840)。frontmatter `dialog_style:` の値 */
   dialogStyle?: string | null
+  /** プレビューの RPGPlayer に転送する Raycast パレット (#1287)。frontmatter `raycast_palette:` の値 */
+  raycastPalette?: string | null
 }
 
 const TILE_NAMES = {
@@ -68,6 +70,7 @@ function MapEditor({
   isDark,
   assetBaseUrl,
   dialogStyle,
+  raycastPalette,
 }: MapEditorProps) {
   const [selectedTile, setSelectedTile] = useState<TileType>(TileType.GRASS)
   // tiles タブ専用のペイント状態。高さタブ側は HeightGrid 内部の isPainting を使う
@@ -397,6 +400,7 @@ function MapEditor({
               view={previewView}
               assetBaseUrl={assetBaseUrl}
               dialogStyle={dialogStyle}
+              raycastPalette={raycastPalette}
             />
           </div>
         </div>
