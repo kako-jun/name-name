@@ -96,6 +96,13 @@ CF Pages のダッシュボードで Production / Preview それぞれに設定�
 3. URL バーは `ogurasia.llll-ll.com` のまま（ブランディング用）
 4. `name-name` / `www` / `admin` は予約語で、ゲーム名としては扱わない (`RESERVED_HOSTS` 参照)
 
+### 存在しないファイルとチャンクの読み込み失敗 (#1302)
+
+- 直下に `404.html` が無いので、Pages は無いパスへ `index.html` を 200 で返す（SPA。`/play/<game>` はこれで動く）
+- `/assets/` だけは `frontend/public/assets/404.html` により 404 になる。**直下に `404.html` を置かない**（SPA が壊れる）
+- `/assets/` の script / modulepreload / CSS や動的 import を読み込めなかったページは、`/assets/` をキャッシュを飛ばして取り直してから読み直す。同じパス＋検索文字列では 5 分以内に繰り返さない。オフラインでは何もしない（`frontend/src/utils/chunkRecovery.ts`。`vite.config.ts` が HTML にインラインで埋め込む）
+- 復帰できない場合: `sessionStorage` がブロックされた iframe 埋め込み（ループを避けるため何もしない）。Safari はエラー文に失敗した URL が入らないので、取り直せるのはページ内のタグと読み込み記録にある URL だけ。CSS の URL に HTML が 200 で返った過去の誤応答は、Chromium では読み込みエラーにならず検知できない（ブラウザのキャッシュが切れるまで残る）
+
 ### デプロイ
 
 `main` ブランチへの push で自動デプロイ。CI 完了後、約 1〜2 分で反映。

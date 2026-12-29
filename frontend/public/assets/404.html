@@ -1,0 +1,10 @@
+<!doctype html>
+<!--
+  /assets/ に無いファイルを 404 にするためのページ (#1302)。消さないこと。
+  Cloudflare Pages は、直下に 404.html が無いと無いパスへ index.html を 200 で返す (SPA)。
+  デプロイ直後にまだ無いチャンクが HTML の 200 で返ると、ブラウザがそれをキャッシュして黒い画面のままになる。
+  404.html は近い階層から探されるので、ここに置けば /assets/ だけが 404 になり、/play/... は SPA のまま。
+-->
+<meta charset="UTF-8" />
+<title>404</title>
+<p>Not Found</p>
