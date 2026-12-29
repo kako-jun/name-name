@@ -425,7 +425,7 @@ fn emit_flag(out: &mut String, name: &str, value: &FlagValue) {
 
 /// `[イベント]` の中身を書き出す。`[条件:]` の中は再帰する。
 fn emit_event_commands(out: &mut String, commands: &[EventCommand]) {
-    for cmd in commands {
+    for (i, cmd) in commands.iter().enumerate() {
         match cmd {
             EventCommand::Flag { name, value } => emit_flag(out, name, value),
             EventCommand::Condition {
@@ -467,18 +467,37 @@ fn emit_event_commands(out: &mut String, commands: &[EventCommand]) {
             EventCommand::PartyMerge => {
                 out.push_str("[仲間合流]\n");
             }
-            EventCommand::Dialog { character, text } => {
-                if let Some(ch) = character {
-                    out.push_str(&format!("**{ch}**:\n"));
+            // 話者のない台詞は素の行で書くと直前の話者に付くので、地の文で書く (#1298)
+            EventCommand::Dialog {
+                character: None,
+                text,
+            }
+            | EventCommand::Narration { text } => {
+                // 地の文が続くときは空行で区切る（詰めると1つにまとまる）
+                if i > 0
+                    && matches!(
+                        commands[i - 1],
+                        EventCommand::Narration { .. }
+                            | EventCommand::Dialog {
+                                character: None,
+                                ..
+                            }
+                    )
+                {
+                    out.push('\n');
                 }
+                for line in text {
+                    out.push_str(&format!("> {line}\n"));
+                }
+            }
+            EventCommand::Dialog {
+                character: Some(ch),
+                text,
+            } => {
+                out.push_str(&format!("**{ch}**:\n"));
                 for line in text {
                     out.push_str(line);
                     out.push('\n');
-                }
-            }
-            EventCommand::Narration { text } => {
-                for line in text {
-                    out.push_str(&format!("> {line}\n"));
                 }
             }
             EventCommand::Battle { id } => {
@@ -606,7 +625,13 @@ fn emit_events(out: &mut String, events: &[Event], default_transition: EventImag
                 }
 
                 for line in text {
-                    out.push_str(&escape_body_line(line));
+                    if character.is_some() {
+                        out.push_str(&escape_body_line(line));
+                    } else {
+                        // 素の行は直前の話者に付くので、地の文で書く (#1298)
+                        out.push_str("> ");
+                        out.push_str(line);
+                    }
                     out.push('\n');
                 }
 

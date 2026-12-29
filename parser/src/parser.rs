@@ -3,14 +3,17 @@ use crate::models::*;
 
 /// Parse a name-name Markdown document into a Document struct.
 pub fn parse(input: &str) -> Document {
-    parse_with_line_base(input, 0)
+    parse_with_line_base(input, 0, &mut Speaker::default())
 }
 
 /// `parse` の本体。`line_base` は警告に出す行番号へ足すオフセット（#1001）。
 /// `[条件:]` ブロックの中身は擬似ドキュメントに包んで再帰 parse するため、そのままだと警告の
 /// 行番号が擬似ドキュメント基準になる。呼び出し側が「擬似ドキュメントの n 行目 = 元ファイルの
 /// n + line_base 行目」になる値（負になりうる）を渡して、元ファイルの行番号に直す。
-fn parse_with_line_base(input: &str, line_base: i64) -> Document {
+///
+/// `speaker` は本文の話し手（[`Speaker`]）。最初の `## ` には呼び出し元の値を引き継ぎ（`[条件:]` の
+/// 中身を読むとき）、読み終えた時点の話し手を書き戻す。
+fn parse_with_line_base(input: &str, line_base: i64, speaker: &mut Speaker) -> Document {
     let lines: Vec<&str> = input.lines().collect();
     let len = lines.len();
     let mut pos = 0;
@@ -543,14 +546,8 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
     let mut current_scene: Option<Scene> = None;
     let mut current_events: Vec<Event> = Vec::new();
 
-    // Track last speaker for continuation
-    let mut last_character: Option<String> = None;
-    let mut last_expression: Option<String> = None;
-    let mut last_position: Option<String> = None;
-    // 立ち絵フィット (#294)。話者行で指定された fit を継続行 Dialog にも引き継ぐ。
-    let mut last_fit: bool = false;
-    // シアターモードのキャラクター奥行き (#694)。話者行で指定された depth を継続行 Dialog にも引き継ぐ。
-    let mut last_depth: Option<f32> = None;
+    // 本文の話し手。呼び出し元から引き継いだ値は、最初の `## ` 見出しで失わない。
+    let mut inherited = Some(std::mem::take(speaker));
     // per-line voice (#144): [ボイス: path] で次の Dialog/Narration に注入する
     let mut pending_voice_path: Option<String> = None;
     // per-line font (#147): [フォント: family] で次の Dialog/Narration に注入する。
@@ -574,11 +571,8 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                 scene.events = std::mem::take(&mut current_events);
                 scenes.push(scene);
             }
-            last_character = None;
-            last_expression = None;
-            last_position = None;
-            last_fit = false;
-            last_depth = None;
+            // 場面の冒頭はナレーションから始まる
+            *speaker = inherited.take().unwrap_or_default();
             // `[吹き出し:]` は「直後の本文」だけに掛かる。シーンをまたいで前の
             // 指定が漏れると、台本の離れた台詞が意図せず置換されるため必ず破棄する。
             pending_bubble_style = None;
@@ -638,7 +632,7 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
         // 本文の単独 `---` 行 = 手動改頁マーカー (#292 Phase 2)。
         // frontmatter の `---` は先頭ブロックで処理済み（pos がそこを越えてここに来る）なので、
         // ここに到達する単独 `---` は本文中のものだけ＝改頁センチネルとして扱う。
-        // `last_character` は維持する（`---` を挟んでも同一話者が続けば継続行として扱い、
+        // `speaker` は維持する（`---` を挟んでも同一話者が続けば継続行として扱い、
         // 話者名は再掲しない＝1 つのセリフを 2 ページに割る意味論）。
         if trimmed == "---" {
             pending_bubble_style = None;
@@ -1129,7 +1123,13 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                     let close = (pos..len)
                         .find(|&i| lines[i].trim() == "[/イベント]")
                         .unwrap_or(len);
-                    let commands = parse_event_commands(&lines[..close], pos, line_base, None);
+                    // イベントはナレーションから始まる
+                    let commands = parse_event_commands(
+                        &lines[..close],
+                        pos,
+                        line_base,
+                        &mut Speaker::default(),
+                    );
                     pos = close;
                     if pos < len {
                         pos += 1; // skip [/イベント]
@@ -1169,7 +1169,7 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
         // Master data blocks (#174): [モンスター <id>] / [アイテム <id>] / [呪文 <id>]        // 共通のキー値ボディを持つ宣言型ブロック。汎用関数（key=value）で書ききれない場合は
         // body 中で `builtin: <slug>` を指定してランタイムの専用関数に委譲する。
         if let Some(parsed) = try_parse_master_data_block(&lines, pos, len) {
-            current_events.push(parsed.event);
+            current_events.extend(parsed.event);
             pos = parsed.next_pos;
             continue;
         }
@@ -1271,8 +1271,13 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                 pos = (close + 1).min(len); // skip [/条件]
                                             // Recursively parse inner content
                 let inner_text = inner_lines.join("\n");
-                let inner_events =
-                    parse_events_only(&inner_text, event_image_transition, inner_first_line);
+                // 話し手は原稿の並びのまま、ブロックの中へも後へも引き継ぐ (#1298)
+                let inner_events = parse_events_only(
+                    &inner_text,
+                    event_image_transition,
+                    inner_first_line,
+                    speaker,
+                );
                 current_events.push(Event::Condition {
                     flag,
                     events: inner_events,
@@ -1291,10 +1296,10 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                     expression,
                 } = &event
                 {
-                    last_character = Some(character.clone());
-                    last_expression = Some(expression.clone());
+                    speaker.character = Some(character.clone());
+                    speaker.expression = Some(expression.clone());
                     // position stays the same.
-                    // last_position / last_fit / last_depth は意図的に更新しない。表情チェンジは
+                    // position / fit / depth は意図的に更新しない。表情チェンジは
                     // 立ち絵の位置・フィット・depth 指定を持たないため、以降の継続 Dialog は
                     // 直前の話者行で確定した position / fit / depth をそのまま継承する。
                 }
@@ -1307,11 +1312,13 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
         // Speaker line: **カコ** (suppin_1, 左):
         if trimmed.starts_with("**") && is_speaker_line(trimmed) {
             let (character, expression, position, fit, depth) = parse_speaker_line(trimmed);
-            last_character = Some(character.clone());
-            last_expression = expression.clone();
-            last_position = position.clone();
-            last_fit = fit;
-            last_depth = depth;
+            *speaker = Speaker {
+                character: Some(character.clone()),
+                expression: expression.clone(),
+                position: position.clone(),
+                fit,
+                depth,
+            };
 
             pos += 1;
             // Collect text lines until empty line or next command
@@ -1375,6 +1382,7 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                     break;
                 }
             }
+            speaker.narrate();
             current_events.push(Event::Narration {
                 text: narration_lines,
                 voice_path: pending_voice_path.take(),
@@ -1384,8 +1392,9 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
             continue;
         }
 
-        // Continuation text (no speaker line, but last_character exists)
-        if last_character.is_some() && !trimmed.is_empty() {
+        // 話者を書かない本文 (#1298)。直前の文の話し手を引き継ぎ、話し手がなければナレーション。
+        // 最初の場面より前の地の文（見出し前のメモなど）は本文にしない。
+        if speaker.character.is_some() || current_scene.is_some() {
             let mut text_lines: Vec<String> = Vec::new();
             while pos < len {
                 let next = lines[pos];
@@ -1409,16 +1418,27 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                 pos += 1;
             }
             if !text_lines.is_empty() {
-                current_events.push(Event::Dialog {
-                    character: last_character.clone(),
-                    expression: last_expression.clone(),
-                    position: last_position.clone(),
-                    text: text_lines,
-                    voice_path: pending_voice_path.take(),
-                    font_family: pending_font_family.take(),
-                    bubble_style: pending_bubble_style.take(),
-                    fit: last_fit,
-                    depth: last_depth,
+                let voice_path = pending_voice_path.take();
+                let font_family = pending_font_family.take();
+                let bubble_style = pending_bubble_style.take();
+                current_events.push(match &speaker.character {
+                    Some(character) => Event::Dialog {
+                        character: Some(character.clone()),
+                        expression: speaker.expression.clone(),
+                        position: speaker.position.clone(),
+                        text: text_lines,
+                        voice_path,
+                        font_family,
+                        bubble_style,
+                        fit: speaker.fit,
+                        depth: speaker.depth,
+                    },
+                    None => Event::Narration {
+                        text: text_lines,
+                        voice_path,
+                        font_family,
+                        bubble_style,
+                    },
                 });
             } else {
                 // 先頭行が `**` 始まり（話者行・表情変更ではない太字行）か、`[` 始まりでもどの
@@ -1538,41 +1558,24 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
 /// `default_transition` は呼び出し元（外側の `parse()`）が解決済みの frontmatter
 /// `[イベント]` の中身（`lines[start..]`）をコマンド列にする。`lines` は `[/イベント]` の手前で切って渡す。
 /// `[条件:]` の中身も同じ関数で読む（再帰。`lines` を `[/条件]` の手前で切る）。行番号は元のまま。
-/// `[フラグ:]` `[条件:]…[/条件]` を挟んだ素の行は、ノベルと同じく直前の話者 (`inherited`) を引き継ぐ。
+/// 話者を書かない本文はノベルと同じ規則（[`Speaker`]、#1298）。`speaker` は呼び出し時点の話し手を受け取り、
+/// 読み終えた時点の話し手を書き戻す。
 fn parse_event_commands(
     lines: &[&str],
     start: usize,
     line_base: i64,
-    inherited: Option<String>,
+    speaker: &mut Speaker,
 ) -> Vec<EventCommand> {
     let len = lines.len();
     let mut pos = start;
     let mut commands: Vec<EventCommand> = Vec::new();
-    let mut pending_dialog_char: Option<String> = None;
-    let mut pending_dialog_lines: Vec<String> = Vec::new();
-    // 直前の話者行の名前と、次の素の行がそれを引き継ぐか（[フラグ:] [条件:] の直後だけ true）
-    let mut carry_speaker = inherited.is_some();
-    let mut last_speaker = inherited;
+    // まだ確定していない本文行。話し手は `speaker`
+    let mut pending: Vec<String> = Vec::new();
     while pos < len {
         let cmd_line = lines[pos].trim();
-        if !cmd_line.is_empty() {
-            let is_plain = !cmd_line.starts_with('[')
-                && !cmd_line.starts_with("> ")
-                && cmd_line != ">"
-                && !(cmd_line.starts_with("**") && is_speaker_line(cmd_line))
-                && !is_choice_option_line(cmd_line);
-            if is_plain && carry_speaker && pending_dialog_lines.is_empty() {
-                pending_dialog_char = pending_dialog_char.or_else(|| last_speaker.clone());
-            }
-            carry_speaker = false;
-        }
         // [フィールド終了] (#1100)。値なし。呼び出し位置へ戻らず、`[フィールド: …]` の次の行へ進むだけ
         if cmd_line == "[フィールド終了]" {
-            flush_pending_dialog(
-                &mut commands,
-                &mut pending_dialog_char,
-                &mut pending_dialog_lines,
-            );
+            flush_pending_dialog(&mut commands, speaker, &mut pending);
             commands.push(EventCommand::FieldEnd);
             pos += 1;
             continue;
@@ -1582,11 +1585,7 @@ fn parse_event_commands(
             .strip_prefix("[ワープ:")
             .and_then(|r| r.strip_suffix(']'))
         {
-            flush_pending_dialog(
-                &mut commands,
-                &mut pending_dialog_char,
-                &mut pending_dialog_lines,
-            );
+            flush_pending_dialog(&mut commands, speaker, &mut pending);
             let name = rest.trim();
             if name.is_empty() || name.contains(char::is_whitespace) {
                 emit_warning(&format!(
@@ -1607,11 +1606,7 @@ fn parse_event_commands(
             .strip_prefix("[場面移動:")
             .and_then(|r| r.strip_suffix(']'))
         {
-            flush_pending_dialog(
-                &mut commands,
-                &mut pending_dialog_char,
-                &mut pending_dialog_lines,
-            );
+            flush_pending_dialog(&mut commands, speaker, &mut pending);
             if let Some(Event::Field {
                 scene,
                 x,
@@ -1633,11 +1628,7 @@ fn parse_event_commands(
         if let Some(rest) = cmd_line.strip_prefix("[NPC移動:") {
             if rest.ends_with(']') {
                 // flush pending dialog
-                flush_pending_dialog(
-                    &mut commands,
-                    &mut pending_dialog_char,
-                    &mut pending_dialog_lines,
-                );
+                flush_pending_dialog(&mut commands, speaker, &mut pending);
                 let inner = rest.trim_end_matches(']').trim();
                 if let Some(cmd) = parse_npc_move_command(inner) {
                     commands.push(cmd);
@@ -1648,11 +1639,7 @@ fn parse_event_commands(
         }
         // [仲間移動: …] [仲間配置: …] [仲間合流] (#1269)
         if let Some(cmd) = parse_party_command(cmd_line, pos as i64 + 1 + line_base) {
-            flush_pending_dialog(
-                &mut commands,
-                &mut pending_dialog_char,
-                &mut pending_dialog_lines,
-            );
+            flush_pending_dialog(&mut commands, speaker, &mut pending);
             commands.extend(cmd);
             pos += 1;
             continue;
@@ -1660,11 +1647,7 @@ fn parse_event_commands(
         // [待機: N]
         if let Some(rest) = cmd_line.strip_prefix("[待機:") {
             if rest.ends_with(']') {
-                flush_pending_dialog(
-                    &mut commands,
-                    &mut pending_dialog_char,
-                    &mut pending_dialog_lines,
-                );
+                flush_pending_dialog(&mut commands, speaker, &mut pending);
                 let ms_str = rest.trim_end_matches(']').trim();
                 if let Ok(ms) = ms_str.parse::<u32>() {
                     commands.push(EventCommand::Wait { ms });
@@ -1676,11 +1659,7 @@ fn parse_event_commands(
         // [戦闘: <id>] (#741)。脚本制御の戦闘 `[戦闘 <id>]` を始めて、終わるまで待つ
         if let Some(rest) = cmd_line.strip_prefix("[戦闘:") {
             if rest.ends_with(']') {
-                flush_pending_dialog(
-                    &mut commands,
-                    &mut pending_dialog_char,
-                    &mut pending_dialog_lines,
-                );
+                flush_pending_dialog(&mut commands, speaker, &mut pending);
                 let id = rest.trim_end_matches(']').trim();
                 if id.is_empty() {
                     emit_warning("[name-name-parser] warning: [戦闘: ] は id が空のため捨てた");
@@ -1696,11 +1675,7 @@ fn parse_event_commands(
             .strip_prefix("[買い物:")
             .and_then(|r| r.strip_suffix(']'))
         {
-            flush_pending_dialog(
-                &mut commands,
-                &mut pending_dialog_char,
-                &mut pending_dialog_lines,
-            );
+            flush_pending_dialog(&mut commands, speaker, &mut pending);
             let items: Vec<String> = rest
                 .split([',', '、', '，'])
                 .map(str::trim)
@@ -1718,20 +1693,7 @@ fn parse_event_commands(
         // [感情: 対象, 種類(, 持続=ms)] (#946)。`Event::Emotion` (#943) と同じ構文。不正行（対象か種類が空）は捨てる
         if let Some(rest) = cmd_line.strip_prefix("[感情:") {
             if rest.ends_with(']') {
-                // 台詞の行だけ確定し、話者は保持する（途中の感情のあとに続く台詞も同じ話者のまま）
-                if let Some(char) = pending_dialog_char.as_ref() {
-                    if !pending_dialog_lines.is_empty() {
-                        commands.push(EventCommand::Dialog {
-                            character: Some(char.clone()),
-                            text: std::mem::take(&mut pending_dialog_lines),
-                        });
-                    }
-                } else if !pending_dialog_lines.is_empty() {
-                    commands.push(EventCommand::Dialog {
-                        character: None,
-                        text: std::mem::take(&mut pending_dialog_lines),
-                    });
-                }
+                flush_pending_dialog(&mut commands, speaker, &mut pending);
                 if let Some(Event::Emotion {
                     target,
                     kind,
@@ -1748,60 +1710,46 @@ fn parse_event_commands(
                 continue;
             }
         }
-        // > テキスト → Narration
-        if cmd_line.starts_with("> ") {
-            flush_pending_dialog(
-                &mut commands,
-                &mut pending_dialog_char,
-                &mut pending_dialog_lines,
-            );
+        // > テキスト → Narration（`>` 単独はノベルと同じく空の行）
+        if cmd_line == ">" || cmd_line.starts_with("> ") {
+            flush_pending_dialog(&mut commands, speaker, &mut pending);
             let mut narr_lines: Vec<String> = Vec::new();
             while pos < len {
                 let l = lines[pos].trim();
-                if l.starts_with("> ") {
-                    narr_lines.push(l.strip_prefix("> ").unwrap_or("").to_string());
+                if l == ">" {
+                    narr_lines.push(String::new());
+                    pos += 1;
+                } else if let Some(rest) = l.strip_prefix("> ") {
+                    narr_lines.push(rest.to_string());
                     pos += 1;
                 } else {
                     break;
                 }
             }
+            speaker.narrate();
             commands.push(EventCommand::Narration { text: narr_lines });
             continue;
         }
         // **キャラ**: → Dialog speaker
         if cmd_line.starts_with("**") && is_speaker_line(cmd_line) {
-            flush_pending_dialog(
-                &mut commands,
-                &mut pending_dialog_char,
-                &mut pending_dialog_lines,
-            );
+            flush_pending_dialog(&mut commands, speaker, &mut pending);
             let after_stars = &cmd_line[2..];
             let name_end = after_stars.find("**").unwrap_or(after_stars.len());
-            pending_dialog_char = Some(after_stars[..name_end].to_string());
-            last_speaker = pending_dialog_char.clone();
+            speaker.character = Some(after_stars[..name_end].to_string());
             pos += 1;
             continue;
         }
         // empty line flushes dialog
         if cmd_line.is_empty() {
-            flush_pending_dialog(
-                &mut commands,
-                &mut pending_dialog_char,
-                &mut pending_dialog_lines,
-            );
+            flush_pending_dialog(&mut commands, speaker, &mut pending);
             pos += 1;
             continue;
         }
         // [フラグ: name = value] [ジャンプ: 名前] (#1069)。読み方はノベルと同じ
         if cmd_line.starts_with("[フラグ:") || cmd_line.starts_with("[ジャンプ:") {
-            flush_pending_dialog(
-                &mut commands,
-                &mut pending_dialog_char,
-                &mut pending_dialog_lines,
-            );
+            flush_pending_dialog(&mut commands, speaker, &mut pending);
             match parse_directive(cmd_line, EventImageTransition::Fade) {
                 Some(Event::Flag { name, value }) => {
-                    carry_speaker = true;
                     commands.push(EventCommand::Flag { name, value });
                 }
                 Some(Event::Jump { target }) => {
@@ -1821,11 +1769,7 @@ fn parse_event_commands(
             .strip_prefix("[条件:")
             .and_then(|r| r.strip_suffix(']'))
         {
-            flush_pending_dialog(
-                &mut commands,
-                &mut pending_dialog_char,
-                &mut pending_dialog_lines,
-            );
+            flush_pending_dialog(&mut commands, speaker, &mut pending);
             let close = find_condition_end(lines, pos + 1);
             if close == len {
                 emit_warning(&format!(
@@ -1835,24 +1779,14 @@ fn parse_event_commands(
             }
             commands.push(EventCommand::Condition {
                 flag: flag.trim().to_string(),
-                commands: parse_event_commands(
-                    &lines[..close],
-                    pos + 1,
-                    line_base,
-                    last_speaker.clone(),
-                ),
+                commands: parse_event_commands(&lines[..close], pos + 1, line_base, speaker),
             });
-            carry_speaker = true;
             pos = close + 1;
             continue;
         }
         // [選択] … [/選択] (#1069)。選択肢行の読み方はノベルと同じ
         if cmd_line == "[選択]" || cmd_line.starts_with("[選択:") {
-            flush_pending_dialog(
-                &mut commands,
-                &mut pending_dialog_char,
-                &mut pending_dialog_lines,
-            );
+            flush_pending_dialog(&mut commands, speaker, &mut pending);
             let columns = parse_choice_columns(cmd_line);
             let open_line = pos as i64 + 1 + line_base;
             pos += 1;
@@ -1871,11 +1805,7 @@ fn parse_event_commands(
         }
         // `[選択]` の外の選択肢行（`- はい → s2`）は台詞に混ぜない。手前の台詞は確定する
         if is_choice_option_line(cmd_line) {
-            flush_pending_dialog(
-                &mut commands,
-                &mut pending_dialog_char,
-                &mut pending_dialog_lines,
-            );
+            flush_pending_dialog(&mut commands, speaker, &mut pending);
             emit_warning(&format!(
                 "[name-name-parser] warning: {} 行目は [イベント] 内では未対応の選択肢行（[選択] の外）のため読み捨てた: {}",
                 pos as i64 + 1 + line_base,
@@ -1886,7 +1816,7 @@ fn parse_event_commands(
         }
         // plain text → dialog lines
         if !cmd_line.starts_with('[') {
-            pending_dialog_lines.push(cmd_line.to_string());
+            pending.push(cmd_line.to_string());
             pos += 1;
             continue;
         }
@@ -1918,11 +1848,7 @@ fn parse_event_commands(
         }
         pos += 1;
     }
-    flush_pending_dialog(
-        &mut commands,
-        &mut pending_dialog_char,
-        &mut pending_dialog_lines,
-    );
+    flush_pending_dialog(&mut commands, speaker, &mut pending);
     commands
 }
 
@@ -1996,6 +1922,7 @@ fn parse_events_only(
     input: &str,
     default_transition: EventImageTransition,
     first_line: i64,
+    speaker: &mut Speaker,
 ) -> Vec<Event> {
     // Wrap in a fake document so we can reuse parsing logic
     let transition_line = match default_transition {
@@ -2007,7 +1934,7 @@ fn parse_events_only(
     );
     let header_lines = prefix.matches('\n').count() as i64;
     let fake = format!("{prefix}{input}");
-    let doc = parse_with_line_base(&fake, first_line - 1 - header_lines);
+    let doc = parse_with_line_base(&fake, first_line - 1 - header_lines, speaker);
     if let Some(chapter) = doc.chapters.first() {
         if let Some(scene) = chapter.scenes.first() {
             return scene.events.clone();
@@ -4605,19 +4532,42 @@ const KNOWN_DIRECTIVE_HEADS: &[&str] = &[
     "パーティ",
 ];
 
-/// `[イベント]` 内のコマンドの前に、溜めている台詞を確定する。本文の無い話者行は捨てる。
+/// 本文の話し手。話者を書かない行は直前の文の話し手を引き継ぎ、話し手がなければ
+/// ナレーションにする (#1298)。ノベルと `[イベント]` で共通。
+#[derive(Default)]
+struct Speaker {
+    /// `None` はナレーション（場面・イベントの冒頭、`>` の後）
+    character: Option<String>,
+    expression: Option<String>,
+    position: Option<String>,
+    fit: bool,
+    depth: Option<f32>,
+}
+
+impl Speaker {
+    /// `>` の地の文の後。表情・位置は、この後の表情変更のために残す
+    fn narrate(&mut self) {
+        self.character = None;
+    }
+}
+
+/// `[イベント]` 内のコマンドの前に、溜めている本文を確定する。本文が無ければ何もしない。
 fn flush_pending_dialog(
     commands: &mut Vec<EventCommand>,
-    speaker: &mut Option<String>,
+    speaker: &Speaker,
     lines: &mut Vec<String>,
 ) {
-    let character = speaker.take();
-    if !lines.is_empty() {
-        commands.push(EventCommand::Dialog {
-            character,
-            text: std::mem::take(lines),
-        });
+    if lines.is_empty() {
+        return;
     }
+    let text = std::mem::take(lines);
+    commands.push(match &speaker.character {
+        Some(character) => EventCommand::Dialog {
+            character: Some(character.clone()),
+            text,
+        },
+        None => EventCommand::Narration { text },
+    });
 }
 
 /// `[イベント]` ブロック内でだけ解釈されるコロン付きコマンド（`[NPC移動: …]` `[戦闘: …]`）なら、その名前を返す。
@@ -7230,13 +7180,9 @@ title: "test"
                     matches!(&commands[0], EventCommand::Dialog { character: Some(c), .. } if c == "衛兵")
                 );
                 assert!(matches!(&commands[1], EventCommand::Battle { id } if id == "noto"));
-                assert!(matches!(
-                    &commands[2],
-                    EventCommand::Dialog {
-                        character: None,
-                        ..
-                    }
-                ));
+                assert!(
+                    matches!(&commands[2], EventCommand::Dialog { character: Some(c), .. } if c == "衛兵")
+                );
                 assert!(matches!(&commands[3], EventCommand::Battle { id } if id == "second"));
             }
             other => panic!("expected RpgEvent, got {other:?}"),
