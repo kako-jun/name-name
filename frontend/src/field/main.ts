@@ -7,9 +7,6 @@ import { configNotice, parseConfigText, pickConfigSource, type FieldConfig } fro
 import { parseCharacterFormsManifest, expandCharacterForms } from './characterForms'
 import { FIELD_DOC_KEY, savedFormsFromResume, withResumeSlot } from './fieldResume'
 import { startFieldGame } from './startFieldGame'
-import { installChunkRecovery } from '../utils/chunkRecovery'
-
-installChunkRecovery()
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
