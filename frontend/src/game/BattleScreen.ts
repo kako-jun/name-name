@@ -339,7 +339,7 @@ const SUMMON_VEIL_COLOR = 0x0a1230
 const SUMMON_VEIL_ALPHA = 0.62
 /** 召喚の攻撃の段のうち、代替の閃光を出す割合 (#1268) */
 const SUMMON_FLASH_PORTION = 0.5
-/** 召喚獣の絵・札を画面の端から離す幅 (#1268) */
+/** 召喚獣の絵を画面の端から離す幅 (#1268) */
 const SUMMON_MARGIN = 8
 /** 「選択中」の印 ▼（アクスタ頭上の白い下向き三角）の塗りと縁。形・大きさは computeSelectMarkTriangle (#805) */
 const SELECT_MARK_FILL = 0xffffff
@@ -831,7 +831,6 @@ export class BattleScreen extends Container {
   /** 想像の層のかぶせ（暗い寒色の全面）。想像の召喚獣のときだけ濃くなる */
   private summonVeil: Graphics | null = null
   private summonSprite: Sprite | null = null
-  private summonPlate: PixiText | null = null
   /** 召喚獣の攻撃を、エフェクトのシートが無いときに描画だけで見せる閃光 (#1268) */
   private summonFlash: Graphics | null = null
   /** 絵の画像の読み込み結果（パス → 読めたテクスチャ / 読めなかった null）。読み込み中は持たない */
@@ -857,7 +856,7 @@ export class BattleScreen extends Container {
   /** FF 式メッセージ窓の言葉と、窓（ログ帯）の矩形。layoutSide が更新 */
   private messageText: PixiText | null = null
   private messageRect = { x: 0, y: 0, w: 0, h: 0 }
-  /** 召喚獣の絵と名前の札の下端の限度 y (#750)。下パネル（コマンド・味方の窓）の上端。層は窓の奥なので、これより下へは置かない */
+  /** 召喚獣の絵の下端の限度 y (#750)。下パネル（コマンド・味方の窓）の上端。層は窓の奥なので、これより下へは置かない */
   private summonFloorY = Number.POSITIVE_INFINITY
   /** いま召喚獣が出ている位置 (#1268。踏み込み・浮き上がりを足す前)。`summon` の詠唱エフェクトも同じ位置に出す */
   private summonSpot: { x: number; y: number } | null = null
@@ -1328,23 +1327,11 @@ export class BattleScreen extends Container {
       const summonLayer = new Container()
       summonLayer.visible = false
       const veil = new Graphics()
-      const plate = new PixiText({
-        text: '',
-        style: new TextStyle({
-          fontFamily: "'Noto Sans JP', sans-serif",
-          fontSize: 24,
-          fontWeight: 'bold',
-          fill: 0xffffff,
-          stroke: { color: 0x000000, width: 5 },
-        }),
-      })
-      plate.anchor.set(0.5, 0)
       const flash = new Graphics()
-      summonLayer.addChild(veil, plate, flash)
+      summonLayer.addChild(veil, flash)
       this.summonFlash = flash
       this.summonLayer = summonLayer
       this.summonVeil = veil
-      this.summonPlate = plate
       this.addChildAt(summonLayer, this.getChildIndex(popupLayer))
       this.prefetchSummonImages()
       // エフェクト重ね (#936): 召喚獣の層の手前・ダメージ数字の奥。宣言が無ければ層も作らない（従来と同一）
@@ -3555,7 +3542,7 @@ export class BattleScreen extends Container {
     }
   }
 
-  /** 候補窓（しょうかん・わざ）の召喚獣の絵を先に読み込んでおく。登場の最初から絵が出る（読めなければ代わりに名前の札） */
+  /** 候補窓（しょうかん・わざ）の召喚獣の絵を先に読み込んでおく。登場の最初から絵が出る（読めなければ絵なしで演出する） */
   private prefetchSummonImages(): void {
     const menu = this.opts.menu
     if (!menu) return
@@ -3570,7 +3557,7 @@ export class BattleScreen extends Container {
     }
   }
 
-  /** 召喚獣の絵を 1 度だけ読み込む。失敗は null で覚える（再試行しない。絵の代わりに名前の札で演出する） */
+  /** 召喚獣の絵を 1 度だけ読み込む。失敗は null で覚える（再試行しない。絵なしで演出する） */
   private async loadSummonTexture(path: string): Promise<void> {
     if (this.summonTextures.has(path) || this.summonLoading.has(path)) return
     this.summonLoading.add(path)
@@ -3589,15 +3576,14 @@ export class BattleScreen extends Container {
   /**
    * 召喚獣の演出 (#750/#1268): 再生中の行動に `summon` があるあいだ、味方が消えたあと、絵（呼んだ側が味方なら左右反転して左向き）を
    * 味方が立っていた位置の中心あたりに出し、攻撃してから消す（味方の消える・戻るは `applyMotionFrame`）。想像の層なら全面を暗い寒色で沈める。
-   * 絵の下に名前の札は出さない（名前は上の窓）。絵が無い／読めないときだけ、絵の代わりに名前の札を出す（読み込み中はどちらも出さない）。
+   * 召喚獣の名前は画面中には添えない（名前は上の窓）。絵が無い／読めない／読み込み中は、絵を出さずに残りの演出を進める。
    * 味方が戻り切れば隠す。効果音はホストへ通知する（召喚獣が現れ始めるときに 1 回）。
    * 表示だけで、エンジンの状態・HP 表示は変えない
    */
   private updateSummonCue(): void {
     const layer = this.summonLayer
-    const plate = this.summonPlate
     const veil = this.summonVeil
-    if (!layer || !plate || !veil) return
+    if (!layer || !veil) return
     const active = this.playback.active
     const cue = active?.event.summon
     if (!active || !cue) {
@@ -3644,12 +3630,11 @@ export class BattleScreen extends Container {
     // 相手側へ踏み込む (#1268)。相手がいる召喚だけ（miss・吸収でも踏み込む）。味方への回復・補助は踏み込まない
     const hostile = summonAttackTargets(active.event).length > 0
     const lungeX = hostile ? toward * s.lunge * w * 0.14 : 0
-    // 下の窓（コマンド・味方）の上端。絵も札もこれより下へは置かない
+    // 下の窓（コマンド・味方）の上端。絵もエフェクトの位置もこれより下へは置かない
     const floor = Math.min(this.summonFloorY, h)
     let baseX = own.x
     let baseY = Math.min(own.y, floor)
     if (tex) {
-      plate.visible = false
       if (!this.summonSprite) {
         const sp = new Sprite(tex)
         sp.anchor.set(0.5)
@@ -3681,21 +3666,8 @@ export class BattleScreen extends Container {
       sp.position.set(centerX, cy)
       sp.alpha = s.alpha
       sp.visible = true
-    } else {
-      if (this.summonSprite) this.summonSprite.visible = false
-      // 絵の代わりの札。絵が無い／読めないと分かっているときだけ出す（読み込み中に一瞬出さない）
-      const loading = !!path && tex === undefined
-      plate.visible = !loading
-      plate.text = cue.name
-      const fontSize = Math.max(18, Math.round(h * 0.05))
-      plate.style.fontSize = fontSize
-      // 札の下端が下の窓に隠れないよう、上端を札の高さぶん上に抑える（高さは字の大きさと縁取りから見積もる。測ると描画環境に依る）。
-      // 読み込み中は札を出さないので空けない（詠唱エフェクトは絵の場合と同じく中心に出す）
-      if (!loading) baseY = Math.min(own.y, floor - Math.ceil(fontSize * 1.5) - 4)
-      // 札も画面の左右からはみ出させない（幅は字数から見積もる）
-      const plateHalf = Math.min(w / 2, (fontSize * [...cue.name].length) / 2 + SUMMON_MARGIN)
-      plate.position.set(Math.max(plateHalf, Math.min(w - plateHalf, baseX + lungeX)), baseY)
-      plate.alpha = s.alpha
+    } else if (this.summonSprite) {
+      this.summonSprite.visible = false
     }
     this.summonSpot = { x: baseX, y: baseY }
     this.drawSummonFlash(active.event, s)

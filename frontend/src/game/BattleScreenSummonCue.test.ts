@@ -1,17 +1,10 @@
 /**
  * BattleScreen の召喚獣の登場 (#750): 再生中の行動に summon があるあいだ絵・想像の層のかぶせを出し、終われば隠す。
- * 絵があるときは名前の札を出さず、絵が無い／読めないときだけ絵の代わりに名前の札を出す。呼ぶのは味方だけで、右向きの絵は反転して左向きに出す（左向きの絵は反転しない）。敵は呼ばない。
+ * 絵の有無・読み込みの成否にかかわらず、召喚獣の下に名前の札は出さない。呼ぶのは味方だけで、右向きの絵は反転して左向きに出す（左向きの絵は反転しない）。敵は呼ばない。
  * 時間の計算そのものは battleMotionSummon.test.ts。
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import {
-  Texture,
-  TextureSource,
-  type Container,
-  type Graphics,
-  type Sprite,
-  type Text,
-} from 'pixi.js'
+import { Text, Texture, TextureSource, type Container, type Graphics, type Sprite } from 'pixi.js'
 import { BattleScreen, type BattleScreenOptions } from './BattleScreen'
 import { skipEntrance } from './battleScreenTestUtil'
 import { BattleEngine, type SummonExecution } from './battleEngine'
@@ -49,7 +42,6 @@ interface Internals {
   summonLayer: Container | null
   summonVeil: Graphics | null
   summonSprite: Sprite | null
-  summonPlate: Text | null
   summonFloorY: number
   summonTextures: Map<string, Texture | null>
 }
@@ -63,6 +55,14 @@ const call = (c: SummonCue = cue): SummonExecution => ({
   effect: 'damage 5..5',
   cue: c,
 })
+
+/** 召喚獣の層にある文字（名前の札は一切置かない） */
+const textsIn = (s: BattleScreen) => I(s).summonLayer!.children.filter((c) => c instanceof Text)
+/** 絵を読み込み済みにした召喚の元 */
+function pictured(s: BattleScreen, over: Partial<SummonCue> = {}) {
+  I(s).summonTextures.set('a.webp', Texture.WHITE)
+  return call({ ...cue, image: 'a.webp', ...over })
+}
 
 const created: BattleScreen[] = []
 function setup(opts: BattleScreenOptions = {}, enemyOver: Partial<BattleEntity> = {}) {
@@ -97,25 +97,24 @@ describe('BattleScreen 召喚獣の登場', () => {
     expect(I(front).summonLayer).toBeNull()
   })
 
-  it('召喚すると名前の札が出て、登場の間は見え、終われば隠れる', () => {
+  it('召喚すると絵が出て、登場の間は見え、終われば隠れる', () => {
     const { s, engine } = setup()
-    engine.selectSummon(call())
+    engine.selectSummon(pictured(s))
     sync(s)
     run(s, SHOWN_MS + 100)
     expect(I(s).summonLayer!.visible).toBe(true)
-    expect(I(s).summonPlate!.text).toBe('うみの主')
-    expect(I(s).summonPlate!.alpha).toBe(1)
+    expect(I(s).summonSprite!.alpha).toBe(1)
     run(s, SUMMON_MS + 400)
     expect(I(s).summonLayer!.visible).toBe(false)
   })
 
   it('途中ではフェードインの途中（0 < alpha < 1）', () => {
     const { s, engine } = setup()
-    engine.selectSummon(call())
+    engine.selectSummon(pictured(s))
     sync(s)
     s.tick(16)
     run(s, SUMMON_EXIT_MS + SUMMON_APPEAR_MS / 2)
-    const a = I(s).summonPlate!.alpha
+    const a = I(s).summonSprite!.alpha
     expect(a).toBeGreaterThan(0)
     expect(a).toBeLessThan(1)
   })
@@ -136,12 +135,14 @@ describe('BattleScreen 召喚獣の登場', () => {
     expect(I(img.s).summonLayer!.visible).toBe(false)
   })
 
-  it('絵が無い／読めない（null）ときは絵を出さず、名前の札だけ', () => {
+  it('絵が無い／読めない（null）ときは、絵も名前の札も出さない (#1268)', () => {
     const none = setup()
     none.engine.selectSummon(call())
     sync(none.s)
     run(none.s, SHOWN_MS + 50)
+    expect(I(none.s).summonLayer!.visible).toBe(true)
     expect(I(none.s).summonSprite).toBeNull()
+    expect(textsIn(none.s)).toEqual([])
 
     const broken = setup()
     I(broken.s).summonTextures.set('summons/x.webp', null)
@@ -149,7 +150,7 @@ describe('BattleScreen 召喚獣の登場', () => {
     sync(broken.s)
     run(broken.s, SHOWN_MS + 50)
     expect(I(broken.s).summonSprite).toBeNull()
-    expect(I(broken.s).summonPlate!.text).toBe('うみの主')
+    expect(textsIn(broken.s)).toEqual([])
   })
 
   it('味方が呼ぶ右向きの絵は反転する。左向きの絵は反転しない', () => {
@@ -197,33 +198,16 @@ describe('BattleScreen 召喚獣の登場', () => {
     expect(I(s).summonLayer!.visible).toBe(false)
   })
 
-  it('絵の代わりの名前の札は、味方が低い位置でも下の窓の上端より上に収まる', () => {
-    const { s, engine } = setup()
-    for (const v of P(s).partyViews) v.slotRef = { ...v.slotRef, y: 400 }
-    engine.selectSummon(call())
-    sync(s)
-    run(s, SHOWN_MS + 50)
-    const plate = I(s).summonPlate!
-    expect(plate.visible).toBe(true)
-    expect(I(s).summonFloorY).toBeLessThan(450)
-    expect(plate.y + Number(plate.style.fontSize) * 1.5).toBeLessThanOrEqual(I(s).summonFloorY)
-  })
-
-  it('絵があるときは、絵の下に名前の札を出さない（読み込み中も出さない） (#1268)', () => {
+  it('絵があるときも、読み込み中も、名前の札は出さない (#1268)', () => {
     const shown = setup()
     const s = summoned(shown, picture(64, 64))
     expect(I(s).summonSprite!.visible).toBe(true)
-    expect(I(s).summonPlate!.visible).toBe(false)
+    expect(textsIn(s)).toEqual([])
 
-    const loading = setup()
-    ;(loading.s as unknown as { summonLoading: Set<string> }).summonLoading.add('slow.webp')
-    loading.engine.selectSummon(call({ ...cue, image: 'slow.webp' }))
-    sync(loading.s)
-    run(loading.s, SHOWN_MS + 50)
-    expect(I(loading.s).summonPlate!.visible).toBe(false)
+    expect(textsIn(loadingSummon().s)).toEqual([])
   })
 
-  /** 絵の読み込みが終わっていない状態で呼び、出そろった時刻まで進める（味方は低い位置。札の分を空けるかが y に出る） */
+  /** 絵の読み込みが終わっていない状態で呼び、出そろった時刻まで進める（味方は低い位置） */
   function loadingSummon() {
     const made = setup()
     const { s, engine } = made
@@ -234,38 +218,29 @@ describe('BattleScreen 召喚獣の登場', () => {
     run(s, SHOWN_MS + 50)
     return made
   }
-  const spot = (s: BattleScreen) => (s as unknown as { summonSpot: { y: number } }).summonSpot
 
-  it('読み込みに失敗した絵の代わりに、名前の札が見える (#1268)', () => {
-    const { s, engine } = setup()
-    I(s).summonTextures.set('broken.webp', null)
-    engine.selectSummon(call({ ...cue, image: 'broken.webp' }))
-    sync(s)
-    run(s, SHOWN_MS + 50)
-    expect(I(s).summonPlate!.visible).toBe(true)
-    expect(I(s).summonPlate!.text).toBe('うみの主')
-  })
-
-  it('読み込み中は、札の分を空けずに位置を決める (#1268)', () => {
+  it('絵が無くても、召喚獣の位置は味方が低くても下の窓の上端まで (#1268)', () => {
     const { s } = loadingSummon()
+    expect(I(s).summonFloorY).toBeLessThan(450)
     expect(spot(s).y).toBe(I(s).summonFloorY)
   })
 
-  it('読み込み中のあと成功すれば絵だけ、失敗すれば札を出す (#1268)', () => {
+  it('読み込み中のあと成功すれば絵が出て、失敗すれば位置はそのまま。どちらも札は出ない (#1268)', () => {
     const ok = loadingSummon().s
     I(ok).summonTextures.set('slow.webp', picture(64, 64))
     run(ok, 16)
     expect(I(ok).summonSprite!.visible).toBe(true)
-    expect(I(ok).summonPlate!.visible).toBe(false)
+    expect(textsIn(ok)).toEqual([])
 
     const ng = loadingSummon().s
     I(ng).summonTextures.set('slow.webp', null)
     run(ng, 16)
-    expect(I(ng).summonPlate!.visible).toBe(true)
-    expect(spot(ng).y).toBeLessThan(I(ng).summonFloorY)
+    expect(I(ng).summonSprite).toBeNull()
+    expect(textsIn(ng)).toEqual([])
+    expect(spot(ng).y).toBe(I(ng).summonFloorY)
   })
 
-  it('絵のある召喚のあとの絵の無い召喚では、札を出し直して前の絵は隠す (#1268)', () => {
+  it('絵のある召喚のあとの絵の無い召喚では、前の絵を隠し、札も出さない (#1268)', () => {
     const made = setupPair()
     const s = summoned(made, picture(64, 64))
     run(s, SUMMON_MS + 8000)
@@ -274,8 +249,9 @@ describe('BattleScreen 召喚獣の登場', () => {
     made.engine.selectSummon(call())
     sync(s)
     run(s, SHOWN_MS + 50)
+    expect(I(s).summonLayer!.visible).toBe(true)
     expect(I(s).summonSprite!.visible).toBe(false)
-    expect(I(s).summonPlate!.visible).toBe(true)
+    expect(textsIn(s)).toEqual([])
   })
 
   it('登場の始まりに 1 回だけ onSummonCue を呼ぶ（tick を重ねても増えない）', () => {
@@ -307,16 +283,16 @@ describe('BattleScreen 召喚獣の登場', () => {
       run(s, ms - now)
       now = ms
     }
-    engine.selectSummon(call())
+    engine.selectSummon(pictured(s))
     sync(s)
     to(SHOWN_MS + 50)
     expect(party().alpha).toBe(0)
-    expect(I(s).summonPlate!.alpha).toBe(1)
+    expect(I(s).summonSprite!.alpha).toBe(1)
     expect(popups()).toBe(0)
     to(SHOWN_MS + SUMMON_HOLD_MS + SUMMON_LEAVE_MS + 100)
     expect(party().alpha).toBeGreaterThan(0)
     expect(party().alpha).toBeLessThan(1)
-    expect(I(s).summonPlate!.alpha).toBe(0)
+    expect(I(s).summonSprite!.alpha).toBe(0)
     expect(popups()).toBe(0)
     to(SUMMON_MS + 50)
     expect(party().alpha).toBe(1)
@@ -328,11 +304,11 @@ describe('BattleScreen 召喚獣の登場', () => {
     const flash = (s: BattleScreen) =>
       (s as unknown as { summonFlash: Graphics }).summonFlash.getLocalBounds().width
     const hit = setup()
-    hit.engine.selectSummon(call())
+    hit.engine.selectSummon(pictured(hit.s))
     sync(hit.s)
     run(hit.s, SHOWN_MS + SUMMON_HOLD_MS * 0.25)
     expect(flash(hit.s)).toBeGreaterThan(0)
-    expect(I(hit.s).summonPlate!.x).toBeLessThan(partyCenter(hit.s).x)
+    expect(I(hit.s).summonSprite!.x).toBeLessThan(partyCenter(hit.s).x)
 
     const heal = setup()
     heal.engine.selectSummon({
@@ -340,12 +316,12 @@ describe('BattleScreen 召喚獣の登場', () => {
       target: '仲間全体',
       mp: 0,
       effect: 'heal 5..5',
-      cue,
+      cue: pictured(heal.s).cue,
     })
     sync(heal.s)
     run(heal.s, SHOWN_MS + SUMMON_HOLD_MS * 0.25)
     expect(flash(heal.s)).toBe(0)
-    expect(I(heal.s).summonPlate!.x).toBeCloseTo(partyCenter(heal.s).x, 0)
+    expect(I(heal.s).summonSprite!.x).toBeCloseTo(partyCenter(heal.s).x, 0)
   })
 })
 
@@ -377,12 +353,12 @@ const V = (s: BattleScreen): Views => s as unknown as Views
 describe('BattleScreen 召喚のレビュー指摘 (#1268)', () => {
   it('全対象 miss でも、踏み込みと攻撃の段の閃光を出す', () => {
     const { s, engine } = setup()
-    engine.selectSummon({ ...call(), effect: 'damage 0..0' })
+    engine.selectSummon({ ...pictured(s), effect: 'damage 0..0' })
     sync(s)
     run(s, SHOWN_MS + SUMMON_HOLD_MS * 0.25)
     const flash = (s as unknown as { summonFlash: Graphics }).summonFlash
     expect(flash.getLocalBounds().width).toBeGreaterThan(0)
-    expect(I(s).summonPlate!.x).toBeLessThan(partyCenter(s).x)
+    expect(I(s).summonSprite!.x).toBeLessThan(partyCenter(s).x)
   })
 
   it('演出中は名前の窓を出し、味方が戻り切ったら消してダメージ数字を見せる', () => {
@@ -429,7 +405,7 @@ describe('BattleScreen 召喚のレビュー指摘 (#1268)', () => {
     sync(s)
     run(s, SHOWN_MS + 50)
     expect(V(s).partyViews[1].container.alpha).toBe(0)
-    expect(I(s).summonPlate!.text).toBe('ひのとり')
+    expect(V(s).messageText!.text).toBe('ひのとり')
     run(s, SUMMON_MS + 1500)
     expect(seen).toEqual(['S1', 'S2'])
     expect(V(s).partyViews.map((v) => v.container.alpha)).toEqual([1, 1])
@@ -475,6 +451,8 @@ interface Spot {
   effectTextures: Map<string, Texture | null>
 }
 const P = (s: BattleScreen): Spot => s as unknown as Spot
+const spot = (s: BattleScreen) =>
+  (s as unknown as { summonSpot: { x: number; y: number } }).summonSpot
 /** 味方が立っている枠全体の中心 */
 function partyCenter(s: BattleScreen) {
   const slots = P(s).partyViews.map((v) => v.slotRef)
@@ -530,19 +508,19 @@ describe('召喚獣の出る場所 (#1268)', () => {
       const c = partyCenter(s)
       expect(c.x).toBeGreaterThan(400)
       expect(I(s).summonSprite!.x).toBeCloseTo(c.x, 0)
-      // 札の分を空けないので、縦も中心そのもの
+      // 縦も中心そのもの
       expect(I(s).summonSprite!.y).toBeCloseTo(c.y, 0)
     }
   })
 
-  it('絵の代わりの名前の札も、味方の中心に出る', () => {
+  it('絵が無くても、召喚獣の位置（詠唱エフェクトを出す位置）は味方の中心 (#1268)', () => {
     const { s, engine } = setup()
     engine.selectSummon({ ...call(), ...heal })
     sync(s)
     run(s, SHOWN_MS + 20)
     const c = partyCenter(s)
-    expect(I(s).summonPlate!.x).toBeCloseTo(c.x, 0)
-    expect(I(s).summonPlate!.y).toBeCloseTo(c.y, 0)
+    expect(spot(s).x).toBeCloseTo(c.x, 0)
+    expect(spot(s).y).toBeCloseTo(c.y, 0)
   })
 
   it('大きい絵は、画面の中と下の窓より上に収める', () => {
