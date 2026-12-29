@@ -166,7 +166,8 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
   // doc: エントリ MD のドキュメント。通常再生ストリーム（線形 events）の供給元であり、
   // かつ RPG 判定・aspect_ratio / choice_style / font_family 等の per-game 設定の
   // 供給元でもある (#284 S1)。これらは作品単位の設定なので **エントリ MD に従う**。
-  // サブ MD 側の RPG シーン・frontmatter 設定は採用しない（未対応）。
+  // サブ MD 側の frontmatter 設定は採用しない。RPG シーンも既定では採用しないが、
+  // `?scene=` で名指しされた RPG シーンだけは対象 doc から導出する (#1284、下記 deepLinkRpgScene)。
   const [doc, setDoc] = useState<EventDocument | null>(null)
   // allScenes: 全 .md（エントリ + 各シナリオ）の全シーンを連結したもの (#284)。
   // NovelPlayer に jumpSceneIndex= で渡すと NovelRenderer.allScenes が埋まり、
@@ -196,6 +197,15 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
   // 制限なし＝通常のハブ経由フロー（listScripts 不能の単一ファイルフォールバックも、
   // 元々ファイルをまたげないため null のままでよい）。
   const [confinedSceneIds, setConfinedSceneIds] = useState<string[] | null>(null)
+  // `?scene=` が RPG シーンを名指しした場合の RPG 導出対象 (#1284)。そのシーンを含む
+  // doc（エントリとは限らない）と sceneId を保持する。null（未指定・ノベルシーン指定・
+  // 未解決）は従来どおりエントリ doc の最初の RPG シーンから導出する。設定されるのは
+  // ロード中の非同期継続内で、setStartSceneId と同じタイミング（loading=false の
+  // 最初のレンダー時点で確定済み）。
+  const [deepLinkRpgScene, setDeepLinkRpgScene] = useState<{
+    doc: EventDocument
+    sceneId: string
+  } | null>(null)
   // 初期入場の結果を HUD に出す (#734)。`?debug_scene=` の解決は NovelPlayer の初期入場
   // （`startFrom` の遅延ロード）が行うので、ここでは結果の通知を受けて1行足すだけ。
   const handleInitialEntry = useCallback(
@@ -417,6 +427,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
       setLoadDebugInfo([])
       setStartSceneId(null)
       setConfinedSceneIds(null)
+      setDeepLinkRpgScene(null)
       sortedPlayablePathsRef.current = []
       scriptInfoByPathRef.current = new Map()
       allScriptsRef.current = []
@@ -530,6 +541,13 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           const resolvedStartSceneId =
             sceneParam && entryScenes.some((s) => s.id === sceneParam) ? sceneParam : null
           setStartSceneId(resolvedStartSceneId)
+          // #1284: 単一ファイルでも、`?scene=` が RPG シーンを名指しすればそのシーンを
+          // RPG 導出対象にする（クロスファイル解決はできないため entry 内に限る）。
+          const singleRpgDeepLink =
+            resolvedStartSceneId && findRpgSceneIndex(entryDoc, resolvedStartSceneId)
+              ? { doc: entryDoc, sceneId: resolvedStartSceneId }
+              : null
+          setDeepLinkRpgScene(singleRpgDeepLink)
           setLoadDebugInfo([
             'mode: single script fallback',
             `entry: ${singlePath}`,
@@ -542,6 +560,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
                   `scene param: ${sceneParam} → ${resolvedStartSceneId ? 'resolved' : 'not found (fallback to entry)'}`,
                 ]
               : []),
+            ...(singleRpgDeepLink ? [`rpg scene: ${singleRpgDeepLink.sceneId} → deep link`] : []),
           ])
           return
         }
@@ -609,6 +628,31 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
         }
         setStartSceneId(resolvedStartSceneId)
 
+        // #1284: `?scene=` が RPG シーンを名指しした場合は、そのシーンを含む doc を
+        // RPG 導出元にする。対象 doc はエントリとは限らず、#386 の事前解決で
+        // loadedDocsRef にロード済みのものから探す。探索順は buildSceneIndex と
+        // 同じ規則（エントリ先頭 + sortedPaths 順）に揃え、シーン ID が万一重複した
+        // 場合も索引側の先勝ちと一致させる（前提はグローバル一意）。名指しが
+        // ノベルシーン／未解決の場合は null のままで、RPG 導出は従来どおり
+        // エントリ doc の最初の RPG シーンになる。
+        let rpgDeepLink: { doc: EventDocument; sceneId: string } | null = null
+        if (resolvedStartSceneId) {
+          const orderedDocs: EventDocument[] = [
+            entryDoc,
+            ...sortedPaths
+              .filter((p) => p !== entryPath)
+              .map((p) => loadedDocsRef.current.get(p))
+              .filter((d): d is EventDocument => d != null),
+          ]
+          for (const loadedDoc of orderedDocs) {
+            if (findRpgSceneIndex(loadedDoc, resolvedStartSceneId)) {
+              rpgDeepLink = { doc: loadedDoc, sceneId: resolvedStartSceneId }
+              break
+            }
+          }
+        }
+        setDeepLinkRpgScene(rpgDeepLink)
+
         // confinement（在圏）一覧 (#386)。対象 sceneId が属する doc 自身の sceneId 一覧に
         // 限定する（entry/hub 自身は候補から除外・修正2）。これにより NovelRenderer.jumpToScene
         // がこの集合外（hub・他ファイル）への choice ジャンプを終劇として扱い、単独埋め込みに
@@ -654,6 +698,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
                 `scene param: ${sceneParam} → ${resolvedStartSceneId ? 'resolved' : 'not found (fallback to entry)'}`,
               ]
             : []),
+          ...(rpgDeepLink ? [`rpg scene: ${rpgDeepLink.sceneId} → deep link`] : []),
           `events: ${flattenDocumentEvents(entryDoc).length}`,
         ])
       } catch (e) {
@@ -682,15 +727,30 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
   // クロスファイルのジャンプ索引は別建ての allScenes（jumpSceneIndex=）で供給する。
   const novelEvents = useMemo(() => (doc ? flattenDocumentEvents(doc) : []), [doc])
 
-  // RPG シーン（最初の RPG シーンのみ採用 — 編集と違いプレイヤーは選択 UI を出さない）。
-  // #284 S1: RPG 判定は **エントリ doc 限定**。サブ MD に RPG シーンがあっても拾わない（未対応）。
-  const rpgScenePos = useMemo(() => (doc ? findRpgSceneIndex(doc) : null), [doc])
+  // RPG シーン（既定は最初の RPG シーンのみ採用 — 編集と違いプレイヤーは選択 UI を出さない）。
+  // #284 S1: RPG 判定は **エントリ doc 限定**が既定。ただし #1284 で、`?scene=` が
+  // RPG シーンを名指しした場合だけ、そのシーンを含む doc（サブ MD を含む）を導出元に
+  // して当該シーンを採用する。frontmatter 等の per-game 設定は引き続きエントリ doc に
+  // 従う（RPGPlayer への dialogStyle 転送など）。
+  const rpgSourceDoc = deepLinkRpgScene?.doc ?? doc
+  const rpgScenePos = useMemo(() => {
+    if (!rpgSourceDoc) return null
+    return deepLinkRpgScene
+      ? findRpgSceneIndex(rpgSourceDoc, deepLinkRpgScene.sceneId)
+      : findRpgSceneIndex(rpgSourceDoc)
+  }, [rpgSourceDoc, deepLinkRpgScene])
   const rpgProject: RPGProject | null = useMemo(() => {
-    if (!doc || !rpgScenePos) return null
+    if (!rpgSourceDoc || !rpgScenePos) return null
     const sceneId =
-      doc.chapters[rpgScenePos.chapterIndex]?.scenes[rpgScenePos.sceneIndex]?.id ?? undefined
-    return rpgProjectFromDoc(doc, sceneId, projectName)
-  }, [doc, rpgScenePos, projectName])
+      rpgSourceDoc.chapters[rpgScenePos.chapterIndex]?.scenes[rpgScenePos.sceneIndex]?.id ??
+      undefined
+    return rpgProjectFromDoc(rpgSourceDoc, sceneId, projectName)
+  }, [rpgSourceDoc, rpgScenePos, projectName])
+  // RPG 前ノベル (#1277) の切り出し位置は常にエントリ doc の既定 RPG シーン基準にする。
+  // deep-link 時は showPreRpgNovel 自体が無効（startSceneId 非 null）だが、rpgScenePos
+  // （対象 doc 内の位置）をエントリ doc に当てると無関係な位置で切り出してしまうため、
+  // 位置は分け持ちする。
+  const defaultRpgScenePos = useMemo(() => (doc ? findRpgSceneIndex(doc) : null), [doc])
 
   // RPG シーンより前のノベルパート (#1277、#1070 の片道ハンドオフ)。
   // 再生可能なノベルイベントが RPG シーンより前にあれば、まず NovelPlayer で
@@ -698,8 +758,8 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
   // (?scene=) / debug 起点では従来どおり即 RPGPlayer。RPG シーン後のノベル
   // シーン（エンディング等）への復帰は #1070 本体で扱う（本対応の対象外）。
   const preRpgEvents = useMemo(
-    () => (doc && rpgScenePos ? collectPreRpgNovelEvents(doc, rpgScenePos) : []),
-    [doc, rpgScenePos]
+    () => (doc && defaultRpgScenePos ? collectPreRpgNovelEvents(doc, defaultRpgScenePos) : []),
+    [doc, defaultRpgScenePos]
   )
   const [preRpgDone, setPreRpgDone] = useState(false)
   useEffect(() => {

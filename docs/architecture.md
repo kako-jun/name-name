@@ -204,8 +204,10 @@ basename が `script.md`** のもの（無ければ先頭）を選ぶ。
 
 `listScripts` 不在・失敗時は単一 `script.md` 再生へフォールバックする。このフォールバックは一覧 `sha` が
 無いため IndexedDB cache 対象外。シーン ID は全 .md でグローバル一意が前提（`findSceneById` 先勝ち・
-重複は warn）。なおエントリ doc のみが RPG 判定・`aspect_ratio`/`choice_style`/`font_family`/
-`font_size`/`dialog_style`/`protagonist` の供給元（サブ MD の RPG シーンは未対応）。
+重複は warn）。なおエントリ doc のみが `aspect_ratio`/`choice_style`/`font_family`/
+`font_size`/`dialog_style`/`protagonist` の供給元。RPG 判定も既定ではエントリ doc の最初の
+RPG シーンだが、`?scene=` が RPG シーンを名指しした場合だけ、そのシーンを含む doc
+（サブ MD を含む）から当該シーンの RPG プロジェクトを導出する (#1284)。
 
 **エディタのプレビューでのファイル横断ジャンプ（#778）**: エディタ（`EditorScreen`）のプレビューも、他の .md のシーンへの
 `[ジャンプ:]`・選択肢を `PlayerScreen` と同じ遅延ロードで解決する。遅延ロードの規則（sceneId から候補 MD を推定 →
@@ -244,6 +246,10 @@ basename が `script.md`** のもの（無ければ先頭）を選ぶ。
 
 `PlayerScreen` が `?scene=` を読み、対象 sceneId が属する script を（上記の missing scene
 resolver 経由で）事前解決・ロードしてから `NovelPlayer` に `initialSceneId` として渡す。
+対象が RPG シーン（RpgMap を含むシーン）の場合は `NovelPlayer` ではなく、そのシーンを
+含む doc から導出した RPG プロジェクトで `RPGPlayer` を直接開始する (#1284。ノベル
+パートは挟まない)。対象が RPG シーンでない／見つからない場合は従来どおりの解決・
+フォールバックになる。
 
 `?debug_scene=` の遅延ロードは `PlayerScreen` では事前解決しない（#734 PR2。#726 の事前解決は撤去した）。
 `NovelRenderer.startFrom` が新規開始専用の Promise 版になり、`jumpToScene` と同じ遅延ロードの解決口

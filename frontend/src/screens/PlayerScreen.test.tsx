@@ -1449,6 +1449,256 @@ describe('PlayerScreen', () => {
     expect(screen.queryByTestId('novel-player')).toBeNull()
   })
 
+  // --- #1284: `?scene=` で RPG シーン（サブ MD 含む）を直接開く ---
+  //
+  // エントリ = ノベル opening + RPG シーン2つ（town-a 幅3 / town-b 幅4）、
+  // サブ MD (dq-town.md) = マスター定義シーン dq-data + RPG シーン dq-town（幅5・Raycast）
+  // という friday-1930 + dq-town.md 相当の構成で、`?scene=` の RPG 選択を検証する。
+  // RPGPlayer へ渡る gameData（RPGProject）を rpgPlayerProps 経由で観測する。
+  describe('#1284: ?scene= で RPG シーンを直接開く', () => {
+    beforeEach(() => {
+      window.history.pushState({}, '', '/')
+    })
+    afterEach(() => {
+      window.history.pushState({}, '', '/')
+    })
+
+    const rpgMapEvent = (width: number) => ({
+      RpgMap: {
+        width,
+        height: 2,
+        tile_size: 16,
+        tiles: Array.from({ length: 2 }, () => Array.from({ length: width }, () => 0)),
+        wall_heights: null,
+        floor_heights: null,
+        ceiling_heights: null,
+        encounter_rate: null,
+        encounter_groups: null,
+      },
+    })
+
+    const entryDoc = {
+      engine: 'name-name',
+      chapters: [
+        {
+          number: 1,
+          title: 'entry chapter',
+          hidden: false,
+          default_bgm: null,
+          scenes: [
+            {
+              id: 'opening',
+              title: 'opening',
+              view: 'TopDown',
+              events: [{ Narration: { text: ['1930年代、とある町。'] } }],
+            },
+            {
+              id: 'town-a',
+              title: 'town a',
+              view: 'TopDown',
+              events: [rpgMapEvent(3)],
+            },
+            {
+              id: 'town-b',
+              title: 'town b',
+              view: 'TopDown',
+              events: [rpgMapEvent(4)],
+            },
+          ],
+        },
+      ],
+    }
+
+    const dqDoc = {
+      engine: 'name-name',
+      chapters: [
+        {
+          number: 1,
+          title: 'dq chapter',
+          hidden: false,
+          default_bgm: null,
+          scenes: [
+            {
+              id: 'dq-data',
+              title: 'dq data',
+              view: 'TopDown',
+              events: [{ Monster: { id: 'dqslime', name: 'DQスライム' } }],
+            },
+            {
+              id: 'dq-town',
+              title: 'dq town',
+              view: 'Raycast',
+              events: [
+                rpgMapEvent(5),
+                { PlayerStart: { x: 1, y: 1, direction: 'Down' } },
+                {
+                  Npc: {
+                    id: 'dq-guide',
+                    name: 'ガイド',
+                    x: 2,
+                    y: 1,
+                    color: '#88ccff',
+                    message: ['dq の町へようこそ。'],
+                    sprite: null,
+                    frames: null,
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+
+    function mockDqProject() {
+      listProjectsMock.mockResolvedValue([
+        { name: 'friday-1930', title: 'Friday 19:30', repo: 'kako-jun/friday-1930' },
+      ])
+      listScriptsMock.mockResolvedValue([
+        { path: 'script.md', sha: 's0', size: 1, title: null, hidden: false },
+        { path: 'dq-town.md', sha: 's1', size: 1, title: null, hidden: false },
+      ])
+      getContentsMock.mockImplementation(async (_name: string, path: string) => ({
+        path,
+        sha: 'x',
+        content: path,
+      }))
+      parseMarkdownMock.mockImplementation(async (md: string) => {
+        if (md === 'dq-town.md') return dqDoc
+        if (md === 'script.md') return entryDoc
+        return { engine: 'name-name', chapters: [] }
+      })
+    }
+
+    function lastRpgGameData(): {
+      map: { width: number }
+      view: string
+      monsters: Record<string, unknown>
+      npcs: unknown[]
+    } {
+      const calls = rpgPlayerProps.mock.calls
+      const lastCall = calls[calls.length - 1]
+      expect(lastCall).toBeDefined()
+      return (lastCall[0] as { gameData: never }).gameData
+    }
+
+    it('?scene=dq-town: サブ MD の RPG シーンを直接 RPGPlayer で開く（その doc のマスター・NPC が適用され、ノベルは挟まない）', async () => {
+      window.history.pushState({}, '', '?scene=dq-town')
+      mockDqProject()
+      render(
+        <PlayerScreen projectName="friday-1930" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+
+      await waitFor(() => {
+        expect(screen.getByTestId('rpg-player')).toBeInTheDocument()
+      })
+      // ノベル（opening）もタイトルも挟まず直接 RPG に入る
+      expect(screen.queryByTestId('novel-player')).toBeNull()
+      expect(screen.getByTestId('rpg-player')).toHaveAttribute('data-view', 'raycast')
+      const gameData = lastRpgGameData()
+      // dq-town のマップ（幅5）が選ばれている（エントリの town-a 幅3 ではない）
+      expect(gameData.map.width).toBe(5)
+      expect(gameData.view).toBe('raycast')
+      // dq-town.md 自身のマスター定義・NPC が適用される
+      expect(Object.keys(gameData.monsters)).toEqual(['dqslime'])
+      expect(gameData.npcs).toHaveLength(1)
+    })
+
+    it('?scene=town-b: エントリ doc の2番目の RPG シーンが選ばれる（最初の RPG シーンではない）', async () => {
+      window.history.pushState({}, '', '?scene=town-b')
+      mockDqProject()
+      render(
+        <PlayerScreen projectName="friday-1930" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+
+      await waitFor(() => {
+        expect(screen.getByTestId('rpg-player')).toBeInTheDocument()
+      })
+      expect(screen.queryByTestId('novel-player')).toBeNull()
+      expect(lastRpgGameData().map.width).toBe(4)
+    })
+
+    it('?scene=<存在しない>: 従来挙動にフォールバックし、RPG 前ノベルから始まる', async () => {
+      window.history.pushState({}, '', '?scene=no-such-scene')
+      mockDqProject()
+      render(
+        <PlayerScreen projectName="friday-1930" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+
+      await waitFor(() => {
+        expect(screen.getByTestId('novel-player')).toBeInTheDocument()
+      })
+      expect(screen.queryByTestId('rpg-player')).toBeNull()
+      // opening の 1 イベントだけが RPG 前ノベルとして渡る (#1277 の既定経路)
+      expect(screen.getByTestId('novel-player')).toHaveAttribute('data-event-count', '1')
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it('?scene= 未指定: 従来どおり RPG 前ノベル → 最初の RPG シーン (town-a) へ進む (#1277 回帰)', async () => {
+      mockDqProject()
+      render(
+        <PlayerScreen projectName="friday-1930" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+
+      await waitFor(() => {
+        expect(screen.getByTestId('novel-player')).toBeInTheDocument()
+      })
+      expect(screen.queryByTestId('rpg-player')).toBeNull()
+      const novelProps = novelPlayerProps.mock.lastCall?.[0] as {
+        onStoryEndedChange?: (ended: boolean) => void
+      }
+      await act(async () => {
+        novelProps.onStoryEndedChange?.(true)
+      })
+      await waitFor(() => {
+        expect(screen.getByTestId('rpg-player')).toBeInTheDocument()
+      })
+      // ハンドオフ先はエントリの最初の RPG シーン town-a（幅3）
+      expect(lastRpgGameData().map.width).toBe(3)
+    })
+
+    it('?scene=opening: RPG を含む作品でノベルシーンを名指しした場合は従来どおり（deep-link 扱いで RPG 前ノベルを挟まず、最初の RPG シーンを直接開く）', async () => {
+      window.history.pushState({}, '', '?scene=opening')
+      mockDqProject()
+      render(
+        <PlayerScreen projectName="friday-1930" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+
+      await waitFor(() => {
+        expect(screen.getByTestId('rpg-player')).toBeInTheDocument()
+      })
+      expect(screen.queryByTestId('novel-player')).toBeNull()
+      // 名指しがノベルシーンなので RPG 導出は従来どおりエントリの最初の RPG シーン town-a（幅3）
+      expect(lastRpgGameData().map.width).toBe(3)
+    })
+
+    it('listScripts 失敗（単一ファイルフォールバック）でも ?scene=town-b でエントリ内の2番目の RPG シーンが選ばれる', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      window.history.pushState({}, '', '?scene=town-b')
+      listProjectsMock.mockResolvedValue([
+        { name: 'friday-1930', title: 'Friday 19:30', repo: 'kako-jun/friday-1930' },
+      ])
+      listScriptsMock.mockRejectedValue(new Error('listScripts unavailable'))
+      getContentsMock.mockResolvedValue({
+        path: 'script.md',
+        sha: 'sha-entry',
+        content: 'script.md',
+      })
+      parseMarkdownMock.mockImplementation(async (md: string) =>
+        md === 'script.md' ? entryDoc : { engine: 'name-name', chapters: [] }
+      )
+      render(
+        <PlayerScreen projectName="friday-1930" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+
+      await waitFor(() => {
+        expect(screen.getByTestId('rpg-player')).toBeInTheDocument()
+      })
+      expect(screen.queryByTestId('novel-player')).toBeNull()
+      expect(lastRpgGameData().map.width).toBe(4)
+    })
+  })
+
   describe('一枚絵フィールド作品の分岐 (#1135)', () => {
     const docOf = (events: unknown[]) => ({
       engine: 'name-name',
