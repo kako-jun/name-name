@@ -130,6 +130,7 @@ export class TopDownRenderer {
       width: this.screenWidth,
       height: this.screenHeight,
       resolution: this.app.renderer.resolution,
+      canvas: this.app.canvas,
     }
   })
   private detachTouchInput: (() => void) | null = null
@@ -356,6 +357,7 @@ export class TopDownRenderer {
 
   /** ゲームデータを読み込んで描画を開始する */
   load(gameData: RPGProject): void {
+    this.eventFlags.setScope(gameData.name)
     // 戦闘中に再 load されたら戦闘画面を畳む（古い onClosed が新しいマップの状態を上書きしないよう強制終了）
     this.closeBattle()
     // 状態リセット

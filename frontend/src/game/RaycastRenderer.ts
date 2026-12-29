@@ -187,6 +187,7 @@ export class RaycastRenderer {
       width: this.screenWidth,
       height: this.screenHeight,
       resolution: this.app.renderer.resolution,
+      canvas: this.app.canvas,
     }
   })
   /** load() で受け取ったプロジェクト全体。イベント・トリガー・脚本戦闘の参照に使う (#1080) */
@@ -530,6 +531,7 @@ export class RaycastRenderer {
   }
 
   load(gameData: RPGProject): void {
+    this.eventFlags.setScope(gameData.name)
     // 戦闘中に再 load されたら戦闘画面を畳む（古い onClosed が新しいマップの状態を上書きしないよう強制終了）
     this.closeBattle()
     this.dialogBox?.hide()

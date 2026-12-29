@@ -1223,6 +1223,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
       height: app.screen.height,
       scaled: true,
       resolution: app.renderer.resolution,
+      canvas: app.canvas,
     }),
     // 選択の音はほかの効果音と同じ「こうかおん」の段階 (0..5)
     () => (menuRuntime?.currentSettings.se ?? 4) / 5

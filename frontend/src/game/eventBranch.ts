@@ -9,6 +9,7 @@ import type { EventBranchHost, EventChoiceRequest } from './eventRunner'
 import { AudioManager } from './AudioManager'
 import { GameState } from './GameState'
 import type { BattleResult } from './loot'
+import { hasOwn } from './ownProperty'
 import type { FlagValue } from '../types'
 import { DIALOG_JUST_SHOWN_GUARD_MS, suppressNextTouchTap } from './touchInput'
 
@@ -19,6 +20,8 @@ export interface EventChoiceView {
   height: number
   scaled?: boolean
   resolution?: number
+  /** ホイールと touch-action を受け持つ canvas（長い選択肢のスクロール） */
+  canvas?: HTMLCanvasElement
 }
 
 /**
@@ -33,6 +36,8 @@ export class EventChoiceLayer {
   private colors: ChoiceChromeColors | undefined = undefined
   private assetBaseUrl = ''
   private seVolume: number | null = null
+  private canvas: HTMLCanvasElement | null = null
+  private touchActionBeforeScroll: string | null = null
 
   constructor(
     private readonly view: () => EventChoiceView | null,
@@ -68,8 +73,26 @@ export class EventChoiceLayer {
     if (this.overlay && !this.overlay.destroyed) return this.overlay
     const overlay = new ChoiceOverlay(0, 0)
     this.overlay = overlay
+    // スクロールできる間は縦ドラッグをブラウザに取られないようにする（ノベルと同じ、#434）
+    overlay.setOnScrollableChange((scrollable) => this.lockTouchAction(scrollable))
     if (this.assetBaseUrl) overlay.setAssetBaseUrl(this.assetBaseUrl)
     return overlay
+  }
+
+  private lockTouchAction(lock: boolean): void {
+    const style = this.canvas?.style
+    if (!style) return
+    if (lock) {
+      this.touchActionBeforeScroll ??= style.touchAction
+      style.touchAction = 'none'
+    } else if (this.touchActionBeforeScroll !== null) {
+      style.touchAction = this.touchActionBeforeScroll
+      this.touchActionBeforeScroll = null
+    }
+  }
+
+  private handleWheel = (e: WheelEvent): void => {
+    if (this.request && this.overlay?.handleWheel(e.deltaY)) e.preventDefault()
   }
 
   private ensureAudio(): AudioManager {
@@ -97,6 +120,8 @@ export class EventChoiceLayer {
     overlay.setChromeColors(this.colors)
     view.parent.addChild(overlay)
     this.request = request
+    this.canvas = view.canvas ?? null
+    this.canvas?.addEventListener('wheel', this.handleWheel, { passive: false })
     overlay.show(
       request.options,
       (jump) => {
@@ -114,11 +139,15 @@ export class EventChoiceLayer {
 
   hide(): void {
     this.request = null
+    this.canvas?.removeEventListener('wheel', this.handleWheel)
     const overlay = this.overlay
     // ホストの破棄で先に壊れていることがある
-    if (!overlay || overlay.destroyed) return
-    overlay.hide()
-    overlay.parent?.removeChild(overlay)
+    if (overlay && !overlay.destroyed) {
+      overlay.hide()
+      overlay.parent?.removeChild(overlay)
+    }
+    this.lockTouchAction(false)
+    this.canvas = null
   }
 
   /** 画面の大きさが変わったら作り直す */
@@ -144,8 +173,13 @@ export class EventChoiceLayer {
   }
 }
 
-/** `[イベント]` のフラグの保存キーの頭。once の記録 (`name-name-trigger-done-…`) と同じく作品で分けず、消す操作も無い */
+/** `[イベント]` のフラグの保存キーの頭 */
 export const EVENT_FLAG_KEY_PREFIX = 'name-name-event-flag-'
+
+/** 作品（`RPGProject.name`）とフラグ名ごとの保存キー。消す操作は無い */
+export function eventFlagKey(project: string, name: string): string {
+  return `${EVENT_FLAG_KEY_PREFIX}${encodeURIComponent(project)}/${name}`
+}
 
 function isFlagValue(v: unknown): v is FlagValue {
   if (typeof v !== 'object' || v === null) return false
@@ -161,30 +195,50 @@ function isFlagValue(v: unknown): v is FlagValue {
 
 /**
  * 見下ろし型・レイキャストのイベントのフラグ。once の記録と同じく localStorage に残す
- * （once だけ残ってフラグが消えると進行できなくなる）。`fromJSON` で渡された値（ノベルからの引き継ぎ）は保存値より優先する
+ * （once だけ残ってフラグが消えると進行できなくなる）。`fromJSON` で渡されるノベルの値は、同じ名前の保存値
+ * （物語の順で後に立った値）があればそちらが優先で、保存に無い名前にだけ効く
  */
 export class EventFlags extends GameState {
+  private project = ''
+  private initial: Record<string, FlagValue> = {}
+
+  /** 読み込んだ作品。保存はこの作品の分だけを読み書きする */
+  setScope(project: string): void {
+    if (project === this.project) return
+    this.project = project
+    this.clear()
+  }
+
+  override fromJSON(data: Record<string, FlagValue>): void {
+    this.initial = { ...data }
+    this.clear()
+  }
+
   override setFlag(name: string, value: FlagValue): void {
     super.setFlag(name, value)
     try {
-      localStorage.setItem(EVENT_FLAG_KEY_PREFIX + name, JSON.stringify(value))
+      localStorage.setItem(eventFlagKey(this.project, name), JSON.stringify(value))
     } catch {
       // 保存できない環境ではメモリだけで持つ
     }
   }
 
   override checkFlag(name: string): boolean {
-    if (this.getFlag(name) === undefined) this.restore(name)
+    if (this.getFlag(name) === undefined) {
+      const value = this.stored(name) ?? (hasOwn(this.initial, name) ? this.initial[name] : null)
+      if (value) super.setFlag(name, value)
+    }
     return super.checkFlag(name)
   }
 
-  private restore(name: string): void {
+  private stored(name: string): FlagValue | null {
     try {
-      const text = localStorage.getItem(EVENT_FLAG_KEY_PREFIX + name)
+      const text = localStorage.getItem(eventFlagKey(this.project, name))
       const value: unknown = text === null ? null : JSON.parse(text)
-      if (isFlagValue(value)) super.setFlag(name, value)
+      return isFlagValue(value) ? value : null
     } catch {
       // 壊れた保存値は無いものとする
+      return null
     }
   }
 }

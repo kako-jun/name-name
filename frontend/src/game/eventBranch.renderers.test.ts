@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Container } from 'pixi.js'
 import { AudioManager } from './AudioManager'
 import { ChoiceOverlay } from './ChoiceOverlay'
-import { EVENT_FLAG_KEY_PREFIX } from './eventBranch'
+import { EventChoiceLayer, eventFlagKey } from './eventBranch'
 import type { EventRunner, NpcMover } from './eventRunner'
 import { RaycastRenderer } from './RaycastRenderer'
 import { TopDownRenderer } from './TopDownRenderer'
@@ -131,16 +131,23 @@ describe.each([
 
   it('壊れた保存値は無いものとして扱う', () => {
     for (const broken of ['{', '{"Bool":"yes"}', 'true', 'null']) {
-      localStorage.setItem(EVENT_FLAG_KEY_PREFIX + 'f', broken)
+      localStorage.setItem(eventFlagKey('t', 'f'), broken)
       expect(first(make(Renderer)), broken).toBe('終')
     }
   })
 
-  it('ノベルから渡ったフラグは保存値より優先する', () => {
-    localStorage.setItem(EVENT_FLAG_KEY_PREFIX + 'f', '{"Bool":false}')
+  it('同じ名前の保存値はノベルから渡ったフラグより優先し、保存に無い名前はノベルの値', () => {
     expect(first(make(Renderer, {}, { f: { Bool: true } }))).toBe('立っている')
-    localStorage.setItem(EVENT_FLAG_KEY_PREFIX + 'f', '{"Bool":true}')
-    expect(first(make(Renderer, {}, { f: { Bool: false } }))).toBe('終')
+    localStorage.setItem(eventFlagKey('t', 'f'), '{"Bool":false}')
+    expect(first(make(Renderer, {}, { f: { Bool: true } }))).toBe('終')
+    localStorage.setItem(eventFlagKey('t', 'f'), '{"Bool":true}')
+    expect(first(make(Renderer, {}, { f: { Bool: false } }))).toBe('立っている')
+  })
+
+  it('別の作品の保存値は混ざらない', () => {
+    make(Renderer).eventRunner.run([{ type: 'Flag', name: 'f', value: { Bool: true } }])
+    expect(first(make(Renderer, { name: 'other' }))).toBe('終')
+    expect(first(make(Renderer))).toBe('立っている')
   })
 
   it('戦闘結果の フラグ= が直後の [条件:] に効く', async () => {
@@ -202,5 +209,39 @@ describe('RaycastRenderer: NPC の選択肢', () => {
     expect(i.inputLocked).toBe(true)
     i.handleKeyDown(enter())
     expect(i.inputLocked).toBe(false)
+  })
+})
+
+describe('EventChoiceLayer のスクロール', () => {
+  const view = (canvas: HTMLCanvasElement) => ({
+    parent: new Container(),
+    width: 400,
+    height: 120,
+    canvas,
+  })
+  const request = {
+    options: Array.from({ length: 8 }, (_, i) => ({ text: `${i}`, jump: `${i}` })),
+    columns: null,
+    locked: [] as boolean[],
+    cleared: [] as boolean[],
+    onSelect: () => true,
+  }
+  const wheel = () => new WheelEvent('wheel', { deltaY: 100, cancelable: true })
+
+  it('長い選択肢の間だけ touch-action を止めてホイールを使い、閉じると戻す', () => {
+    const canvas = document.createElement('canvas')
+    canvas.style.touchAction = 'pan-y'
+    const layer = new EventChoiceLayer(() => view(canvas))
+    layer.show(request)
+    expect(canvas.style.touchAction).toBe('none')
+    const during = wheel()
+    canvas.dispatchEvent(during)
+    expect(during.defaultPrevented).toBe(true)
+    layer.hide()
+    expect(canvas.style.touchAction).toBe('pan-y')
+    const after = wheel()
+    canvas.dispatchEvent(after)
+    expect(after.defaultPrevented).toBe(false)
+    layer.destroy()
   })
 })

@@ -363,8 +363,9 @@ function withChromeColors(theme: ChoiceTheme, c: ChoiceChromeColors): ChoiceThem
     borderCleared: light,
     textColor: c.text,
     textReadColor: c.text,
-    textLockedColor: mid,
-    textClearedColor: light,
+    // 中間色の文字は背景の上で読めないので明るい色にし、選べないことは枠の色で示す
+    textLockedColor: light,
+    textClearedColor: c.text,
     shadowAlpha: 0,
   }
 }
@@ -426,6 +427,8 @@ interface FocusableChoiceEntry {
   locked: boolean
   row: number
   col: number
+  /** 色を差し替えているときのフォーカス表示（塗りと文字色を反転する） */
+  paint?: (focused: boolean) => void
 }
 
 export class ChoiceOverlay extends Container {
@@ -894,12 +897,26 @@ export class ChoiceOverlay extends Container {
       // 独立した仕組みで、show() 直後は未描画（clear() 済み = 何も見えない）。
       const focusRing = new Graphics()
       buttonContainer.addChild(focusRing)
+      const chrome = this.chromeColors
+      const paint = chrome
+        ? (focused: boolean) => {
+            bg.clear()
+            this.drawButton(
+              bg,
+              theme,
+              focused ? chrome.frame : normalVisual.fill,
+              focused ? chrome.frame : normalVisual.border
+            )
+            label.style.fill = focused ? chrome.bg : normalVisual.text
+          }
+        : undefined
       this.choiceEntries.push({
         container: buttonContainer,
         focusRing,
         locked: isLocked,
         row,
         col,
+        paint,
       })
 
       // pivot を中央に動かしたため、ボタン中心を所定位置（region 指定時はその中心）に置く
@@ -909,6 +926,7 @@ export class ChoiceOverlay extends Container {
         : startY + row * (this.layoutButtonHeight + BUTTON_GAP) + this.layoutButtonHeight / 2
 
       buttonContainer.on('pointerover', () => {
+        label.style.fill = normalVisual.text
         const hoverVisual = resolveChoiceVisual(theme, alreadyRead, true, isLocked, isCleared)
         bg.clear()
         this.drawButton(bg, theme, hoverVisual.fill, hoverVisual.border)
@@ -923,6 +941,8 @@ export class ChoiceOverlay extends Container {
       buttonContainer.on('pointerout', () => {
         bg.clear()
         this.drawButton(bg, theme, normalVisual.fill, normalVisual.border)
+        if (this.keyboardNavActive && this.choiceEntries[this.focusedIndex]?.paint === paint)
+          paint?.(true)
         buttonContainer.scale.set(1)
         if (this.lastHoverIdx === i) {
           this.lastHoverIdx = null
@@ -1130,23 +1150,31 @@ export class ChoiceOverlay extends Container {
     if (this.keyboardNavActive) return
     this.keyboardNavActive = true
     const current = this.choiceEntries[this.focusedIndex]
-    if (current) this.drawFocusRing(current.focusRing)
+    if (current) this.showFocus(current)
   }
 
   private setFocusedIndex(index: number): void {
     if (index === this.focusedIndex) return
     const prev = this.choiceEntries[this.focusedIndex]
-    if (prev) prev.focusRing.clear()
+    if (prev) {
+      prev.focusRing.clear()
+      prev.paint?.(false)
+    }
     this.focusedIndex = index
     const next = this.choiceEntries[this.focusedIndex]
     if (next) {
       // #639: マウス/タップ操作だけで進めているユーザーには一切見せない。過去にキーボード
       // 操作（Tab/矢印）でフォーカス移動したことがある（= keyboardNavActive）場合だけ描画する。
       if (this.keyboardNavActive) {
-        this.drawFocusRing(next.focusRing)
+        this.showFocus(next)
       }
       this.scrollFocusedIntoView(next.row)
     }
+  }
+
+  private showFocus(entry: FocusableChoiceEntry): void {
+    entry.paint?.(true)
+    this.drawFocusRing(entry.focusRing)
   }
 
   private drawFocusRing(g: Graphics): void {
@@ -1158,7 +1186,7 @@ export class ChoiceOverlay extends Container {
       this.layoutButtonHeight + FOCUS_RING_INSET * 2,
       this.currentTheme.radius + FOCUS_RING_INSET
     )
-    g.stroke({ color: this.chromeColors?.bands[0] ?? COLOR_FOCUS_RING, width: FOCUS_RING_WIDTH })
+    g.stroke({ color: this.chromeColors?.bg ?? COLOR_FOCUS_RING, width: FOCUS_RING_WIDTH })
   }
 
   /**

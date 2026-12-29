@@ -93,6 +93,16 @@ export const MAX_JUMP_DEPTH = 32
 /** `次=` の分岐の連鎖の上限（イベント → 戦闘 → 次のイベント → 戦闘 … が際限なく続くのを止める安全弁） */
 export const MAX_BATTLE_BRANCH_DEPTH = 32
 
+/** 先頭から続く `[フラグ:]` `[条件:]` `[仲間配置:]`（`[条件:]` の中も）に `[仲間配置:]` があるか */
+function startsWithPartyPlace(commands: readonly EventCommand[]): boolean {
+  for (const c of commands) {
+    if (c.type === 'PartyPlace') return true
+    if (c.type === 'Condition' && startsWithPartyPlace(c.commands)) return true
+    if (c.type !== 'Flag' && c.type !== 'Condition') return false
+  }
+  return false
+}
+
 export class EventRunner {
   private queue: EventCommand[] = []
   private running = false
@@ -203,6 +213,7 @@ export class EventRunner {
 
     if (cmd.type === 'Dialog') {
       this.jumpDepth = 0
+      this.branchDepth = 0
       const name = cmd.character ?? ''
       const text = cmd.text.join('\n')
       this.dialogBox.show(name, text, undefined)
@@ -212,6 +223,7 @@ export class EventRunner {
 
     if (cmd.type === 'Narration') {
       this.jumpDepth = 0
+      this.branchDepth = 0
       const text = cmd.text.join('\n')
       this.dialogBox.show('', text, undefined)
       // advance() 呼び出し待ち（step は advance() で続く）
@@ -294,6 +306,7 @@ export class EventRunner {
       return
     }
     this.jumpDepth = 0
+    this.branchDepth = 0
     this.choosing = true
     const gen = this.generation
     host.showChoice({
@@ -364,10 +377,25 @@ export class EventRunner {
   }
 
   /** `[場面移動:]` の直後に続く `[仲間配置:]` は、暗転が明ける前に置く (#1269) */
-  private placeAhead(): void {
-    while (this.queue[0]?.type === 'PartyPlace') {
-      const cmd = this.queue.shift() as Extract<EventCommand, { type: 'PartyPlace' }>
-      this.partyHost?.placeParty(cmd.members)
+  /**
+   * `[場面移動:]` の直後に続く `[フラグ:]` `[条件:]` `[仲間配置:]` を先に処理する (#1269 / #1069)。
+   * `place` が false（移らなかった）なら配置だけを捨てる。処理した命令はキューから除くので二重には効かない
+   */
+  private placeAhead(place: boolean): void {
+    for (;;) {
+      const cmd = this.queue[0]
+      if (cmd?.type === 'PartyPlace') {
+        this.queue.shift()
+        if (place) this.partyHost?.placeParty(cmd.members)
+      } else if (cmd?.type === 'Flag' && this.branchHost) {
+        this.queue.shift()
+        this.branchHost.setFlag(cmd.name, cmd.value)
+      } else if (cmd?.type === 'Condition' && this.branchHost) {
+        this.queue.shift()
+        if (this.branchHost.checkFlag(cmd.flag)) this.queue.unshift(...cmd.commands)
+      } else {
+        return
+      }
     }
   }
 
@@ -383,18 +411,18 @@ export class EventRunner {
     }
     const gen = this.generation
     // 直後の [仲間配置:] は移った先の座標。着かなかった（中止・移動しない）ときは元の場面に置かず捨てる
-    const placing = this.queue[0]?.type === 'PartyPlace'
+    const placing = startsWithPartyPlace(this.queue)
     let arrived = false
     const moved = placing
       ? host.moveScene(cmd.scene, cmd.x, cmd.y, cmd.direction, () => {
           if (gen !== this.generation || !this.running) return
           arrived = true
-          this.placeAhead()
+          this.placeAhead(true)
         })
       : host.moveScene(cmd.scene, cmd.x, cmd.y, cmd.direction)
     const next = (): void => {
       if (gen !== this.generation || !this.running) return
-      if (placing && !arrived) while (this.queue[0]?.type === 'PartyPlace') this.queue.shift()
+      if (placing && !arrived) this.placeAhead(false)
       this.step()
     }
     moved.then(next, (e: unknown) => {
