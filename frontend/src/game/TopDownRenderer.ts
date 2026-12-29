@@ -31,8 +31,12 @@ import {
 import { TouchMenuOverlay, DQ4_COMMANDS, type Dq4CommandId } from './TouchMenuOverlay'
 import { rollEncounter } from './encounter'
 import { EventRunner, type EventEmotionHost, type NpcMover } from './eventRunner'
-import { applyBattleFlags, createGameStateBranchHost, EventChoiceLayer } from './eventBranch'
-import { GameState } from './GameState'
+import {
+  applyBattleFlags,
+  createGameStateBranchHost,
+  EventFlags,
+  EventChoiceLayer,
+} from './eventBranch'
 import type { BattleScreen } from './BattleScreen'
 import type { BattleEntity } from './spellDsl'
 import type { BattleResult } from './loot'
@@ -116,7 +120,7 @@ export class TopDownRenderer {
   private eventRunner: EventRunner | null = null
   private inputLocked = false
   /** `[フラグ:]` などのフラグ (#1069)。`load()` をまたいで残る */
-  private readonly eventFlags = new GameState()
+  private readonly eventFlags = new EventFlags()
   /** `[選択]` の画面 (#1069) */
   private readonly eventChoice = new EventChoiceLayer(() => {
     if (!this.initialized) return null
@@ -291,6 +295,11 @@ export class TopDownRenderer {
     this.battleEndHandler = handler
   }
 
+  /** frontmatter `choice_style:`（`[選択]` の見た目） */
+  setChoiceStyle(style: string | null | undefined): void {
+    this.eventChoice.setStyle(style)
+  }
+
   /** ノベルパートで立てたフラグを引き継ぐ (#1069)。`load()` より前に呼ぶ */
   setInitialFlags(flags: Record<string, FlagValue>): void {
     this.eventFlags.fromJSON(flags)
@@ -342,6 +351,7 @@ export class TopDownRenderer {
   /** アセットのベース URL を設定する (#746)。`load()` より前に呼ぶ */
   setAssetBaseUrl(url: string | undefined): void {
     this.assetBaseUrl = url
+    this.eventChoice.setAssetBaseUrl(url)
   }
 
   /** ゲームデータを読み込んで描画を開始する */
@@ -423,9 +433,9 @@ export class TopDownRenderer {
    */
   applySettings(settings: { msPerChar: number; bgmVolume: number; seVolume: number }): void {
     this.dialogBox?.setMsPerChar(settings.msPerChar)
-    // BGM / SE は未実装。引数は将来用。
+    // BGM は未実装。引数は将来用。
     void settings.bgmVolume
-    void settings.seVolume
+    this.eventChoice.setSeVolume(settings.seVolume) // `[選択]` の音 (#1069)
   }
 
   /**
@@ -452,6 +462,7 @@ export class TopDownRenderer {
   /** リソース解放 */
   destroy(): void {
     this.closeBattle()
+    this.eventChoice.destroy()
     this.battleEffectsToken++ // 読み込み中の battle_effects の結果を捨てる (#941)
     this.resetEmotions() // 読み込み中の field_emotions の結果も捨てる (#943)
     window.removeEventListener('keydown', this.handleKeyDown)

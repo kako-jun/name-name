@@ -19,6 +19,32 @@ import { parseEncounterGroup } from '../game/enemyGroup'
 import { hasOwn } from '../game/ownProperty'
 import { autoTriggers } from './triggerRuntime'
 
+/** `[条件:]` の中と `[ジャンプ:]`・選択肢の行き先まで、書いた順で最初の `[戦闘:]`。循環は訪問済みで止める */
+function firstBattleIn(
+  commands: readonly EventCommand[],
+  events: ReadonlyMap<string, EventCommand[]>,
+  visited: Set<string>
+): string | undefined {
+  const follow = (name: string): string | undefined => {
+    if (visited.has(name)) return undefined
+    visited.add(name)
+    return firstBattleIn(events.get(name) ?? [], events, visited)
+  }
+  for (const c of commands) {
+    let found: string | undefined
+    if (c.type === 'Battle') return c.id
+    if (c.type === 'Condition') found = firstBattleIn(c.commands, events, visited)
+    else if (c.type === 'Jump') found = follow(c.target)
+    else if (c.type === 'Choice')
+      for (const o of c.options) {
+        found = follow(o.jump)
+        if (found !== undefined) break
+      }
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
 /**
  * 開始場面に入った直後に起こす `auto` のトリガー（書いた順）が最初に始める戦闘の id。無ければ undefined。
  * 判定は本番と同じ `autoTriggers`（once の記録は空・再開直後は起こさない）。脚本の読み込み・警告は本番側の仕事なので、ここでは何も警告しない
@@ -37,7 +63,8 @@ export function firstAutoBattleId(input: {
     resumedStart: input.resumedStart,
   })
   for (const t of fired) {
-    for (const c of input.events.get(t.event) ?? []) if (c.type === 'Battle') return c.id
+    const id = firstBattleIn(input.events.get(t.event) ?? [], input.events, new Set([t.event]))
+    if (id !== undefined) return id
   }
   return undefined
 }

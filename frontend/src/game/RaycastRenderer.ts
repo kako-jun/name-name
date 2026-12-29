@@ -72,8 +72,12 @@ import {
   type ScriptedBattleSetup,
 } from './fieldBattle'
 import { EventRunner, type NpcMover } from './eventRunner'
-import { applyBattleFlags, createGameStateBranchHost, EventChoiceLayer } from './eventBranch'
-import { GameState } from './GameState'
+import {
+  applyBattleFlags,
+  createGameStateBranchHost,
+  EventFlags,
+  EventChoiceLayer,
+} from './eventBranch'
 import { triggerDoneKey } from './TopDownRenderer'
 import { configureTrace } from '../trace/trace'
 import type { BattleEffects } from './battleEffects'
@@ -148,7 +152,7 @@ export class RaycastRenderer {
   /** イベント実行中の入力ロック。TopDown の #197 と同じ規約（実行中は移動・メニューを止める） */
   private inputLocked = false
   /** `[フラグ:]` などのフラグ (#1069)。`load()` をまたいで残る */
-  private readonly eventFlags = new GameState()
+  private readonly eventFlags = new EventFlags()
   /** `[選択]` の画面 (#1069) */
   private readonly eventChoice = new EventChoiceLayer(() => {
     if (!this.initialized) return null
@@ -425,6 +429,11 @@ export class RaycastRenderer {
     this.battleEndHandler = handler
   }
 
+  /** frontmatter `choice_style:`（`[選択]` の見た目） */
+  setChoiceStyle(style: string | null | undefined): void {
+    this.eventChoice.setStyle(style)
+  }
+
   /** ノベルパートで立てたフラグを引き継ぐ (#1069)。`load()` より前に呼ぶ */
   setInitialFlags(flags: Record<string, FlagValue>): void {
     this.eventFlags.fromJSON(flags)
@@ -438,6 +447,7 @@ export class RaycastRenderer {
   /** アセットのベース URL を設定する (#746)。`load()` より前に呼ぶ */
   setAssetBaseUrl(url: string | undefined): void {
     this.assetBaseUrl = url
+    this.eventChoice.setAssetBaseUrl(url)
   }
 
   load(gameData: RPGProject): void {
@@ -788,7 +798,7 @@ export class RaycastRenderer {
   applySettings(settings: { msPerChar: number; bgmVolume: number; seVolume: number }): void {
     this.dialogBox?.setMsPerChar(settings.msPerChar)
     void settings.bgmVolume
-    void settings.seVolume
+    this.eventChoice.setSeVolume(settings.seVolume) // `[選択]` の音 (#1069)
   }
 
   /**
@@ -815,6 +825,7 @@ export class RaycastRenderer {
 
   destroy(): void {
     this.closeBattle()
+    this.eventChoice.destroy()
     this.battleEffectsToken++ // 読み込み中の battle_effects の結果を捨てる (#941)
     window.removeEventListener('keydown', this.handleKeyDown)
     window.removeEventListener('keyup', this.handleKeyUp)

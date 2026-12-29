@@ -18,6 +18,7 @@ type RendererLike = {
   setInputSuspended?(suspended: boolean): void
   /** ノベルパートで立てたフラグ (#1069)。`load()` より前に渡す */
   setInitialFlags?(flags: Record<string, FlagValue>): void
+  setChoiceStyle?(style: string | null | undefined): void
   /** プロジェクトのアセットのベース URL。`load()` より前に渡す (#746) */
   setAssetBaseUrl?(url: string | undefined): void
   /** 会話窓のスタイル（frontmatter `dialog_style:` の値、#840）。`init()` より前に渡す（窓は init で作る） */
@@ -36,6 +37,8 @@ interface RPGPlayerProps {
    * 未指定・`adv`・`novel`・その他は従来の下部の窓（RPG モードに novel の窓は無い）。窓は init で作るので、変わると renderer を作り直す
    */
   dialogStyle?: string | null
+  /** frontmatter `choice_style:`（`[イベント]` の `[選択]` の見た目） */
+  choiceStyle?: string | null
   /** 前のノベルパートで立てたフラグ (#1069)。`[イベント]` の `[条件:]` が見る */
   initialFlags?: Record<string, FlagValue>
   /**
@@ -95,6 +98,7 @@ function RPGPlayer({
   view = 'topdown',
   assetBaseUrl,
   dialogStyle,
+  choiceStyle,
   initialFlags,
   onBattleEnd,
 }: RPGPlayerProps) {
@@ -119,6 +123,7 @@ function RPGPlayer({
       view === 'raycast' ? new RaycastRenderer() : new TopDownRenderer()
     rendererRef.current = renderer
     renderer.setDialogStyle?.(dialogStyle)
+    renderer.setChoiceStyle?.(choiceStyle)
     let cancelled = false
 
     renderer
@@ -147,7 +152,7 @@ function RPGPlayer({
       rendererRef.current = null
       renderer.destroy()
     }
-  }, [gameData, view, assetBaseUrl, dialogStyle, initialFlags])
+  }, [gameData, view, assetBaseUrl, dialogStyle, choiceStyle, initialFlags])
 
   // 設定変更を renderer に反映 + 永続化 (#138) — debounced
   useEffect(() => {

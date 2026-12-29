@@ -6,8 +6,10 @@ import { ChoiceOverlay } from './ChoiceOverlay'
 import { GAME_HEIGHT } from './constants'
 import { toFlagValue } from './eventCommands'
 import type { EventBranchHost, EventChoiceRequest } from './eventRunner'
-import type { GameState } from './GameState'
+import { AudioManager } from './AudioManager'
+import { GameState } from './GameState'
 import type { BattleResult } from './loot'
+import type { FlagValue } from '../types'
 import { DIALOG_JUST_SHOWN_GUARD_MS, suppressNextTouchTap } from './touchInput'
 
 /** 選択肢を重ねる先。`scaled` は画面の大きさが固定の一枚絵（ノベルの高さ 450 と同じ比率に拡大する） */
@@ -19,15 +21,57 @@ export interface EventChoiceView {
   resolution?: number
 }
 
-/** 表示のたびに作り、閉じるたびに捨てる（前の選択肢が残らない） */
+/**
+ * RPG の選択肢の画面。`ChoiceOverlay` は 1 つを使い回す（完了アイコンの読み込みは非同期なので、
+ * 表示のたびに作ると間に合わない）。閉じるときは中身を捨てて親から外すので、前の選択肢は残らない
+ */
 export class EventChoiceLayer {
   private overlay: ChoiceOverlay | null = null
   private request: EventChoiceRequest | null = null
+  private audio: AudioManager | null = null
+  private style: string | null = null
+  private assetBaseUrl = ''
+  private seVolume: number | null = null
 
-  constructor(private readonly view: () => EventChoiceView | null) {}
+  constructor(
+    private readonly view: () => EventChoiceView | null,
+    /** 表示のたびに読む音量 (0..1)。渡さないホストは `setSeVolume` で与える */
+    private readonly volume?: () => number
+  ) {}
 
   get active(): boolean {
     return this.request !== null
+  }
+
+  /** frontmatter `choice_style:` */
+  setStyle(style: string | null | undefined): void {
+    this.style = style ?? null
+  }
+
+  setAssetBaseUrl(url: string | undefined): void {
+    this.assetBaseUrl = url ?? ''
+    if (this.assetBaseUrl) this.ensureOverlay().setAssetBaseUrl(this.assetBaseUrl)
+  }
+
+  setSeVolume(volume: number): void {
+    this.seVolume = volume
+    this.audio?.setSeVolume(volume)
+  }
+
+  private ensureOverlay(): ChoiceOverlay {
+    if (this.overlay && !this.overlay.destroyed) return this.overlay
+    const overlay = new ChoiceOverlay(0, 0)
+    this.overlay = overlay
+    if (this.assetBaseUrl) overlay.setAssetBaseUrl(this.assetBaseUrl)
+    return overlay
+  }
+
+  private ensureAudio(): AudioManager {
+    if (!this.audio) {
+      this.audio = new AudioManager()
+      if (this.seVolume !== null) this.audio.setSeVolume(this.seVolume)
+    }
+    return this.audio
   }
 
   show(request: EventChoiceRequest): void {
@@ -37,13 +81,14 @@ export class EventChoiceLayer {
     const scale = view.scaled ? Math.max(1, view.height / GAME_HEIGHT) : 1
     const width = view.width / scale
     const height = view.height / scale
-    const overlay = new ChoiceOverlay(width, height)
+    const overlay = this.ensureOverlay()
     overlay.scale.set(scale)
     overlay.setRenderResolution((view.resolution ?? 1) * scale)
-    // 画面が狭いときにボタンを画面幅へ収める
+    // 画面の大きさを渡し、狭いときはボタンを画面幅へ収める
     overlay.setSplitLayoutRegion({ x: 0, y: 0, width, height })
+    if (this.volume) this.setSeVolume(this.volume())
+    overlay.setAudioManager(this.ensureAudio())
     view.parent.addChild(overlay)
-    this.overlay = overlay
     this.request = request
     overlay.show(
       request.options,
@@ -52,7 +97,7 @@ export class EventChoiceLayer {
         suppressNextTouchTap(DIALOG_JUST_SHOWN_GUARD_MS)
         return request.onSelect(jump)
       },
-      null,
+      this.style,
       undefined,
       request.columns,
       request.locked,
@@ -63,12 +108,10 @@ export class EventChoiceLayer {
   hide(): void {
     this.request = null
     const overlay = this.overlay
-    this.overlay = null
     // ホストの破棄で先に壊れていることがある
     if (!overlay || overlay.destroyed) return
     overlay.hide()
     overlay.parent?.removeChild(overlay)
-    overlay.destroy()
   }
 
   /** 画面の大きさが変わったら作り直す */
@@ -82,7 +125,60 @@ export class EventChoiceLayer {
       e.preventDefault()
       return
     }
-    if (this.overlay?.handleKeyDown(key, e.shiftKey)) e.preventDefault()
+    if (this.request && this.overlay?.handleKeyDown(key, e.shiftKey)) e.preventDefault()
+  }
+
+  destroy(): void {
+    this.hide()
+    if (this.overlay && !this.overlay.destroyed) this.overlay.destroy()
+    this.overlay = null
+    this.audio?.destroy()
+    this.audio = null
+  }
+}
+
+/** `[イベント]` のフラグの保存キーの頭。once の記録 (`name-name-trigger-done-…`) と同じく作品で分けず、消す操作も無い */
+export const EVENT_FLAG_KEY_PREFIX = 'name-name-event-flag-'
+
+function isFlagValue(v: unknown): v is FlagValue {
+  if (typeof v !== 'object' || v === null) return false
+  const [entry, ...rest] = Object.entries(v)
+  if (!entry || rest.length > 0) return false
+  const [kind, value] = entry
+  return (
+    (kind === 'Bool' && typeof value === 'boolean') ||
+    (kind === 'String' && typeof value === 'string') ||
+    (kind === 'Number' && typeof value === 'number')
+  )
+}
+
+/**
+ * 見下ろし型・レイキャストのイベントのフラグ。once の記録と同じく localStorage に残す
+ * （once だけ残ってフラグが消えると進行できなくなる）。`fromJSON` で渡された値（ノベルからの引き継ぎ）は保存値より優先する
+ */
+export class EventFlags extends GameState {
+  override setFlag(name: string, value: FlagValue): void {
+    super.setFlag(name, value)
+    try {
+      localStorage.setItem(EVENT_FLAG_KEY_PREFIX + name, JSON.stringify(value))
+    } catch {
+      // 保存できない環境ではメモリだけで持つ
+    }
+  }
+
+  override checkFlag(name: string): boolean {
+    if (this.getFlag(name) === undefined) this.restore(name)
+    return super.checkFlag(name)
+  }
+
+  private restore(name: string): void {
+    try {
+      const text = localStorage.getItem(EVENT_FLAG_KEY_PREFIX + name)
+      const value: unknown = text === null ? null : JSON.parse(text)
+      if (isFlagValue(value)) super.setFlag(name, value)
+    } catch {
+      // 壊れた保存値は無いものとする
+    }
   }
 }
 

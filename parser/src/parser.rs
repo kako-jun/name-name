@@ -1120,7 +1120,7 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
                     let close = (pos..len)
                         .find(|&i| lines[i].trim() == "[/イベント]")
                         .unwrap_or(len);
-                    let commands = parse_event_commands(&lines[..close], pos, line_base);
+                    let commands = parse_event_commands(&lines[..close], pos, line_base, None);
                     pos = close;
                     if pos < len {
                         pos += 1; // skip [/イベント]
@@ -1528,14 +1528,34 @@ fn parse_with_line_base(input: &str, line_base: i64) -> Document {
 /// `default_transition` は呼び出し元（外側の `parse()`）が解決済みの frontmatter
 /// `[イベント]` の中身（`lines[start..]`）をコマンド列にする。`lines` は `[/イベント]` の手前で切って渡す。
 /// `[条件:]` の中身も同じ関数で読む（再帰。`lines` を `[/条件]` の手前で切る）。行番号は元のまま。
-fn parse_event_commands(lines: &[&str], start: usize, line_base: i64) -> Vec<EventCommand> {
+/// `[フラグ:]` `[条件:]…[/条件]` を挟んだ素の行は、ノベルと同じく直前の話者 (`inherited`) を引き継ぐ。
+fn parse_event_commands(
+    lines: &[&str],
+    start: usize,
+    line_base: i64,
+    inherited: Option<String>,
+) -> Vec<EventCommand> {
     let len = lines.len();
     let mut pos = start;
     let mut commands: Vec<EventCommand> = Vec::new();
     let mut pending_dialog_char: Option<String> = None;
     let mut pending_dialog_lines: Vec<String> = Vec::new();
+    // 直前の話者行の名前と、次の素の行がそれを引き継ぐか（[フラグ:] [条件:] の直後だけ true）
+    let mut carry_speaker = inherited.is_some();
+    let mut last_speaker = inherited;
     while pos < len {
         let cmd_line = lines[pos].trim();
+        if !cmd_line.is_empty() {
+            let is_plain = !cmd_line.starts_with('[')
+                && !cmd_line.starts_with("> ")
+                && cmd_line != ">"
+                && !(cmd_line.starts_with("**") && is_speaker_line(cmd_line))
+                && !is_choice_option_line(cmd_line);
+            if is_plain && carry_speaker && pending_dialog_lines.is_empty() {
+                pending_dialog_char = pending_dialog_char.or_else(|| last_speaker.clone());
+            }
+            carry_speaker = false;
+        }
         // [フィールド終了] (#1100)。値なし。呼び出し位置へ戻らず、`[フィールド: …]` の次の行へ進むだけ
         if cmd_line == "[フィールド終了]" {
             flush_pending_dialog(
@@ -1748,6 +1768,7 @@ fn parse_event_commands(lines: &[&str], start: usize, line_base: i64) -> Vec<Eve
             let after_stars = &cmd_line[2..];
             let name_end = after_stars.find("**").unwrap_or(after_stars.len());
             pending_dialog_char = Some(after_stars[..name_end].to_string());
+            last_speaker = pending_dialog_char.clone();
             pos += 1;
             continue;
         }
@@ -1770,6 +1791,7 @@ fn parse_event_commands(lines: &[&str], start: usize, line_base: i64) -> Vec<Eve
             );
             match parse_directive(cmd_line, EventImageTransition::Fade) {
                 Some(Event::Flag { name, value }) => {
+                    carry_speaker = true;
                     commands.push(EventCommand::Flag { name, value });
                 }
                 Some(Event::Jump { target }) => {
@@ -1803,8 +1825,14 @@ fn parse_event_commands(lines: &[&str], start: usize, line_base: i64) -> Vec<Eve
             }
             commands.push(EventCommand::Condition {
                 flag: flag.trim().to_string(),
-                commands: parse_event_commands(&lines[..close], pos + 1, line_base),
+                commands: parse_event_commands(
+                    &lines[..close],
+                    pos + 1,
+                    line_base,
+                    last_speaker.clone(),
+                ),
             });
+            carry_speaker = true;
             pos = close + 1;
             continue;
         }

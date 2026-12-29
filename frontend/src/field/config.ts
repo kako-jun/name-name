@@ -325,6 +325,9 @@ export interface FieldConfig {
    * 会話窓のスタイル (#840)。`dialogStyle`: `ff` = 画面上部に固定・ff-blue・1 文字ずつ。未指定は undefined＝従来の下部の窓。不正な値は警告して無視
    */
   dialogStyle?: DialogStyle
+  /** `[選択]` の見た目（frontmatter `choice_style:`）。`[選択]` の完了アイコンを読むアセットのベース URL は `assetBaseUrl` (#1069) */
+  choiceStyle?: string
+  assetBaseUrl?: string
   /**
    * フィールドメニューでどうぐ・まほうを使って成功したときの文を出さない (#1185)。`menuUseMessage: "off"` のとき true。未指定・`"on"` は undefined＝従来どおり出す。
    * 失敗の文（MP 不足など）と HP/MP の数字更新・所持数の減少には影響しない。不正な値は警告して無視
@@ -1448,6 +1451,8 @@ export function parseConfig(
       ...(emotionsSource ? { emotionsSource } : {}),
       ...(scriptUrl ? { scriptUrl } : {}),
       ...(dialogStyle ? { dialogStyle } : {}),
+      ...(typeof raw.choiceStyle === 'string' ? { choiceStyle: raw.choiceStyle } : {}),
+      ...(assetBase ? { assetBaseUrl: resolveUrl(assetBase, baseUrl) ?? assetBase } : {}),
       ...(menuUseMessageOff ? { menuUseMessageOff } : {}),
       ...(menuStatusLayout ? { menuStatusLayout } : {}),
       ...(menuExp ? { menuExp } : {}),

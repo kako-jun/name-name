@@ -31,7 +31,7 @@ const SUPPORTED: readonly string[] = [
   'Jump',
   'Choice',
 ]
-/** NPC の会話として成り立つコマンド。どれも無いイベントは固定の `line` に戻す（`[待機:]` / `[感情:]` / `[NPC移動:]` だけでは会話にならない） */
+/** NPC の会話として成り立つコマンド。どれも無いイベントは固定の `line` に戻す（`[待機:]` / `[感情:]` / `[NPC移動:]` だけでは会話にならない）。`[フラグ:]` だけでも実行する（他のホストと同じ） */
 const NPC_MEANINGFUL: readonly string[] = [
   'Dialog',
   'Narration',
@@ -40,6 +40,7 @@ const NPC_MEANINGFUL: readonly string[] = [
   'Shop',
   'Jump',
   'Choice',
+  'Flag',
 ]
 /** トリガーで起こす意味があるコマンド。NPC の会話と違い固定の `line` が無いので、`[NPC移動:]` だけの演出も起こす */
 const TRIGGER_MEANINGFUL: readonly string[] = [
@@ -48,7 +49,6 @@ const TRIGGER_MEANINGFUL: readonly string[] = [
   'PartyMove',
   'PartyPlace',
   'PartyMerge',
-  'Flag',
 ]
 
 /** パース済みドキュメントから `[戦闘 id]` の宣言を集める (#1073。同 id は先勝ち)。`[戦闘: id]` の行き先 */

@@ -743,7 +743,7 @@ describe('フラグの書き手の固定 (#799)', () => {
     expect(hits.sort()).toEqual([
       'GameState.ts:1',
       'NovelRenderer.ts:1',
-      'eventBranch.ts:2',
+      'eventBranch.ts:4',
       'eventRunner.ts:1',
     ])
   })

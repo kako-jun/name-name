@@ -120,7 +120,7 @@ import { DialogBox } from '../game/DialogBox'
 import { fieldDialogFontSize, fieldDialogOptions, fieldDialogStyleOptions } from '../game/ffDialog'
 import { EventRunner } from '../game/eventRunner'
 import { EventChoiceLayer } from '../game/eventBranch'
-import { eventFlagNames } from '../game/eventCommands'
+import { eventFlagNames, leadingPartyPlaces } from '../game/eventCommands'
 import {
   FieldConversation,
   createFieldEmotionHost,
@@ -1215,14 +1215,20 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     // `[メニュー]` の無いゲームの `[買い物:]` は読み込み時に取り除いてある（`checkShopCommands`）
     openScreen: (screen) => menuHost?.openShop(screen) ?? Promise.resolve(),
   })
-  // `[選択]` (#1069) の画面。開くたびに、いまの場面の大きさで作る
-  const eventChoice = new EventChoiceLayer(() => ({
-    parent: app.stage,
-    width: app.screen.width,
-    height: app.screen.height,
-    scaled: true,
-    resolution: app.renderer.resolution,
-  }))
+  // `[選択]` (#1069) の画面。開くたびに、いまの場面の大きさに合わせる
+  const eventChoice = new EventChoiceLayer(
+    () => ({
+      parent: app.stage,
+      width: app.screen.width,
+      height: app.screen.height,
+      scaled: true,
+      resolution: app.renderer.resolution,
+    }),
+    // 選択の音はほかの効果音と同じ「こうかおん」の段階 (0..5)
+    () => (menuRuntime?.currentSettings.se ?? 4) / 5
+  )
+  eventChoice.setStyle(config.choiceStyle)
+  eventChoice.setAssetBaseUrl(config.assetBaseUrl)
   // 会話の実行器 (#841 段階2)。NpcMove (#1073)・Battle (#1073)・SceneMove (#1072) は下のホストが実行する
   const conversation = new FieldConversation(
     dialogBox,
@@ -1815,8 +1821,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     for (const t of next) {
       const commands = resolveTriggerCommands(t.event, scriptEvents, () => {})
       if (!commands) continue
-      for (const c of commands) {
-        if (c.type !== 'PartyPlace') break
+      for (const c of leadingPartyPlaces(commands, flags, !running)) {
         if (running)
           party.place(
             c.members.filter((m) => !busy.has(m.name)),
@@ -2859,6 +2864,7 @@ export async function startFieldGame(opts: StartFieldGameOptions): Promise<() =>
     canvas.removeEventListener('pointerup', endPointer)
     canvas.removeEventListener('pointercancel', endPointer)
     conversation.destroy()
+    eventChoice.destroy()
     dialogBox.dispose()
     app.destroy(true, { children: true })
   }
