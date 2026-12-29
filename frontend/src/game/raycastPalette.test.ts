@@ -7,6 +7,7 @@ import {
   floorTileKind,
   normalizeRaycastPalette,
   raycastWallBaseColor,
+  resolveChromeColors,
   resolveSurfaceColor,
 } from './raycastPalette'
 
@@ -112,5 +113,43 @@ describe('床色表とパターン (#1287)', () => {
     expect(floorTileKind(3)).toBe('water')
     expect(floorTileKind(4)).toBeNull()
     expect(floorTileKind(-1)).toBeNull()
+  })
+})
+
+describe('resolveChromeColors (#1297)', () => {
+  it('GB: 背景は最暗の緑、枠・本文・名前は最明の緑、帯は明→暗の離散 3 階調', () => {
+    const c = resolveChromeColors('gb')
+    expect(c.bg).toBe(0x0f380f)
+    expect(c.frame).toBe(0x9bbc0f)
+    expect(c.text).toBe(0x9bbc0f)
+    expect(c.name).toBe(0x9bbc0f)
+    expect(c.bands).toEqual([0x8bac0f, 0x306230, 0x0f380f])
+  })
+
+  it('FC: 背景は水面表の最暗（濃青）、枠・本文・名前は空表の最明（白）、帯は空→水の青 3 色', () => {
+    const c = resolveChromeColors('fc')
+    expect(c.bg).toBe(0x0000bc)
+    expect(c.frame).toBe(0xfcfcfc)
+    expect(c.text).toBe(0xfcfcfc)
+    expect(c.name).toBe(0xfcfcfc)
+    expect(c.bands).toEqual([0x3cbcfc, 0x0058f8, 0x0000bc])
+  })
+
+  it('全ての色が既存のパレット表（GB_SHADES / FC_SURFACE_COLORS）の中にある', () => {
+    const gbAllowed = new Set<number>(GB_SHADES)
+    const fcAllowed = new Set<number>([
+      ...FC_SURFACE_COLORS.tree,
+      ...FC_SURFACE_COLORS.water,
+      ...FC_SURFACE_COLORS.sky,
+    ])
+    for (const [palette, allowed] of [
+      ['gb', gbAllowed],
+      ['fc', fcAllowed],
+    ] as const) {
+      const c = resolveChromeColors(palette)
+      for (const color of [c.bg, c.frame, c.text, c.name, ...c.bands]) {
+        expect(allowed.has(color)).toBe(true)
+      }
+    }
   })
 })

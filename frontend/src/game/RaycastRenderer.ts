@@ -55,7 +55,9 @@ import {
   floorTileKind,
   normalizeRaycastPalette,
   raycastWallBaseColor,
+  resolveChromeColors,
   resolveSurfaceColor,
+  type RaycastChromeColors,
   type RaycastPalette,
 } from './raycastPalette'
 import { formatHeightError, validateMapHeights } from './mapValidation'
@@ -155,6 +157,8 @@ export class RaycastRenderer {
   private raycastPalette: RaycastPalette | undefined = undefined
   /** パレットモードの床サンプル表（tile 数値 → base/speckle/pattern）。パレット設定時に構築 */
   private paletteFloorTable: Readonly<Record<number, PaletteFloorSpec>> | null = null
+  /** パレットモードの UI クローム配色（会話窓・メニュー・ミニマップ枠）(#1297)。パレット設定時に構築し、init で各部品へ渡す */
+  private chromeColors: RaycastChromeColors | undefined = undefined
   /** パレットモードの空スプライト。worldGraphics の直後・壁より奥に置く (#1287) */
   private skySprite: Sprite | null = null
   /** パレットモードの空テクスチャ（loadSkyTexture のキャッシュ参照。破棄は cache 側） */
@@ -385,8 +389,17 @@ export class RaycastRenderer {
       screenHeight: this.screenHeight,
       boxHeight: 120,
       fontSize: 18,
-      bgColor: 0x000033,
-      nameColor: 0xffe066,
+      // raycast_palette 指定時は窓もパレット色（背景・名前・枠・本文・帯）にする (#1297)。
+      // 未指定は従来の紺窓・黄名前のまま
+      ...(this.chromeColors
+        ? {
+            frameColor: this.chromeColors.frame,
+            textColor: this.chromeColors.text,
+            ffBandColors: this.chromeColors.bands,
+          }
+        : {}),
+      bgColor: this.chromeColors?.bg ?? 0x000033,
+      nameColor: this.chromeColors?.name ?? 0xffe066,
       nameSeparateBox: false,
       // frontmatter `dialog_style: ff` の作品だけ FF 風の窓（上部固定・名前なし・改ページ）(#840)。`dq` は従来の窓のまま名前だけ出さない (#1288)。未指定は従来の下部の窓
       ...fieldDialogOptions({ dialogStyle: this.dialogStyle }),
@@ -400,15 +413,35 @@ export class RaycastRenderer {
     this.eventRunner = this.createEventRunner(this.dialogBox, npcMover)
 
     // 2D ミニマップ (#149)。マップ寸法は load() で setMap、毎フレ setPlayerAngle で更新。
-    this.minimap = new MinimapOverlay(this.screenWidth, this.screenHeight, { corner: 'top-right' })
+    // raycast_palette 指定時は枠・背景もパレット色にする (#1297)。マップ内容の色は変えない
+    this.minimap = new MinimapOverlay(this.screenWidth, this.screenHeight, {
+      corner: 'top-right',
+      ...(this.chromeColors
+        ? { bgColor: this.chromeColors.bg, frameColor: this.chromeColors.frame }
+        : {}),
+    })
     this.app.stage.addChild(this.minimap)
 
     // タッチメニュー: DQ4 ファミコン版相当の左上 2 列 x 4 行コマンドウィンドウ (#178 → #171)
+    // raycast_palette 指定時はパネル・枠・文字もパレット色にする (#1297)
     this.menuOverlay = new TouchMenuOverlay(
       this.screenWidth,
       this.screenHeight,
       this.handleMenuSelect,
-      { items: DQ4_COMMANDS, position: 'top-left', layout: 'grid-2x4' }
+      {
+        items: DQ4_COMMANDS,
+        position: 'top-left',
+        layout: 'grid-2x4',
+        ...(this.chromeColors
+          ? {
+              panelColors: {
+                bg: this.chromeColors.bg,
+                frame: this.chromeColors.frame,
+                text: this.chromeColors.text,
+              },
+            }
+          : {}),
+      }
     )
     this.app.stage.addChild(this.menuOverlay)
 
@@ -444,6 +477,7 @@ export class RaycastRenderer {
   /**
    * Raycast パレット (#1287)。frontmatter `raycast_palette:` の値（`gb` / `fc` のみ有効）。
    * `init()` より前に呼ぶ（テクスチャは load() でパレットに合わせて作る）。
+   * 会話窓・メニュー・ミニマップ枠のクローム配色もここで構築し、init() で各部品へ渡す (#1297)。
    * 未指定は従来描画。不正値は警告して無視する（従来描画のまま）。
    */
   setRaycastPalette(palette: string | null | undefined): void {
@@ -455,6 +489,7 @@ export class RaycastRenderer {
     }
     this.raycastPalette = normalized
     this.paletteFloorTable = normalized ? buildPaletteFloorTable(normalized) : null
+    this.chromeColors = normalized ? resolveChromeColors(normalized) : undefined
   }
 
   /** アセットのベース URL を設定する (#746)。`load()` より前に呼ぶ */

@@ -9,10 +9,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { RaycastRenderer } from './RaycastRenderer'
 import type { PaletteFloorSpec } from './raycastProjection'
+import { resolveChromeColors, type RaycastChromeColors } from './raycastPalette'
 
 interface PaletteInternals {
   raycastPalette?: string
   paletteFloorTable?: Readonly<Record<number, PaletteFloorSpec>> | null
+  chromeColors?: RaycastChromeColors
+  dialogStyle?: string
 }
 
 function internals(r: RaycastRenderer): PaletteInternals {
@@ -66,6 +69,48 @@ describe('RaycastRenderer.setRaycastPalette (Issue #1287)', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+
+  it('有効値ではクローム配色も立つ (#1297)。gb は緑の最暗・最明', () => {
+    const r = new RaycastRenderer()
+    r.setRaycastPalette('gb')
+    const i = internals(r)
+    expect(i.chromeColors).toEqual(resolveChromeColors('gb'))
+    expect(i.chromeColors?.bg).toBe(0x0f380f)
+    expect(i.chromeColors?.frame).toBe(0x9bbc0f)
+    expect(i.chromeColors?.text).toBe(0x9bbc0f)
+  })
+
+  it("'fc' のクローム配色は FC の濃青・白になる (#1297)", () => {
+    const r = new RaycastRenderer()
+    r.setRaycastPalette('fc')
+    const i = internals(r)
+    expect(i.chromeColors).toEqual(resolveChromeColors('fc'))
+    expect(i.chromeColors?.bg).toBe(0x0000bc)
+    expect(i.chromeColors?.frame).toBe(0xfcfcfc)
+  })
+
+  it('不正値・未指定ではクローム配色は立たない (#1297)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const bad = new RaycastRenderer()
+      bad.setRaycastPalette('snes')
+      expect(internals(bad).chromeColors).toBeUndefined()
+      const unset = new RaycastRenderer()
+      unset.setRaycastPalette(undefined)
+      expect(internals(unset).chromeColors).toBeUndefined()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('dialog_style と raycast_palette は独立に両方立つ（合成できる）(#1297)', () => {
+    const r = new RaycastRenderer()
+    r.setDialogStyle('ff')
+    r.setRaycastPalette('gb')
+    const i = internals(r)
+    expect(i.dialogStyle).toBe('ff')
+    expect(i.chromeColors).toEqual(resolveChromeColors('gb'))
   })
 
   it('型外の値（数値など）でも例外なく無言で無視される', () => {
