@@ -548,8 +548,8 @@ fn parse_with_line_base(input: &str, line_base: i64, speaker: &mut Speaker) -> D
 
     // 本文の話し手。呼び出し元から引き継いだ値は、最初の `## ` 見出しで失わない。
     let mut inherited = Some(std::mem::take(speaker));
-    // 話し手がいない間、この行番号までは markdown の書き込み（コメント・コードフェンス）の中
-    let mut note_until: Option<usize> = None;
+    // 行ごとの「markdown の書き込みの中か」。話し手がいない行は本文にしない
+    let notes = markdown_note_lines(&lines);
     // per-line voice (#144): [ボイス: path] で次の Dialog/Narration に注入する
     let mut pending_voice_path: Option<String> = None;
     // per-line font (#147): [フォント: family] で次の Dialog/Narration に注入する。
@@ -1171,7 +1171,7 @@ fn parse_with_line_base(input: &str, line_base: i64, speaker: &mut Speaker) -> D
         // Master data blocks (#174): [モンスター <id>] / [アイテム <id>] / [呪文 <id>]        // 共通のキー値ボディを持つ宣言型ブロック。汎用関数（key=value）で書ききれない場合は
         // body 中で `builtin: <slug>` を指定してランタイムの専用関数に委譲する。
         if let Some(parsed) = try_parse_master_data_block(&lines, pos, len) {
-            current_events.extend(parsed.event);
+            current_events.push(parsed.event);
             pos = parsed.next_pos;
             continue;
         }
@@ -1238,7 +1238,7 @@ fn parse_with_line_base(input: &str, line_base: i64, speaker: &mut Speaker) -> D
             } else if let Some(close) = unknown_block_end(&lines, pos) {
                 // 閉じた知らないブロックは、中身ごと読み捨てる（本文にしない #1298）
                 emit_warning(&format!(
-                    "[name-name-parser] warning: {} 行目の未知のブロックは閉じ行まで読み捨てた: {}",
+                    "[name-name-parser] warning: {} 行目のブロックは読めないため閉じ行まで読み捨てた: {}",
                     pos as i64 + 1 + line_base,
                     truncate_for_warning(trimmed)
                 ));
@@ -1250,6 +1250,13 @@ fn parse_with_line_base(input: &str, line_base: i64, speaker: &mut Speaker) -> D
                 // 各パーサが個別に警告するか従来どおり黙って捨てるので、ここでは二重に警告しない。
                 emit_warning(&format!(
                     "[name-name-parser] warning: {} 行目は未知のディレクティブのため読み捨てた: {}",
+                    pos as i64 + 1 + line_base,
+                    truncate_for_warning(trimmed)
+                ));
+            }
+            if is_broken_master_opener(trimmed) {
+                emit_warning(&format!(
+                    "[name-name-parser] warning: {} 行目のブロックは読めず閉じ行もないため、この行だけ読み捨てた: {}",
                     pos as i64 + 1 + line_base,
                     truncate_for_warning(trimmed)
                 ));
@@ -1407,16 +1414,9 @@ fn parse_with_line_base(input: &str, line_base: i64, speaker: &mut Speaker) -> D
         // 最初の場面より前の地の文（見出し前のメモなど）は本文にしない。
         if speaker.character.is_some() || current_scene.is_some() {
             // 話し手がいない位置の HTML コメント・`#` 見出し・コードフェンスは本文にしない
-            if speaker.character.is_none() {
-                if note_until.is_some_and(|end| pos <= end) {
-                    pos += 1;
-                    continue;
-                }
-                if let Some(end) = markdown_note_end(&lines, pos) {
-                    note_until = Some(end);
-                    pos += 1;
-                    continue;
-                }
+            if speaker.character.is_none() && notes[pos] {
+                pos += 1;
+                continue;
             }
             let mut text_lines: Vec<String> = Vec::new();
             while pos < len {
@@ -1437,7 +1437,7 @@ fn parse_with_line_base(input: &str, line_base: i64, speaker: &mut Speaker) -> D
                 {
                     break;
                 }
-                if speaker.character.is_none() && markdown_note_end(&lines, pos).is_some() {
+                if speaker.character.is_none() && notes[pos] {
                     break;
                 }
                 text_lines.push(unescape_body_line(next_trimmed));
@@ -1738,16 +1738,10 @@ fn parse_event_commands(
         }
         // **キャラ** → 表情: ノベルと同じく本文にせず、以降の話し手はそのキャラになる。
         // イベントは表情を変えられないので、警告して読み捨てる (#1298)
-        if cmd_line.starts_with("**") && cmd_line.contains('→') {
+        if let Some((character, expression)) = parse_event_expression_change(cmd_line) {
             flush_pending_dialog(&mut commands, speaker, &mut pending);
-            if let Some(Event::ExpressionChange {
-                character,
-                expression,
-            }) = parse_expression_change(cmd_line)
-            {
-                speaker.character = Some(character);
-                speaker.expression = Some(expression);
-            }
+            speaker.character = Some(character);
+            speaker.expression = Some(expression);
             emit_warning(&format!(
                 "[name-name-parser] warning: {} 行目は [イベント] 内では未対応の表情変更のため読み捨てた: {}",
                 pos as i64 + 1 + line_base,
@@ -4063,6 +4057,19 @@ fn parse_expression_change(line: &str) -> Option<Event> {
     })
 }
 
+/// `[イベント]` 内の表情変更は `**名前** → 表情:` の形だけ。`**十字キー** → 移動する` や
+/// `**A→B** の順` のような本文は含めない (#1298)。
+fn parse_event_expression_change(line: &str) -> Option<(String, String)> {
+    let (character, rest) = line.strip_prefix("**")?.split_once("**")?;
+    let expression = rest
+        .trim_start()
+        .strip_prefix('→')?
+        .strip_suffix([':', '：'])?
+        .trim();
+    (!character.is_empty() && !expression.is_empty())
+        .then(|| (character.to_string(), expression.to_string()))
+}
+
 /// Parse "20x15 タイル=32" → Some((20, 15, 32))
 fn parse_map_header(s: &str) -> Option<(u32, u32, u32)> {
     // Split on whitespace
@@ -4661,40 +4668,44 @@ fn directive_head_name(line: &str) -> &str {
     &rest[..end]
 }
 
-/// `lines[pos]` が markdown の書き込み（HTML コメント・`## ` 以外の `#` 見出し・コードフェンス）の
-/// 始まりなら、その最後の行の添字を返す。コメントとフェンスは同じ場面の中の閉じ行まで。
-/// 閉じていなければその行だけ。
-fn markdown_note_end(lines: &[&str], pos: usize) -> Option<usize> {
-    let line = lines[pos].trim();
-    let hashes = line.len() - line.trim_start_matches('#').len();
-    if (1..=6).contains(&hashes)
-        && hashes != 2
-        && line[hashes..]
-            .chars()
-            .next()
-            .is_none_or(char::is_whitespace)
-    {
-        return Some(pos);
-    }
-    let closing = |found: &dyn Fn(&str) -> bool| {
-        lines[pos + 1..]
-            .iter()
-            .map(|l| l.trim())
-            .take_while(|l| !l.starts_with("## "))
-            .position(found)
-            .map_or(pos, |offset| pos + 1 + offset)
-    };
-    if let Some(rest) = line.strip_prefix("<!--") {
-        return Some(if rest.contains("-->") {
-            pos
+/// 各行が markdown の書き込み（HTML コメント・`## ` 以外の `#` 見出し・コードフェンス）の中かを返す。
+/// コメントとフェンスは閉じ行まで（中の `## ` 行は場面見出しのまま）。閉じていなければ開き行だけ。
+fn markdown_note_lines(lines: &[&str]) -> Vec<bool> {
+    let mut notes = vec![false; lines.len()];
+    let mut pos = 0;
+    while pos < lines.len() {
+        let line = lines[pos].trim();
+        let hashes = line.len() - line.trim_start_matches('#').len();
+        let heading = (1..=6).contains(&hashes)
+            && hashes != 2
+            && line[hashes..]
+                .chars()
+                .next()
+                .is_none_or(char::is_whitespace);
+        let close = if line.starts_with("<!--") {
+            (!line.contains("-->")).then_some("-->")
         } else {
-            closing(&|l| l.contains("-->"))
-        });
+            ["```", "~~~"]
+                .into_iter()
+                .find(|fence| line.starts_with(fence))
+        };
+        let end = close
+            .and_then(|close| {
+                lines[pos + 1..].iter().position(|l| {
+                    if close == "-->" {
+                        l.contains(close)
+                    } else {
+                        l.trim().starts_with(close)
+                    }
+                })
+            })
+            .map_or(pos, |offset| pos + 1 + offset);
+        if heading || close.is_some() || line.starts_with("<!--") {
+            notes[pos..=end].fill(true);
+        }
+        pos = end + 1;
     }
-    ["```", "~~~"]
-        .into_iter()
-        .find(|fence| line.starts_with(fence))
-        .map(|fence| closing(&|l| l.starts_with(fence)))
+    notes
 }
 
 /// `[名前 …]` 〜 `[/名前]` で閉じるマスターブロックの名前
@@ -4710,6 +4721,13 @@ const MASTER_BLOCK_HEADS: &[&str] = &[
     "ジョブ",
     "パーティ",
 ];
+
+/// マスターブロックの開き行の形か（正しく読めるものは先に消費されている）。
+/// `[戦闘: id]` のようなコロン付きの命令は含まない。
+fn is_broken_master_opener(line: &str) -> bool {
+    let name = directive_head_name(line);
+    MASTER_BLOCK_HEADS.contains(&name) && !line[1 + name.len()..].starts_with(':')
+}
 
 /// `lines[pos]` が、知らないブロックかヘッダの壊れたマスターブロック（正しいものは先に読まれている）の
 /// 開き行で、同じ場面の中で閉じていれば、対応する閉じ行の添字を返す。同じ名前の入れ子は数える。

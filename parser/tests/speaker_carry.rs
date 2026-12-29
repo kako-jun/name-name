@@ -344,3 +344,32 @@ fn position_fit_and_depth_survive_round_trip() {
 fn bodyless_speaker_line_survives_round_trip() {
     assert_round_trip("**A**:\n一\n\n**A**:\n\n**A**:\n");
 }
+
+#[test]
+fn unreadable_master_block_without_a_close_drops_only_its_opening_line() {
+    let doc = parse(&format!(
+        "{HEAD}[モンスター m]\nHP: 1\n後\n\n## 1-2: u\n\n次\n"
+    ));
+    let scenes = &doc.chapters[0].scenes;
+    assert_eq!(lines(&scenes[0].events), ["-:HP: 1/後"]);
+    assert_eq!(lines(&scenes[1].events), ["-:次"]);
+}
+
+#[test]
+fn event_body_with_an_arrow_is_not_an_expression_change() {
+    assert_eq!(
+        event_lines("[イベント e]\n**A**:\n**A→B** の順\n**十字キー** → 移動する\n[/イベント]\n"),
+        ["A:**A→B** の順/**十字キー** → 移動する"]
+    );
+}
+
+#[test]
+fn comment_containing_a_scene_heading_shows_nothing() {
+    for head in ["", "**A**:\n一\n\n"] {
+        let doc = parse(&format!("{HEAD}{head}<!--\n## 1-2: u\n中身\n\n-->\n"));
+        assert_eq!(
+            lines(&doc.chapters[0].scenes[1].events),
+            Vec::<String>::new()
+        );
+    }
+}

@@ -11,7 +11,7 @@ use crate::models::*;
 use crate::parser::emit_warning;
 
 pub(crate) struct ParsedMasterBlock {
-    pub event: Option<Event>,
+    pub event: Event,
     pub next_pos: usize,
 }
 
@@ -29,19 +29,17 @@ pub(crate) fn try_parse_master_data_block(
     let body = collect_master_body(lines, pos + 1, len, close_tag);
     let next_pos = body.next_pos;
 
-    // 必須項目が欠けたブロックは丸ごと捨てる（中の行を本文にしない #1298）
-    let e = &body.entries;
     let event = match kind {
-        MasterKind::Monster => build_monster_def(id, e).map(Event::Monster),
-        MasterKind::Item => Some(Event::Item(build_item_def(id, e))),
-        MasterKind::Spell => build_spell_def(id, e).map(Event::Spell),
-        MasterKind::Skill => build_skill_def(id, e).map(Event::Skill),
-        MasterKind::Status => build_status_def(id, e).map(Event::Status),
-        MasterKind::BattleScript => Some(Event::BattleScript(build_battle_script_def(id, e))),
-        MasterKind::Magicite => build_magicite_def(id, e).map(Event::Magicite),
-        MasterKind::Summon => build_summon_def(id, e).map(Event::Summon),
-        MasterKind::Job => build_job_def(id, e).map(Event::Job),
-        MasterKind::PartyMember => build_party_member_def(id, e).map(Event::PartyMember),
+        MasterKind::Monster => Event::Monster(build_monster_def(id, &body.entries)?),
+        MasterKind::Item => Event::Item(build_item_def(id, &body.entries)),
+        MasterKind::Spell => Event::Spell(build_spell_def(id, &body.entries)?),
+        MasterKind::Skill => Event::Skill(build_skill_def(id, &body.entries)?),
+        MasterKind::Status => Event::Status(build_status_def(id, &body.entries)?),
+        MasterKind::BattleScript => Event::BattleScript(build_battle_script_def(id, &body.entries)),
+        MasterKind::Magicite => Event::Magicite(build_magicite_def(id, &body.entries)?),
+        MasterKind::Summon => Event::Summon(build_summon_def(id, &body.entries)?),
+        MasterKind::Job => Event::Job(build_job_def(id, &body.entries)?),
+        MasterKind::PartyMember => Event::PartyMember(build_party_member_def(id, &body.entries)?),
     };
 
     Some(ParsedMasterBlock { event, next_pos })
