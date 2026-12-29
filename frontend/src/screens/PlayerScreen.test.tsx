@@ -1656,6 +1656,47 @@ describe('PlayerScreen', () => {
       // ハンドオフ先はエントリの最初の RPG シーン town-a（幅3）
       expect(lastRpgGameData().map.width).toBe(3)
     })
+
+    it('?scene=opening: RPG を含む作品でノベルシーンを名指しした場合は従来どおり（deep-link 扱いで RPG 前ノベルを挟まず、最初の RPG シーンを直接開く）', async () => {
+      window.history.pushState({}, '', '?scene=opening')
+      mockDqProject()
+      render(
+        <PlayerScreen projectName="friday-1930" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+
+      await waitFor(() => {
+        expect(screen.getByTestId('rpg-player')).toBeInTheDocument()
+      })
+      expect(screen.queryByTestId('novel-player')).toBeNull()
+      // 名指しがノベルシーンなので RPG 導出は従来どおりエントリの最初の RPG シーン town-a（幅3）
+      expect(lastRpgGameData().map.width).toBe(3)
+    })
+
+    it('listScripts 失敗（単一ファイルフォールバック）でも ?scene=town-b でエントリ内の2番目の RPG シーンが選ばれる', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      window.history.pushState({}, '', '?scene=town-b')
+      listProjectsMock.mockResolvedValue([
+        { name: 'friday-1930', title: 'Friday 19:30', repo: 'kako-jun/friday-1930' },
+      ])
+      listScriptsMock.mockRejectedValue(new Error('listScripts unavailable'))
+      getContentsMock.mockResolvedValue({
+        path: 'script.md',
+        sha: 'sha-entry',
+        content: 'script.md',
+      })
+      parseMarkdownMock.mockImplementation(async (md: string) =>
+        md === 'script.md' ? entryDoc : { engine: 'name-name', chapters: [] }
+      )
+      render(
+        <PlayerScreen projectName="friday-1930" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+
+      await waitFor(() => {
+        expect(screen.getByTestId('rpg-player')).toBeInTheDocument()
+      })
+      expect(screen.queryByTestId('novel-player')).toBeNull()
+      expect(lastRpgGameData().map.width).toBe(4)
+    })
   })
 
   describe('一枚絵フィールド作品の分岐 (#1135)', () => {

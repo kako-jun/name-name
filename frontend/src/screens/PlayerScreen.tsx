@@ -543,11 +543,11 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
           setStartSceneId(resolvedStartSceneId)
           // #1284: 単一ファイルでも、`?scene=` が RPG シーンを名指しすればそのシーンを
           // RPG 導出対象にする（クロスファイル解決はできないため entry 内に限る）。
-          setDeepLinkRpgScene(
+          const singleRpgDeepLink =
             resolvedStartSceneId && findRpgSceneIndex(entryDoc, resolvedStartSceneId)
               ? { doc: entryDoc, sceneId: resolvedStartSceneId }
               : null
-          )
+          setDeepLinkRpgScene(singleRpgDeepLink)
           setLoadDebugInfo([
             'mode: single script fallback',
             `entry: ${singlePath}`,
@@ -560,6 +560,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
                   `scene param: ${sceneParam} → ${resolvedStartSceneId ? 'resolved' : 'not found (fallback to entry)'}`,
                 ]
               : []),
+            ...(singleRpgDeepLink ? [`rpg scene: ${singleRpgDeepLink.sceneId} → deep link`] : []),
           ])
           return
         }
@@ -629,13 +630,21 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
 
         // #1284: `?scene=` が RPG シーンを名指しした場合は、そのシーンを含む doc を
         // RPG 導出元にする。対象 doc はエントリとは限らず、#386 の事前解決で
-        // loadedDocsRef にロード済みのものから探す（シーン ID は全 MD でグローバル
-        // 一意が前提なので、最初に見つかった doc を採用する）。名指しがノベルシーン／
-        // 未解決の場合は null のままで、RPG 導出は従来どおりエントリ doc の最初の
-        // RPG シーンになる。
+        // loadedDocsRef にロード済みのものから探す。探索順は buildSceneIndex と
+        // 同じ規則（エントリ先頭 + sortedPaths 順）に揃え、シーン ID が万一重複した
+        // 場合も索引側の先勝ちと一致させる（前提はグローバル一意）。名指しが
+        // ノベルシーン／未解決の場合は null のままで、RPG 導出は従来どおり
+        // エントリ doc の最初の RPG シーンになる。
         let rpgDeepLink: { doc: EventDocument; sceneId: string } | null = null
         if (resolvedStartSceneId) {
-          for (const loadedDoc of loadedDocsRef.current.values()) {
+          const orderedDocs: EventDocument[] = [
+            entryDoc,
+            ...sortedPaths
+              .filter((p) => p !== entryPath)
+              .map((p) => loadedDocsRef.current.get(p))
+              .filter((d): d is EventDocument => d != null),
+          ]
+          for (const loadedDoc of orderedDocs) {
             if (findRpgSceneIndex(loadedDoc, resolvedStartSceneId)) {
               rpgDeepLink = { doc: loadedDoc, sceneId: resolvedStartSceneId }
               break
