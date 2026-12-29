@@ -548,6 +548,8 @@ fn parse_with_line_base(input: &str, line_base: i64, speaker: &mut Speaker) -> D
 
     // 本文の話し手。呼び出し元から引き継いだ値は、最初の `## ` 見出しで失わない。
     let mut inherited = Some(std::mem::take(speaker));
+    // 話し手がいない間、この行番号までは markdown の書き込み（コメント・コードフェンス）の中
+    let mut note_until: Option<usize> = None;
     // per-line voice (#144): [ボイス: path] で次の Dialog/Narration に注入する
     let mut pending_voice_path: Option<String> = None;
     // per-line font (#147): [フォント: family] で次の Dialog/Narration に注入する。
@@ -1404,6 +1406,18 @@ fn parse_with_line_base(input: &str, line_base: i64, speaker: &mut Speaker) -> D
         // 話者を書かない本文 (#1298)。直前の文の話し手を引き継ぎ、話し手がなければナレーション。
         // 最初の場面より前の地の文（見出し前のメモなど）は本文にしない。
         if speaker.character.is_some() || current_scene.is_some() {
+            // 話し手がいない位置の HTML コメント・`#` 見出し・コードフェンスは本文にしない
+            if speaker.character.is_none() {
+                if note_until.is_some_and(|end| pos <= end) {
+                    pos += 1;
+                    continue;
+                }
+                if let Some(end) = markdown_note_end(&lines, pos) {
+                    note_until = Some(end);
+                    pos += 1;
+                    continue;
+                }
+            }
             let mut text_lines: Vec<String> = Vec::new();
             while pos < len {
                 let next = lines[pos];
@@ -1421,6 +1435,9 @@ fn parse_with_line_base(input: &str, line_base: i64, speaker: &mut Speaker) -> D
                     || next_trimmed.starts_with("**")
                     || next_trimmed.starts_with("> ")
                 {
+                    break;
+                }
+                if speaker.character.is_none() && markdown_note_end(&lines, pos).is_some() {
                     break;
                 }
                 text_lines.push(unescape_body_line(next_trimmed));
@@ -4572,19 +4589,19 @@ const KNOWN_DIRECTIVE_HEADS: &[&str] = &[
 
 /// 本文の話し手。話者を書かない行は直前の文の話し手を引き継ぎ、話し手がなければ
 /// ナレーションにする (#1298)。ノベルと `[イベント]` で共通。
-#[derive(Default)]
-struct Speaker {
+#[derive(Default, PartialEq)]
+pub(crate) struct Speaker {
     /// `None` はナレーション（場面・イベントの冒頭、`>` の後）
-    character: Option<String>,
-    expression: Option<String>,
-    position: Option<String>,
-    fit: bool,
-    depth: Option<f32>,
+    pub(crate) character: Option<String>,
+    pub(crate) expression: Option<String>,
+    pub(crate) position: Option<String>,
+    pub(crate) fit: bool,
+    pub(crate) depth: Option<f32>,
 }
 
 impl Speaker {
     /// `>` の地の文の後。表情・位置は、この後の表情変更のために残す
-    fn narrate(&mut self) {
+    pub(crate) fn narrate(&mut self) {
         self.character = None;
     }
 }
@@ -4644,25 +4661,95 @@ fn directive_head_name(line: &str) -> &str {
     &rest[..end]
 }
 
-/// `lines[pos]` が知らないブロックの開き行 `[名前 …]` で、同じ場面の中に `[/名前]` があれば、
-/// 閉じ行の添字を返す。閉じていなければ `None`（開き行だけが読み捨てになる）。
+/// `lines[pos]` が markdown の書き込み（HTML コメント・`## ` 以外の `#` 見出し・コードフェンス）の
+/// 始まりなら、その最後の行の添字を返す。コメントとフェンスは同じ場面の中の閉じ行まで。
+/// 閉じていなければその行だけ。
+fn markdown_note_end(lines: &[&str], pos: usize) -> Option<usize> {
+    let line = lines[pos].trim();
+    let hashes = line.len() - line.trim_start_matches('#').len();
+    if (1..=6).contains(&hashes)
+        && hashes != 2
+        && line[hashes..]
+            .chars()
+            .next()
+            .is_none_or(char::is_whitespace)
+    {
+        return Some(pos);
+    }
+    let closing = |found: &dyn Fn(&str) -> bool| {
+        lines[pos + 1..]
+            .iter()
+            .map(|l| l.trim())
+            .take_while(|l| !l.starts_with("## "))
+            .position(found)
+            .map_or(pos, |offset| pos + 1 + offset)
+    };
+    if let Some(rest) = line.strip_prefix("<!--") {
+        return Some(if rest.contains("-->") {
+            pos
+        } else {
+            closing(&|l| l.contains("-->"))
+        });
+    }
+    ["```", "~~~"]
+        .into_iter()
+        .find(|fence| line.starts_with(fence))
+        .map(|fence| closing(&|l| l.starts_with(fence)))
+}
+
+/// `[名前 …]` 〜 `[/名前]` で閉じるマスターブロックの名前
+const MASTER_BLOCK_HEADS: &[&str] = &[
+    "モンスター",
+    "アイテム",
+    "呪文",
+    "特技",
+    "状態",
+    "戦闘",
+    "魔石",
+    "召喚獣",
+    "ジョブ",
+    "パーティ",
+];
+
+/// `lines[pos]` が、知らないブロックかヘッダの壊れたマスターブロック（正しいものは先に読まれている）の
+/// 開き行で、同じ場面の中で閉じていれば、対応する閉じ行の添字を返す。同じ名前の入れ子は数える。
+/// 閉じていなければ `None`（開き行だけが読み捨てになる）。
 fn unknown_block_end(lines: &[&str], pos: usize) -> Option<usize> {
     let open = lines[pos].trim();
     let name = directive_head_name(open);
-    if name.is_empty()
-        || name.starts_with('/')
-        || !open.ends_with(']')
-        || is_known_directive_head(open)
-    {
+    if name.is_empty() || name.starts_with('/') || !open.ends_with(']') {
+        return None;
+    }
+    // `[戦闘: id]` のようなコロン付きの命令は、マスターブロックの開き行ではない
+    let has_colon = |line: &str| line[1 + name.len()..].starts_with(':');
+    let rejected = if MASTER_BLOCK_HEADS.contains(&name) {
+        has_colon(open)
+    } else {
+        is_known_directive_head(open)
+    };
+    if rejected {
         return None;
     }
     let close = format!("[/{name}]");
-    let offset = lines[pos + 1..]
-        .iter()
-        .map(|l| l.trim())
-        .take_while(|l| !l.starts_with("## "))
-        .position(|l| l == close)?;
-    Some(pos + 1 + offset)
+    let mut depth = 1;
+    for (i, line) in lines.iter().enumerate().skip(pos + 1) {
+        let line = line.trim();
+        if line.starts_with("## ") {
+            break;
+        }
+        if line == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(i);
+            }
+        } else if directive_head_name(line) == name
+            && line.ends_with(']')
+            && has_colon(line) == has_colon(open)
+        {
+            depth += 1;
+        }
+    }
+    None
 }
 
 /// 選択肢行（`- はい → s2`）か。`[選択]` ブロックの選択肢行と同じ形（`- ` 始まりで `→` を含む）。

@@ -304,3 +304,43 @@ fn random_event_scripts_survive_round_trip() {
         assert_round_trip(&body);
     }
 }
+
+// --- markdown の書き込み・壊れたブロック・往復 ---
+
+#[test]
+fn markdown_notes_without_a_speaker_are_not_text() {
+    assert_eq!(
+        lines(&events(
+            "<!--\nメモ\n-->\n### 見出し\n```\ncode\n```\n一\n<!-- c -->\n二\n"
+        )),
+        ["-:一", "-:二"]
+    );
+}
+
+#[test]
+fn master_block_with_a_broken_header_is_dropped_whole() {
+    assert_eq!(
+        lines(&events("[モンスター ]\n名前: M\n[/モンスター]\n後\n")),
+        ["-:後"]
+    );
+}
+
+#[test]
+fn nested_blocks_of_the_same_name_are_dropped_to_the_matching_close() {
+    assert_eq!(
+        lines(&events(
+            "[ホゲ a]\n[ホゲ b]\n一\n[/ホゲ]\n二\n[/ホゲ]\n三\n"
+        )),
+        ["-:三"]
+    );
+}
+
+#[test]
+fn position_fit_and_depth_survive_round_trip() {
+    assert_round_trip("**A** (x, 左, フィット, depth: 2):\n一\n\n**A** (x, 左):\n二\n");
+}
+
+#[test]
+fn bodyless_speaker_line_survives_round_trip() {
+    assert_round_trip("**A**:\n一\n\n**A**:\n\n**A**:\n");
+}
