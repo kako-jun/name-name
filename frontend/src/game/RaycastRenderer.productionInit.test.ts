@@ -13,10 +13,23 @@
  * ハンドラ登録・実 DialogBox / 実 EventRunner・実 window KeyboardEvent 配送は
  * すべて実物で、ガイド密着 → Enter で scene イベントが実行されることを固定する。
  *
- * fixture は friday-1930 main `9cff02a` の scripts/ja/script.md とバイト一致
+ * fixture は friday-1930 main `de7c257` の scripts/ja/script.md とバイト一致
  * （raycast_palette: gb を含む現行形）。
+ *
+ * 境界: ticker はスタブのため onTick のフレームループ（ダイアログ/戦闘/停止の
+ * ゲーティング含む）は通らない。移動は updateMovement を直接駆動しており、
+ * onTick 側の退行は本テストの対象外。
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from 'vitest'
 
 vi.mock('pixi.js', async (importOriginal) => {
   const orig = await importOriginal<typeof import('pixi.js')>()
@@ -42,6 +55,7 @@ vi.mock('./wallTextureSheet', async (importOriginal) => ({
 import { parseMarkdown } from '../wasm/parser'
 import { rpgProjectFromDoc } from './rpgProjectFromDoc'
 import { RaycastRenderer } from './RaycastRenderer'
+import { DialogBox } from './DialogBox'
 import type { RPGProject } from '../types/rpg'
 
 // jsdom には canvas 2d context が無いため、Pixi の Text 計測に必要な最小限を差す。
@@ -56,13 +70,15 @@ class FakeCtx {
   restore(): void {}
   scale(): void {}
 }
+const originalCtxCtor = (globalThis as Record<string, unknown>).CanvasRenderingContext2D
+const originalGetContext = HTMLCanvasElement.prototype.getContext
 ;(globalThis as Record<string, unknown>).CanvasRenderingContext2D = FakeCtx
 Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
   value: () => new FakeCtx(),
   configurable: true,
 })
 
-/** friday-1930 scripts/ja/script.md（main 9cff02a と同一内容） */
+/** friday-1930 scripts/ja/script.md（main de7c257 と同一内容） */
 const FRIDAY_SCRIPT = `---
 engine: name-name
 chapter: 1
@@ -174,15 +190,35 @@ function key(type: 'keydown' | 'keyup', keyName: string): void {
 }
 
 describe('friday 実脚本 → 実 init / 実キー入力チェーン (#1295)', () => {
+  let showSpy: MockInstance<(name: string, message: string, portrait?: string) => void>
+  let renderer: RaycastRenderer | null = null
+
   beforeEach(() => {
     localStorage.clear()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     // エンカウント抽選を止めて移動を決定的にする（イベント実行の検証が目的）
     vi.spyOn(Math, 'random').mockReturnValue(0.999999)
+    showSpy = vi.spyOn(DialogBox.prototype, 'show')
   })
 
   afterEach(() => {
+    // 失敗時にも window リスナーを残さない（destroy は冪等でないため握りつぶす）
+    try {
+      renderer?.destroy()
+    } catch {
+      // 後片付け自体の失敗でテスト結果を上書きしない
+    }
+    renderer = null
     vi.restoreAllMocks()
+  })
+
+  afterAll(() => {
+    // モジュール scope で差した canvas スタブを元に戻す
+    ;(globalThis as Record<string, unknown>).CanvasRenderingContext2D = originalCtxCtor
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      value: originalGetContext,
+      configurable: true,
+    })
   })
 
   it('実 init + window keydown で (5,6) トリガーが発火し、ガイドの scene= 会話が実行される', async () => {
@@ -194,15 +230,20 @@ describe('friday 実脚本 → 実 init / 実キー入力チェーン (#1295)', 
     expect(guide?.message).toBe('')
 
     const r = new RaycastRenderer()
+    renderer = r
     const i = r as unknown as Internals
     const container = document.createElement('div')
     document.body.appendChild(container)
-    // RPGPlayer のマウント順序: setRaycastPalette / setDialogStyle → init →
-    // applySettings → setInputSuspended → setAssetBaseUrl → load
-    r.setRaycastPalette('gb')
+    // RPGPlayer のマウント順序 (RPGPlayer.tsx): setDialogStyle → setRaycastPalette
+    // → init → applySettings → setInputSuspended → setAssetBaseUrl →
+    // setBattleEndHandler → load。パレットは脚本 frontmatter の実値を渡す
+    r.setDialogStyle(doc.dialog_style ?? null)
+    r.setRaycastPalette(doc.raycast_palette ?? null)
     await r.init(container)
     r.applySettings({ msPerChar: 30, bgmVolume: 1, seVolume: 1 })
     r.setInputSuspended(false)
+    r.setAssetBaseUrl(undefined)
+    r.setBattleEndHandler(() => {})
     r.load(project)
 
     // 北へ歩く: (5,6) の踏み込みトリガーが発火してナレーションが出る
@@ -211,6 +252,12 @@ describe('friday 実脚本 → 実 init / 実キー入力チェーン (#1295)', 
     key('keyup', 'ArrowUp')
     expect(i.dialogBox!.isShowing).toBe(true)
     expect(i.eventRunner?.isRunning).toBe(true)
+    // 別イベントへの解決違いも検出できるよう、表示された本文まで固定する
+    expect(showSpy.mock.calls[showSpy.mock.calls.length - 1]).toEqual([
+      '',
+      '19:30 の合図が、町のどこかで鳴った。',
+      undefined,
+    ])
 
     // 実 Enter (window keydown) で送り切る: イベント完了でロックが解ける
     for (let n = 0; n < 30 && i.eventRunner?.isRunning; n++) {
@@ -243,6 +290,12 @@ describe('friday 実脚本 → 実 init / 実キー入力チェーン (#1295)', 
     expect(i.eventRunner?.isRunning).toBe(true)
     expect(i.inputLocked).toBe(true)
     expect(i.dialogBox!.isShowing).toBe(true)
+    // ガイドのイベント本文 (2 行) が出ていることまで固定する
+    expect(showSpy.mock.calls[showSpy.mock.calls.length - 1]).toEqual([
+      '',
+      'やあ、ようこそ Friday 19:30 へ。\nここはまだ動作確認用の小さな町だ。',
+      undefined,
+    ])
 
     // 送り切るとイベントが終わり、ロックが解ける
     for (let n = 0; n < 30 && i.eventRunner?.isRunning; n++) {
@@ -252,6 +305,6 @@ describe('friday 実脚本 → 実 init / 実キー入力チェーン (#1295)', 
     }
     expect(i.eventRunner?.isRunning).toBe(false)
     expect(i.inputLocked).toBe(false)
-    r.destroy()
+    // 後片付けは afterEach (renderer.destroy) に寄せる
   })
 })
