@@ -10624,6 +10624,32 @@ mod unknown_directive_warning_tests {
         assert!(unsupported_warnings().is_empty());
     }
 
+    /// #1069: `[/条件]` `[/選択]` を書き忘れても行番号つきで警告し、`[/イベント]` より先は読み込まない。
+    #[test]
+    fn unclosed_branch_block_warns_and_stays_inside_its_event() {
+        for (open, inner, close) in [
+            ("[条件: f]", "> x", "[/条件]"),
+            ("[選択]", "- はい → s2", "[/選択]"),
+        ] {
+            let _ = take_test_warnings();
+            let doc = parse(&format!(
+                "{HEAD}[イベント a]\n{open}\n{inner}\n[/イベント]\n[イベント b]\n> y\n[/イベント]\n"
+            ));
+            let w = take_test_warnings();
+            assert_eq!(w.len(), 1, "{w:?}");
+            assert!(w[0].contains("10 行目") && w[0].contains(close), "{w:?}");
+            let events = &doc.chapters[0].scenes[0].events;
+            assert_eq!(events.len(), 2, "{events:?}");
+            match &events[1] {
+                Event::RpgEvent { name, commands } => {
+                    assert_eq!(name, "b");
+                    assert_eq!(commands.len(), 1, "{commands:?}");
+                }
+                other => panic!("expected RpgEvent, got {other:?}"),
+            }
+        }
+    }
+
     /// 条件ブロック内のイベントブロックでも行番号は元ファイル基準。
     #[test]
     fn unknown_directive_inside_event_in_condition_uses_original_line() {

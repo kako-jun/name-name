@@ -434,3 +434,30 @@ describe('preloadBattleImages: 失敗しても戦闘を妨げない', () => {
     await expect(preloadBattleImages([], vi.fn())).resolves.toBe(0)
   })
 })
+
+describe('firstAutoBattleId: 分岐の先の戦闘 (#1069)', () => {
+  const find = (events: Record<string, EventCommand[]>) =>
+    firstAutoBattleId({
+      sceneId: 's',
+      triggers: [auto('start')],
+      events: new Map(Object.entries(events)),
+      resumedStart: false,
+    })
+
+  it.each<[string, EventCommand]>([
+    ['[条件:] の中', { type: 'Condition', flag: 'f', commands: [battleCmd('b')] }],
+    ['[ジャンプ:] の行き先', { type: 'Jump', target: 'next' }],
+    ['選択肢の行き先', { type: 'Choice', options: [{ text: 'x', jump: 'next' }] }],
+  ])('%s の戦闘を見る', (_n, command) => {
+    expect(find({ start: [command], next: [battleCmd('b')] })).toBe('b')
+  })
+
+  it('行き先が循環していても終わる', () => {
+    expect(
+      find({
+        start: [{ type: 'Jump', target: 'next' }],
+        next: [{ type: 'Jump', target: 'start' }],
+      })
+    ).toBeUndefined()
+  })
+})

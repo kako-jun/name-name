@@ -1449,6 +1449,46 @@ describe('PlayerScreen', () => {
     expect(screen.queryByTestId('novel-player')).toBeNull()
   })
 
+  it('前のノベルパートで立てたフラグを RPGPlayer に渡す (#1069)', async () => {
+    listProjectsMock.mockResolvedValue([{ name: 'demo', title: 'demo', repo: 'kako-jun/demo' }])
+    getContentsMock.mockResolvedValue({ path: 'script.md', sha: 'sha3', content: '# mixed' })
+    parseMarkdownMock.mockResolvedValue({
+      engine: 'name-name',
+      chapters: [
+        {
+          id: 'c1',
+          title: 'c',
+          default_bgm: null,
+          scenes: [
+            { id: 'opening', title: 'o', events: [{ Narration: { text: ['前'] } }] },
+            {
+              id: 'rpg-map',
+              title: 'r',
+              events: [{ RpgMap: { width: 1, height: 1, tile_size: 16, tiles: [[0]] } }],
+            },
+          ],
+        },
+      ],
+    })
+    render(<PlayerScreen projectName="demo" apiBaseUrl="http://api.test" onBack={() => {}} />)
+    await waitFor(() => {
+      expect(screen.getByTestId('novel-player')).toBeInTheDocument()
+    })
+    const novelProps = novelPlayerProps.mock.lastCall?.[0] as {
+      onStoryEndedChange?: (ended: boolean, flags?: Record<string, unknown>) => void
+    }
+    const flags = { f: { Bool: true } }
+    await act(async () => {
+      novelProps.onStoryEndedChange?.(true, flags)
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('rpg-player')).toBeInTheDocument()
+    })
+    expect(rpgPlayerProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ initialFlags: flags })
+    )
+  })
+
   // --- #1284: `?scene=` で RPG シーン（サブ MD 含む）を直接開く ---
   //
   // エントリ = ノベル opening + RPG シーン2つ（town-a 幅3 / town-b 幅4）、

@@ -3869,3 +3869,17 @@ describe('NovelPlayer fluid 再マウントと初期入場の補足 (#734 PR2)',
     expect(second.quickLoad).not.toHaveBeenCalled()
   })
 })
+
+describe('NovelPlayer: 終劇のときのフラグの引き継ぎ (#1069)', () => {
+  it('onStoryEndedChange に renderer のフラグを渡す', async () => {
+    const onStoryEndedChange = vi.fn()
+    render(<NovelPlayer events={[]} onStoryEndedChange={onStoryEndedChange} />)
+    await flushAsync()
+    const r = rendererInstances[rendererInstances.length - 1]
+    const flags = { f: { Bool: true } }
+    Object.assign(r, { getFlags: () => flags })
+    const notify = r.setOnStoryEndedChange.mock.calls[0][0] as (ended: boolean) => void
+    await act(async () => notify(true))
+    expect(onStoryEndedChange).toHaveBeenLastCalledWith(true, flags)
+  })
+})

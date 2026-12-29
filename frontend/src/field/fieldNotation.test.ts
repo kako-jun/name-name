@@ -838,3 +838,23 @@ describe('collectFieldNotation: 戦闘の 次= 経由の [場面移動:] (#1143)
     expect(notation.scenes.map((s) => s.id)).toEqual(['s1', 's2'])
   })
 })
+
+describe('collectSceneMoveTargets: 分岐の先を辿る (#1069)', () => {
+  it('[ジャンプ:]・選択肢の行き先と [条件:] の中の場面移動を集め、循環しても終わる', () => {
+    const move = (s: string): EventCommand => ({ type: 'SceneMove', scene: s })
+    const events: FieldScriptEvents = new Map<string, EventCommand[]>([
+      [
+        'a',
+        [
+          { type: 'Condition', flag: 'f', commands: [move('中'), { type: 'Jump', target: 'b' }] },
+          { type: 'Choice', options: [{ text: 'x', jump: 'c' }] },
+        ],
+      ],
+      ['b', [move('跳'), { type: 'Jump', target: 'a' }]],
+      ['c', [move('選'), { type: 'Jump', target: 'c' }]],
+    ])
+    expect(collectSceneMoveTargets(['a'], events, new Map()).sort()).toEqual(
+      ['中', '跳', '選'].sort()
+    )
+  })
+})

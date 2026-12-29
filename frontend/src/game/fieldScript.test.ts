@@ -1004,3 +1004,19 @@ describe('トリガーの [仲間合流] だけのイベント（#1269）', () =
     expect(resolveTriggerCommands('e', events, () => {})).toEqual([{ type: 'PartyMerge' }])
   })
 })
+
+describe('[条件:] の中の未対応コマンド (#1069)', () => {
+  it('入れ子の中も警告して取り除き、残りは保つ', () => {
+    const warn = vi.fn()
+    const nest = (...commands: EventCommand[]): EventCommand => ({
+      type: 'Condition',
+      flag: 'f',
+      commands,
+    })
+    const events = new Map([
+      ['e', [nest(nest({ type: 'Warp', id: 'w' }, dlg('A', 'x')), { type: 'FieldEnd' })]],
+    ])
+    expect(resolveNpcCommands('e', events, warn)).toEqual([nest(nest(dlg('A', 'x')))])
+    expect(warn).toHaveBeenCalledTimes(2)
+  })
+})
