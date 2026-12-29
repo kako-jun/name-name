@@ -2131,7 +2131,7 @@ export class DialogBox extends Container {
 
   private updateNameDisplay(name: string | null): void {
     this.ffNameLine = false
-    // dialog_style: dq の作品は話者名を一切出さない（名札・インライン名・名前行とも無し。本文の位置も名前分を取らない）(#1288)
+    // dialog_style: dq の作品は話者名を一切出さない（名札・インライン名・名前行とも無し。従来の窓では本文の位置は従来どおり、設計どおりの窓では名前行自体が立たない）(#1288)
     if (this.hideSpeakerName) {
       this.nameBox.visible = false
       this.nameText.visible = false
