@@ -2701,9 +2701,38 @@ fn needs_speaker_line(events: &[Event], idx: usize) -> bool {
             // Same speaker continuation: no speaker line needed
             !(prev_ch == curr_ch && prev_ex == curr_ex && prev_pos == curr_pos)
         }
-        (Event::ExpressionChange { .. }, Event::Dialog { .. }) => {
-            // After expression change, no speaker line (expression change already shows who)
-            false
+        (
+            Event::ExpressionChange {
+                character: changed,
+                expression: changed_to,
+            },
+            Event::Dialog {
+                character,
+                expression,
+                position,
+                fit,
+                depth,
+                ..
+            },
+        ) => {
+            // 表情変更の行が話者と表情を示す。位置などは直前の台詞から引き継がれるので、
+            // 4つとも一致するときだけ話者行を省く。違えば省くと別人の台詞に化ける (#1298)
+            let inherited = events[..prev_idx]
+                .iter()
+                .rev()
+                .find_map(|e| match e {
+                    Event::Dialog {
+                        position,
+                        fit,
+                        depth,
+                        ..
+                    } => Some((position.as_ref(), *fit, *depth)),
+                    _ => None,
+                })
+                .unwrap_or((None, false, None));
+            !(character.as_ref() == Some(changed)
+                && expression.as_ref() == Some(changed_to)
+                && (position.as_ref(), *fit, *depth) == inherited)
         }
         _ => true,
     }

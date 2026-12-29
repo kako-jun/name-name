@@ -1233,6 +1233,15 @@ fn parse_with_line_base(input: &str, line_base: i64, speaker: &mut Speaker) -> D
                 pending_font_family = None;
                 pending_bubble_style = None;
                 current_events.push(event);
+            } else if let Some(close) = unknown_block_end(&lines, pos) {
+                // 閉じた知らないブロックは、中身ごと読み捨てる（本文にしない #1298）
+                emit_warning(&format!(
+                    "[name-name-parser] warning: {} 行目の未知のブロックは閉じ行まで読み捨てた: {}",
+                    pos as i64 + 1 + line_base,
+                    truncate_for_warning(trimmed)
+                ));
+                pos = close + 1;
+                continue;
             } else if !is_known_directive_head(trimmed) {
                 // 未知の `[...]` 行は読み捨てる（挙動は従来どおり）。黙って消えると作者が気づけないので
                 // 警告を出す (#995)。既知の頭を持つ行（不正な値で None になった [天候: 謎] など）は
@@ -1710,6 +1719,26 @@ fn parse_event_commands(
                 continue;
             }
         }
+        // **キャラ** → 表情: ノベルと同じく本文にせず、以降の話し手はそのキャラになる。
+        // イベントは表情を変えられないので、警告して読み捨てる (#1298)
+        if cmd_line.starts_with("**") && cmd_line.contains('→') {
+            flush_pending_dialog(&mut commands, speaker, &mut pending);
+            if let Some(Event::ExpressionChange {
+                character,
+                expression,
+            }) = parse_expression_change(cmd_line)
+            {
+                speaker.character = Some(character);
+                speaker.expression = Some(expression);
+            }
+            emit_warning(&format!(
+                "[name-name-parser] warning: {} 行目は [イベント] 内では未対応の表情変更のため読み捨てた: {}",
+                pos as i64 + 1 + line_base,
+                truncate_for_warning(cmd_line)
+            ));
+            pos += 1;
+            continue;
+        }
         // > テキスト → Narration（`>` 単独はノベルと同じく空の行）
         if cmd_line == ">" || cmd_line.starts_with("> ") {
             flush_pending_dialog(&mut commands, speaker, &mut pending);
@@ -1818,6 +1847,15 @@ fn parse_event_commands(
         if !cmd_line.starts_with('[') {
             pending.push(cmd_line.to_string());
             pos += 1;
+            continue;
+        }
+        if let Some(close) = unknown_block_end(lines, pos) {
+            emit_warning(&format!(
+                "[name-name-parser] warning: {} 行目の未知のブロックは閉じ行まで読み捨てた: {}",
+                pos as i64 + 1 + line_base,
+                truncate_for_warning(cmd_line)
+            ));
+            pos = close + 1;
             continue;
         }
         // 上のどの分岐にも消費されなかった `[...]` 行は読み捨てる。頭が未知のものは
@@ -4604,6 +4642,27 @@ fn directive_head_name(line: &str) -> &str {
         .find(|c: char| c == ':' || c == ']' || c.is_whitespace())
         .unwrap_or(rest.len());
     &rest[..end]
+}
+
+/// `lines[pos]` が知らないブロックの開き行 `[名前 …]` で、同じ場面の中に `[/名前]` があれば、
+/// 閉じ行の添字を返す。閉じていなければ `None`（開き行だけが読み捨てになる）。
+fn unknown_block_end(lines: &[&str], pos: usize) -> Option<usize> {
+    let open = lines[pos].trim();
+    let name = directive_head_name(open);
+    if name.is_empty()
+        || name.starts_with('/')
+        || !open.ends_with(']')
+        || is_known_directive_head(open)
+    {
+        return None;
+    }
+    let close = format!("[/{name}]");
+    let offset = lines[pos + 1..]
+        .iter()
+        .map(|l| l.trim())
+        .take_while(|l| !l.starts_with("## "))
+        .position(|l| l == close)?;
+    Some(pos + 1 + offset)
 }
 
 /// 選択肢行（`- はい → s2`）か。`[選択]` ブロックの選択肢行と同じ形（`- ` 始まりで `→` を含む）。

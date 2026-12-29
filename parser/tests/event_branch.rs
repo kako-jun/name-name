@@ -143,3 +143,11 @@ fn branch_commands_survive_parse_emit_parse() {
         first.chapters[0].scenes[0].events
     );
 }
+
+#[test]
+fn expression_change_line_is_not_body_text_and_takes_over_the_speaker() {
+    assert_eq!(
+        commands("**カコ**:\n前\n**トモ** → 笑顔:\n後"),
+        vec![say(Some("カコ"), "前"), say(Some("トモ"), "後")]
+    );
+}
