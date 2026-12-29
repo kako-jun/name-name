@@ -119,6 +119,54 @@ export const FLOOR_PATTERNS: Readonly<Record<FloorTileKind, readonly string[]>> 
   water: ['....', '.#..', '....', '..#.'],
 }
 
+/**
+ * UI クローム（会話窓・コマンドメニュー・ミニマップ枠）の配色 (#1297)。
+ * パレット指定時は窓も世界の色制約の中で作る（kako 指示）。幾何（位置・寸法）は
+ * 変えず、色だけをパレットから取る。全ての値は GB_SHADES / FC_SURFACE_COLORS の
+ * 既存表の中の色だけを使う（新しい色は作らない）。
+ */
+export interface RaycastChromeColors {
+  /** 窓の背景（最暗） */
+  bg: number
+  /** 窓の枠（最明） */
+  frame: number
+  /** 本文（最明） */
+  text: number
+  /** 話者名（最明） */
+  name: number
+  /**
+   * ff 窓の帯色（上→下）。帯は離散色だけで塗り、補間でパレット外の色を作らない。
+   * GB は明→暗の 3 階調、FC は空の明→水の暗の青 3 色。
+   */
+  bands: readonly number[]
+}
+
+/**
+ * パレット → クローム配色。
+ * - GB: 背景 = 最暗の緑、枠・文字・名前 = 最明の緑（GB 時代の窓の様式）。
+ * - FC: 背景 = 水面表の最暗（濃青 = FC の窓色）、枠・文字・名前 = 空表の最明（白）。
+ */
+export function resolveChromeColors(palette: RaycastPalette): RaycastChromeColors {
+  if (palette === 'gb') {
+    return {
+      bg: GB_SHADES[0],
+      frame: GB_SHADES[3],
+      text: GB_SHADES[3],
+      name: GB_SHADES[3],
+      bands: [GB_SHADES[2], GB_SHADES[1], GB_SHADES[0]],
+    }
+  }
+  const sky = FC_SURFACE_COLORS.sky
+  const water = FC_SURFACE_COLORS.water
+  return {
+    bg: water[0],
+    frame: sky[3],
+    text: sky[3],
+    name: sky[3],
+    bands: [sky[1], sky[0], water[0]],
+  }
+}
+
 /** TileType の数値 → 床タイル種別キー。未知の数値は null（呼び出し側で fallback） */
 export function floorTileKind(tile: number): FloorTileKind | null {
   switch (tile) {
