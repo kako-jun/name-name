@@ -33,7 +33,7 @@ export interface GearEntry {
   /** `[アイテム]` の id */
   id: string
   kind: GearKind
-  /** 持ち主の人物 id。刀は必須（他人の刀は買えず装備できない）。防具は省略 = 誰でも（購入・所有は人物ごと） */
+  /** 持ち主の人物 id。刀は必須（他人の刀は買えず装備できない）。防具は省略 = 誰でも（購入・所有は人物ごと。`shareArmor` の作品では全員で共有する） */
   owner?: string
   /** 刀の 1 本目の値段（円）。無ければ購入不可。決定値は 10,000 円（4 人とも同額。`SIT.blade-base-price-10000`。sit-by-me の台帳の決定、2026-11-05 kako-jun） */
   basePrice?: number

@@ -11,7 +11,7 @@
  */
 import type { ItemDef, PartyMemberDef } from '../types'
 import type { EquipmentRoster } from './equipment'
-import { equipItem, unequipItem } from './equipment'
+import { equipItem, resolveMemberEquipment, unequipItem } from './equipment'
 import {
   buy,
   canBuy,
@@ -28,6 +28,7 @@ import {
   type GearState,
 } from './gearShop'
 import { addBonus, parseStatBonus, type MagiciteStat, type StatBonus } from './magicite'
+import type { FieldMagicite } from './gearStats'
 import type { MenuEntry, MenuTab, StatusRow } from './fieldMenuScreens'
 import { hasOwn, safeAssign } from './ownProperty'
 
@@ -70,6 +71,8 @@ export interface GearMenuContext {
   defs?: Readonly<Record<string, MemberDefLike>>
   /** 店の外の装備の id → 種別（`武器` / `防具` / `盾` / `兜`）。装備列にある店の外の品を同じ種類の枠に数え、持ち替えで入れ替える（無い id は種類が分からず枠に数えない） */
   otherKinds?: Readonly<Record<string, string>>
+  /** 魔石の定義 (#1235)。属性の層の上限で捨てられる分を「ふせぐ」に出さないために使う。無いゲームは省略 */
+  magicite?: Pick<FieldMagicite, 'stones' | 'slots'>
 }
 
 /** 装備の計算に渡す人物の定義（`PartyMemberDef` の装備まわり） */
@@ -190,11 +193,59 @@ const ELEMENT_LABELS: Readonly<Record<string, string>> = {
   thunder: 'かみなり',
 }
 
-/** 防具の属性防御の文（`みず を ふせぐ`）。防具でない・属性が無ければ空 */
-export function guardText(e: GearEntry): string {
+/** 属性の表示名を並べた文（`みず・こおり を ふせぐ`）。空の列は空 */
+function elementsText(ids: readonly string[], verb: string): string {
+  if (ids.length === 0) return ''
+  const names = ids.map((a) => (hasOwn(ELEMENT_LABELS, a) ? ELEMENT_LABELS[a] : a))
+  return `${names.join('・')} を ${verb}`
+}
+
+/** その装備列で実際に乗る耐性の層（戦闘と同じ計算。魔石と合わせた上限を超えた分は含まない） */
+function defenseLayers(
+  ctx: GearMenuContext,
+  member: string,
+  roster: EquipmentRoster,
+  equipment: readonly string[]
+): readonly string[] {
+  const m = ctx.magicite
+  const def = m && hasOwn(m.slots, member) ? { magiciteSlots: m.slots[member] } : {}
+  return resolveMemberEquipment(
+    { id: member, ...def },
+    { ...roster, ...(m ? { magicites: m.stones } : {}) },
+    equipment
+  ).layers
+}
+
+/** 装備中の防具 `e` が実際に足している属性防御の文（`みず を ふせぐ`）。上限で捨てられる分は出さない */
+function guardText(
+  ctx: GearMenuContext,
+  member: string,
+  roster: EquipmentRoster,
+  e: GearEntry,
+  equipment: readonly string[]
+): string {
   if (e.kind !== 'armor' || !e.elements?.length) return ''
-  const names = e.elements.map((a) => (hasOwn(ELEMENT_LABELS, a) ? ELEMENT_LABELS[a] : a))
-  return `${names.join('・')} を ふせぐ`
+  const count = (layers: readonly string[], a: string): number =>
+    layers.filter((x) => x === a).length
+  const withIt = defenseLayers(ctx, member, roster, equipment)
+  const without = defenseLayers(ctx, member, roster, unequipItem([...equipment], e.id))
+  return elementsText(
+    e.elements.filter((a) => count(withIt, a) > count(without, a)),
+    'ふせぐ'
+  )
+}
+
+/** 持ち替えで防げなくなる属性の文（`みず を ふせがなくなる`）。魔石などでまだ防げる属性は含まない */
+function lostGuardText(
+  ctx: GearMenuContext,
+  member: string,
+  roster: EquipmentRoster,
+  before: readonly string[],
+  after: readonly string[]
+): string {
+  const kept = defenseLayers(ctx, member, roster, after)
+  const lost = defenseLayers(ctx, member, roster, before).filter((a) => !kept.includes(a))
+  return elementsText([...new Set(lost)], 'ふせがなくなる')
 }
 
 /** 装備列が変わったときの能力値の変化（後 − 前）。店の品の `equipBonus` だけを見る */
@@ -498,11 +549,18 @@ export function buildEquipContent(ctx: GearMenuContext): {
         const equipped = equippedOfKind(ctx, m, kind).includes(e.id)
         const change = changeGear(ctx, m, e.id, roster)
         const delta = change.ok ? formatDelta(change.delta ?? {}) : change.notice
-        // 属性防御のある防具 (#1240)。持ち替えの説明は、能力値が変わらなければ属性の文だけにする
-        const guard = guardText(e)
+        // 属性防御 (#1240)。持ち替えの説明は、能力値が変わらなければ属性の文だけにする。
+        // 属性の無い防具へ替える説明には、防げなくなる属性を出す
+        const before = hasOwn(ctx.equipment, m) ? ctx.equipment[m] : []
+        const after = equipped ? before : change.equipment
+        const guard = change.ok ? guardText(ctx, m, roster, e, after) : ''
+        const lost =
+          change.ok && !equipped && e.kind === 'armor' && !e.elements?.length
+            ? lostGuardText(ctx, m, roster, before, change.equipment)
+            : ''
+        const element = guard || lost
         const noStatChange = Object.keys(change.delta ?? {}).length === 0
-        const effect =
-          guard === '' || !change.ok ? delta : noStatChange ? guard : `${delta}  ${guard}`
+        const effect = element === '' ? delta : noStatChange ? element : `${delta}  ${element}`
         rows.push({
           id: e.id,
           label: name,

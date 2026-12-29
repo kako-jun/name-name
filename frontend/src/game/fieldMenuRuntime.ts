@@ -141,6 +141,7 @@ export class FieldMenuRuntime {
       ...(g.currencyName ? { currencyName: g.currencyName } : {}),
       ...(g.memberDefs ? { defs: g.memberDefs() } : {}),
       ...(g.otherKinds ? { otherKinds: g.otherKinds() } : {}),
+      ...(this.d.magicite ? { magicite: this.d.magicite.def } : {}),
       equipment: this.d.getEquipment(),
       members: this.d.getParty().map((p) => p.id),
     }

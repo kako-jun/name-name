@@ -72,14 +72,18 @@ const manifest: CharacterFormsManifest = {
   characters: { C001: { forms: { adult: { poses: { plain: [...CORE_POSES] }, walk: true } } } },
 }
 
-const build = async (source = md) => {
+const notationOf = async (source: string) => {
   const doc = await parseMarkdown(source)
   const { notation } = collectFieldNotation({
     docs: [{ path: 'a.md', doc }],
     entryPath: 'a.md',
     entry: { sceneId: 'scene-a' },
   })
-  const built = buildFieldRaw(notation, { assetBaseUrl: 'https://x.test/assets' })
+  return buildFieldRaw(notation, { assetBaseUrl: 'https://x.test/assets' })
+}
+
+const build = async (source = md) => {
+  const built = await notationOf(source)
   if (!built.ok) throw new Error(JSON.stringify(built))
   const expanded = expandCharacterForms(built.raw, manifest)
   const config = parseConfig(expanded.raw, 'https://x.test/field.html', { scriptProvided: true })
@@ -238,6 +242,34 @@ describe('防具の共有 (#1240)', () => {
   })
 })
 
+describe('防具の共有の記法 (#1240)', () => {
+  beforeEach(() => void vi.spyOn(console, 'warn').mockImplementation(() => {}))
+  afterEach(() => vi.restoreAllMocks())
+
+  const withSetting = (value: string, source = md) =>
+    source.replace(
+      '[プレイヤー @100,200 向き=右]',
+      `[プレイヤー @100,200 向き=右]\n[フィールド設定 防具の共有=${value}]`
+    )
+  const warned = () => vi.mocked(console.warn).mock.calls.flat().join('\n')
+
+  it('on は gearShop.shareArmor になり、未指定・off はキーを出さない', async () => {
+    expect((await build(withSetting('on'))).gearShop?.shareArmor).toBe(true)
+    for (const source of [md, withSetting('off')])
+      expect((await build(source)).gearShop).not.toHaveProperty('shareArmor')
+  })
+
+  it('不正な値は警告して共有しない', async () => {
+    expect((await build(withSetting('yes'))).gearShop).not.toHaveProperty('shareArmor')
+    expect(warned()).toContain('防具の共有=yes が on/off でない')
+  })
+
+  it('売り物の無い作品は警告する', async () => {
+    const built = await notationOf(withSetting('on', md.replace(/^売り物: .*\n/gm, '')))
+    expect(built.warnings).toContain('[フィールド設定] の 防具の共有 は売り物が無いので無視します')
+  })
+})
+
 describe('そうびの説明の属性 (#1240)', () => {
   const state: GearState = { owned: { a: ['coat', 'belt', 'charm'] }, blade: {} }
   const texts = (equipment: Record<string, string[]>) =>
@@ -250,6 +282,26 @@ describe('そうびの説明の属性 (#1240)', () => {
       '守り  もちかえると まもり +1  ひ・holy を ふせぐ',
     ])
     expect(texts({ a: ['coat'] })[0]).toBe('胴着  みず を ふせぐ  はずすと 能力値は かわりません')
+  })
+
+  it('属性の無い防具へ替える説明には、防げなくなる属性を出す', () => {
+    expect(texts({ a: ['coat'] })[1]).toBe('帯  もちかえると まもり +2  みず を ふせがなくなる')
+  })
+
+  it('魔石と合わせた上限で捨てられる分は出さず、魔石で防げる分は失わない', () => {
+    const stone = (elements: string[]) => ({
+      stones: { s: { id: 's', name: 's', target: '自分', elements } },
+      slots: {},
+    })
+    const of = (elements: string[], equipment: string[]) =>
+      buildEquipContent({
+        ...ctx(shop(false), state, { a: equipment }),
+        magicite: stone(elements),
+      }).entriesByParty.a.map((r) => r.description)
+    // 魔石で 2 層が埋まるので、胴着の みず は乗らない
+    expect(of(['fire', 'ice'], ['s'])[0]).toBe('胴着  もちかえると 能力値は かわりません')
+    // 胴着を替えても、みず は魔石が防ぐ
+    expect(of(['water'], ['s', 'coat'])[1]).toBe('帯  もちかえると まもり +2')
   })
 })
 
@@ -293,6 +345,20 @@ describe('敵の特技 (#1152)', () => {
     engine.selectAttack()
     expect(engine.getState().party[0].hp).toBe(80)
     expect(engine.getState().log.join()).toContain('みずを ためた')
+  })
+
+  it.each(['反撃: 条件=受けた=物理 候補=splash', '死亡時: 候補=splash'])(
+    '%s だけの敵でも monsterSkills を作る',
+    async (line) => {
+      const config = await build(enemyMd.replace('行動: 候補=splash', line))
+      expect(config.monsterSkills?.map((x) => x.id)).toEqual(['splash'])
+    }
+  )
+
+  it('同じ id は monsterSkills が勝つ', () => {
+    const own = { id: 'splash', name: '味方の版', target: '相手単体' }
+    const enemy = { ...own, name: '敵の版' }
+    expect(enemySkillOptions([own], [enemy]).skills?.splash.name).toBe('敵の版')
   })
 
   it('行動を持つ敵がいない作品は欄を作らない', async () => {
