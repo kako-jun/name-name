@@ -67,4 +67,17 @@ describe('RaycastRenderer.setRaycastPalette (Issue #1287)', () => {
       warn.mockRestore()
     }
   })
+
+  it('型外の値（数値など）でも例外なく無言で無視される', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const r = new RaycastRenderer()
+      // JS 呼び出し側からの型外入力。trim を呼ぶ実装だとここで落ちる
+      r.setRaycastPalette(42 as unknown as string)
+      expect(internals(r).raycastPalette).toBeUndefined()
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
 })
