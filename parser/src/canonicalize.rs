@@ -120,6 +120,12 @@ fn canonicalize_commands(commands: &mut [EventCommand]) {
                     *line = canonicalize_body_line(line);
                 }
             }
+            EventCommand::Condition { commands, .. } => canonicalize_commands(commands),
+            EventCommand::Choice { options, .. } => {
+                for option in options.iter_mut() {
+                    option.text = canonicalize_body_line(&option.text);
+                }
+            }
             _ => {}
         }
     }

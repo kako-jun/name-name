@@ -4,7 +4,7 @@
  * RPG イベントのコマンド単体 (#187 / #196)。
  * RpgEvent の commands に列挙され、EventRunner が順に実行する。
  */
-export type EventCommand = { type: "NpcMove"; npc: string; x: number; y: number; speed?: number; direction?: Direction } | { type: "Wait"; ms: number } | { type: "PartyMove"; members: PartyPosition[] } | { type: "PartyPlace"; members: PartyPosition[] } | { type: "PartyMerge" } | { type: "Dialog"; character: string | undefined; text: string[] } | { type: "Narration"; text: string[] } | { type: "Battle"; id: string } | { type: "Shop"; items: string[] } | { type: "Emotion"; target: string; kind: string; duration_ms?: number } | { type: "FieldEnd" } | { type: "Warp"; id: string } | { type: "SceneMove"; scene: string; x?: number; y?: number; direction?: Direction };
+export type EventCommand = { type: "NpcMove"; npc: string; x: number; y: number; speed?: number; direction?: Direction } | { type: "Wait"; ms: number } | { type: "PartyMove"; members: PartyPosition[] } | { type: "PartyPlace"; members: PartyPosition[] } | { type: "PartyMerge" } | { type: "Flag"; name: string; value: FlagValue } | { type: "Condition"; flag: string; commands: EventCommand[] } | { type: "Jump"; target: string } | { type: "Choice"; options: ChoiceOption[]; columns?: number } | { type: "Dialog"; character: string | undefined; text: string[] } | { type: "Narration"; text: string[] } | { type: "Battle"; id: string } | { type: "Shop"; items: string[] } | { type: "Emotion"; target: string; kind: string; duration_ms?: number } | { type: "FieldEnd" } | { type: "Warp"; id: string } | { type: "SceneMove"; scene: string; x?: number; y?: number; direction?: Direction };
 
 /**
  * `[仲間移動:]` `[仲間配置:]` の 1 人分 (#1269)。`名前 → @x,y 速度=N 向き=D`。座標は背景ピクセル。
@@ -635,7 +635,7 @@ export interface CharacterFormsDecl {
  * 召喚獣定義 (#750)。`[召喚獣 <id>] ... [/召喚獣]` ブロックで書く。
  *
  * 魔石（`[魔石]`）の石そのものとは独立した「召喚獣の像」の宣言で、魔石や味方の「わざ」（特技）が `召喚獣id:` で参照する。敵は召喚獣を呼ばない。
- * 画像・効果音は素材の相対パスを透過するだけ（素材の有無・読み込みは runtime 側。素材が無いときは名前の札だけで演出する）。
+ * 画像・効果音は素材の相対パスを透過するだけ（素材の有無・読み込みは runtime 側。絵が無いときは絵なしで演出する）。
  * `想像` は「主人公の想像の層」として、登場の間だけ戦場を沈める演出を付けるか（既定 false）。
  * `target` / `effect` / `builtin` / `message` は参照する魔石・特技が自分の `効果`/`builtin` を持たないときの既定（`[特技]` と同書式）。
  */

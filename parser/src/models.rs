@@ -31,6 +31,21 @@ pub enum EventCommand {
     PartyPlace { members: Vec<PartyPosition> },
     /// 出ている仲間が主人公へ歩いて重なり、消える (#1269)。`[仲間合流]`。着くまで待つ。
     PartyMerge,
+    /// フラグを立てる (#1069)。`[フラグ: name = value]`。ノベルの `Event::Flag` と同じ書式・意味。
+    Flag { name: String, value: FlagValue },
+    /// 条件分岐 (#1069)。`[条件: flag] … [/条件]`（入れ子可）。実行がここに来たときのフラグで判定する。
+    Condition {
+        flag: String,
+        commands: Vec<EventCommand>,
+    },
+    /// 別の `[イベント 名前]` へ移る (#1069)。`[ジャンプ: 名前]`。現在のイベントの残りは捨てる。
+    Jump { target: String },
+    /// 選択肢 (#1069)。`[選択] … [/選択]`。`ChoiceOption::jump` は `[イベント 名前]` の名前。
+    Choice {
+        options: Vec<ChoiceOption>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        columns: Option<u32>,
+    },
     /// 台詞を表示する。既存 Dialog イベントに対応。
     Dialog {
         character: Option<String>,
