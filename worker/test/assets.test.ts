@@ -779,6 +779,9 @@ describe("GET /api/projects/:name/assets/raw/*path (#404 md content-type)", () =
   it.each([
     "scripts/intermission2.md",
     "scripts/intermission-en.md",
+    // frontend の primaryLangSubtag は `-` 以降を切り捨てる (en-US → en) ため、
+    // 地域サブタグ付きの形は生成されない (#1306 再レビュー nit)。404 のまま。
+    "scripts/intermission.en-us.md",
     "scripts/intermission.md.bak",
     "images/read-icon.png",
     "images/unread-icon.jpg",
@@ -791,6 +794,36 @@ describe("GET /api/projects/:name/assets/raw/*path (#404 md content-type)", () =
     );
     const res = await worker.fetch(req, ENV, ctx);
     expect(res.status).toBe(404);
+  });
+
+  // #1306 再レビュー nit: GitHub が 200 で type !== "file" を返した場合の分岐
+  // (handleRawAsset の 200 経路) にも専用テストを置く。404 経路とは別に、
+  // ディレクトリ等が返った場合も任意アセットは未配置と同じく 204 にし、
+  // 非任意パスは従来どおり 404 ("not a file") のままにする。
+  it("returns 204 when GitHub returns 200 with type !== 'file' for an optional asset (#1306)", async () => {
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({ type: "dir", content: "", encoding: "", size: 0 }),
+    ) as typeof fetch;
+
+    const req = new Request(
+      "https://name-name-api.workers.dev/api/projects/ogurasia/assets/raw/scripts/intermission.md",
+    );
+    const res = await worker.fetch(req, ENV, ctx);
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe("");
+  });
+
+  it("returns 404 when GitHub returns 200 with type !== 'file' for a non-optional asset (#1306)", async () => {
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({ type: "dir", content: "", encoding: "", size: 0 }),
+    ) as typeof fetch;
+
+    const req = new Request(
+      "https://name-name-api.workers.dev/api/projects/ogurasia/assets/raw/images/title.png",
+    );
+    const res = await worker.fetch(req, ENV, ctx);
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe("not a file");
   });
 
   it("still returns 200 for a placed optional asset (intermission.md, #1306 regression)", async () => {
