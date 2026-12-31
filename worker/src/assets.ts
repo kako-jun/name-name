@@ -60,6 +60,43 @@ function base64DecodedLength(b64: string): number {
 }
 
 /**
+ * エンジンが無条件に先読みする「プロジェクト任意アセット」かどうか (#1306)。
+ *
+ * 次の3種は、配置していないプロジェクトでは未配置が正常（フォールバック表示が
+ * 仕様）にもかかわらず、従来は raw 取得が 404 を返し、/play のコンソールに
+ * 404 が並んで本当の不具合を見つけにくくしていた。
+ * - `scripts/intermission.md` / `scripts/intermission.{lang}.md`:
+ *   PlayerScreen が終劇の専用シーン用に取得を試みる (#404 / #1258)
+ * - `images/read-icon.webp` / `images/unread-icon.webp`:
+ *   ChoiceOverlay が選択肢の既読/未読アイコン用に先読みする (#598 追記3)
+ *
+ * これらに限り、未配置（GitHub 側 404）を 204 No Content で返し「任意ファイル
+ * が無い」ことをコンソールのエラーにしない。それ以外のパスは従来どおり
+ * 404 をそのまま返し、本当の欠落は見えるままにする。
+ */
+export function isOptionalRawAssetPath(assetPath: string): boolean {
+  if (assetPath === "images/read-icon.webp" || assetPath === "images/unread-icon.webp") {
+    return true;
+  }
+  // 言語サブタグは frontend の primaryLangSubtag (langQuery.ts) に揃える: 主サブタグは
+  // 長さ不問で切り出されるため、`fil` のような3文字以上のコードも生成されうる。
+  // 2文字に限定すると frontend が実際に取りに行く intermission.fil.md 等を取りこぼす
+  // ので、主サブタグの長さは限定しない。一方、primaryLangSubtag は `-`/`_` 以降を
+  // 切り捨てる (en-US → en) ため、地域サブタグ付きの intermission.en-us.md のような
+  // 形は frontend から生成されない。よって地域部分は正規表現に含めない
+  // (#1306 再レビュー nit: 生成範囲と一致させる)。
+  return /^scripts\/intermission(?:\.[a-z]+)?\.md$/.test(assetPath);
+}
+
+/** 任意アセット未配置時の応答 (#1306)。本文は空で、呼び出し側は従来の失敗時フォールバックに入る。 */
+function optionalAssetAbsentResponse(): Response {
+  return new Response(null, {
+    status: 204,
+    headers: { "access-control-allow-origin": "*" },
+  });
+}
+
+/**
  * GET /api/projects/:name/assets/raw/*assetPath
  *
  * GitHub Contents API でファイルを取得し、base64 デコードしてバイナリとして返す。
@@ -114,6 +151,8 @@ export async function handleRawAsset(
 
     const data = res.data as { type: string; content?: string; encoding?: string; size?: number };
     if (data.type !== "file") {
+      // 任意アセットのパスにファイルが無いのは未配置と同じ (#1306)。
+      if (isOptionalRawAssetPath(assetPath)) return optionalAssetAbsentResponse();
       return new Response("not a file", { status: 404 });
     }
 
@@ -172,6 +211,10 @@ export async function handleRawAsset(
   } catch (err) {
     const ne = normalizeError(err);
     logRateLimit("assets.raw.err", ne.responseHeaders);
+    // 任意アセットの未配置は 404 でなく 204 で返す (#1306)。それ以外は従来どおり。
+    if (ne.status === 404 && isOptionalRawAssetPath(assetPath)) {
+      return optionalAssetAbsentResponse();
+    }
     return new Response(ne.message, { status: ne.status });
   }
 }

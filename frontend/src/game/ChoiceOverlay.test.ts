@@ -1687,6 +1687,89 @@ describe('ChoiceOverlay アイコンロード失敗時のconsole静粛性 (#598)
   })
 })
 
+// #1306: 未配置の任意アセットは Worker が 404 でなく 204 No Content を返す。
+// Pixi の Assets.load は 204 の空本文を画像としてデコードできず reject する想定で、
+// その reject が従来の 404 と同じ catch に入り、テクスチャが null のまま配色のみの
+// フォールバックになることを固定する。実 Pixi デコーダで実 204 応答を食わせる部分は
+// このテスト環境 (Assets.load モック + 実画像デコードなし) では自動化できないため、
+// ここでは「空本文のデコード失敗に相当する reject」をモックで再現する。その制約と
+// 手元確認の内容は Issue #1306 のコメントに明記した。
+describe('ChoiceOverlay 204 (任意アセット未配置) 経路 (#1306)', () => {
+  function mockAssetsLoadDecodeFailure(): void {
+    vi.spyOn(Assets, 'load').mockImplementation(
+      () => Promise.reject(new Error('decode failed: empty response body')) as never
+    )
+  }
+
+  it('204の空本文でデコードが失敗すると read/unread 両テクスチャが null のまま、アイコンなし・通常高さで配色フォールバックになる', async () => {
+    mockAssetsLoadDecodeFailure()
+    const overlay = new ChoiceOverlay(800, 450)
+    overlay.setAssetBaseUrl('/assets')
+    await flushPromises()
+
+    expect(internals(overlay).readIconTexture).toBeNull()
+    expect(internals(overlay).unreadIconTexture).toBeNull()
+
+    expect(() =>
+      overlay.show(
+        [
+          { text: '既読', jump: 'r' },
+          { text: '未読', jump: 'u' },
+        ],
+        vi.fn(),
+        null,
+        undefined,
+        undefined,
+        [false, false],
+        [true, false]
+      )
+    ).not.toThrow()
+    const buttons = overlay.children
+    expect(findIconSprite(buttons[0])).toBeUndefined()
+    expect(findIconSprite(buttons[1])).toBeUndefined()
+    expect(buttons[0].pivot.y).toBe(26) // BUTTON_HEIGHT / 2 (アイコン時の 34 にならない)
+    expect(buttons[1].pivot.y).toBe(26)
+    expect(findLabel(buttons[0])).toBeDefined()
+    expect(findLabel(buttons[1])).toBeDefined()
+
+    overlay.hide()
+  })
+
+  it('片方だけ204デコード失敗でも、もう片方のアイコンは独立に表示される', async () => {
+    const unreadTex = mockTexture()
+    vi.spyOn(Assets, 'load').mockImplementation((url: unknown) => {
+      if (String(url).endsWith('/read-icon.webp')) {
+        return Promise.reject(new Error('decode failed: empty response body')) as never
+      }
+      return Promise.resolve(unreadTex) as never
+    })
+    const overlay = new ChoiceOverlay(800, 450)
+    overlay.setAssetBaseUrl('/assets')
+    await flushPromises()
+
+    expect(internals(overlay).readIconTexture).toBeNull()
+    expect(internals(overlay).unreadIconTexture).toBe(unreadTex)
+
+    overlay.show(
+      [
+        { text: '既読', jump: 'r' },
+        { text: '未読', jump: 'u' },
+      ],
+      vi.fn(),
+      null,
+      undefined,
+      undefined,
+      [false, false],
+      [true, false]
+    )
+    const buttons = overlay.children
+    expect(findIconSprite(buttons[0])).toBeUndefined() // read は 204 でフォールバック
+    expect(findIconSprite(buttons[1])?.texture).toBe(unreadTex)
+
+    overlay.hide()
+  })
+})
+
 // #598: race / stale token。setAssetBaseUrl が連続で呼ばれたとき、古い世代の Assets.load 解決が
 // 後から届いても現在のテクスチャフィールドを上書きしない（EventImageLayer.test.ts の
 // loadToken race-guard テストと同じ流儀。ChoiceOverlay は read/unread 2本の Promise を

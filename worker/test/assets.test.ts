@@ -737,14 +737,105 @@ describe("GET /api/projects/:name/assets/raw/*path (#404 md content-type)", () =
     expect(res.headers.get("content-type")).toBe("application/octet-stream");
   });
 
-  it("passes through 404 when GitHub Contents API responds 404 (e.g. intermission.md not placed)", async () => {
+  it("passes through 404 when GitHub Contents API responds 404 for a non-optional asset", async () => {
     globalThis.fetch = vi.fn(async () => jsonResponse({ message: "Not Found" }, 404)) as typeof fetch;
+
+    const req = new Request(
+      "https://name-name-api.workers.dev/api/projects/ogurasia/assets/raw/images/title.png",
+    );
+    const res = await worker.fetch(req, ENV, ctx);
+    expect(res.status).toBe(404);
+  });
+
+  // #1306: エンジンが無条件に先読みする任意アセットは、未配置でも 404 を返さない。
+  // /play のコンソールに 404 が並ぶと本当の不具合を見つけにくいため、未配置は
+  // 204 No Content で返し、呼び出し側は従来のフォールバック表示に入る。
+  it.each([
+    "scripts/intermission.md",
+    "scripts/intermission.en.md",
+    // frontend の primaryLangSubtag は長さ不問なので、3文字以上の言語コードも
+    // 候補として生成されうる (#1306 レビュー nit: worker 側も長さを限定しない)。
+    "scripts/intermission.fil.md",
+    "scripts/intermission.eng.md",
+    "images/read-icon.webp",
+    "images/unread-icon.webp",
+  ])("returns 204 (not 404) when optional asset %s is not placed (#1306)", async (path) => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({ message: "Not Found" }, 404)) as typeof fetch;
+
+    const req = new Request(
+      `https://name-name-api.workers.dev/api/projects/ogurasia/assets/raw/${path}`,
+    );
+    const res = await worker.fetch(req, ENV, ctx);
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe("");
+  });
+
+  // #1306 レビュー should: 「近いが対象外」のパスは 404 のままであることを固定する。
+  // 任意アセット判定を広げすぎると本当の欠落まで 204 で隠れてしまうため、近接パス
+  // (別名・別拡張子・区切り違い) は従来どおり 404 を返す。
+  // NOTE: scripts/intermission.eng.md は当初この負例候補だったが、nit 対応で言語
+  // サブタグを長さ不問にした結果、frontend が生成しうる形 (lang=eng 等) として
+  // 対象内になったため、正例 (204) 側に置いている。
+  it.each([
+    "scripts/intermission2.md",
+    "scripts/intermission-en.md",
+    // frontend の primaryLangSubtag は `-` 以降を切り捨てる (en-US → en) ため、
+    // 地域サブタグ付きの形は生成されない (#1306 再レビュー nit)。404 のまま。
+    "scripts/intermission.en-us.md",
+    "scripts/intermission.md.bak",
+    "images/read-icon.png",
+    "images/unread-icon.jpg",
+    "images/read-icon2.webp",
+  ])("passes through 404 for near-miss non-optional asset %s (#1306)", async (path) => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({ message: "Not Found" }, 404)) as typeof fetch;
+
+    const req = new Request(
+      `https://name-name-api.workers.dev/api/projects/ogurasia/assets/raw/${path}`,
+    );
+    const res = await worker.fetch(req, ENV, ctx);
+    expect(res.status).toBe(404);
+  });
+
+  // #1306 再レビュー nit: GitHub が 200 で type !== "file" を返した場合の分岐
+  // (handleRawAsset の 200 経路) にも専用テストを置く。404 経路とは別に、
+  // ディレクトリ等が返った場合も任意アセットは未配置と同じく 204 にし、
+  // 非任意パスは従来どおり 404 ("not a file") のままにする。
+  it("returns 204 when GitHub returns 200 with type !== 'file' for an optional asset (#1306)", async () => {
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({ type: "dir", content: "", encoding: "", size: 0 }),
+    ) as typeof fetch;
 
     const req = new Request(
       "https://name-name-api.workers.dev/api/projects/ogurasia/assets/raw/scripts/intermission.md",
     );
     const res = await worker.fetch(req, ENV, ctx);
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe("");
+  });
+
+  it("returns 404 when GitHub returns 200 with type !== 'file' for a non-optional asset (#1306)", async () => {
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({ type: "dir", content: "", encoding: "", size: 0 }),
+    ) as typeof fetch;
+
+    const req = new Request(
+      "https://name-name-api.workers.dev/api/projects/ogurasia/assets/raw/images/title.png",
+    );
+    const res = await worker.fetch(req, ENV, ctx);
     expect(res.status).toBe(404);
+    expect(await res.text()).toBe("not a file");
+  });
+
+  it("still returns 200 for a placed optional asset (intermission.md, #1306 regression)", async () => {
+    const body = "# intermission\n\n- narration: つづく\n";
+    globalThis.fetch = vi.fn(async () => contentsFileResponse({ content: body })) as typeof fetch;
+
+    const req = new Request(
+      "https://name-name-api.workers.dev/api/projects/ogurasia/assets/raw/scripts/intermission.md",
+    );
+    const res = await worker.fetch(req, ENV, ctx);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(body);
   });
 
   it("returns 413 for a >1MiB md file (Contents API returns empty content for oversized files, regression)", async () => {
