@@ -753,6 +753,10 @@ describe("GET /api/projects/:name/assets/raw/*path (#404 md content-type)", () =
   it.each([
     "scripts/intermission.md",
     "scripts/intermission.en.md",
+    // frontend の primaryLangSubtag は長さ不問なので、3文字以上の言語コードも
+    // 候補として生成されうる (#1306 レビュー nit: worker 側も長さを限定しない)。
+    "scripts/intermission.fil.md",
+    "scripts/intermission.eng.md",
     "images/read-icon.webp",
     "images/unread-icon.webp",
   ])("returns 204 (not 404) when optional asset %s is not placed (#1306)", async (path) => {
@@ -764,6 +768,29 @@ describe("GET /api/projects/:name/assets/raw/*path (#404 md content-type)", () =
     const res = await worker.fetch(req, ENV, ctx);
     expect(res.status).toBe(204);
     expect(await res.text()).toBe("");
+  });
+
+  // #1306 レビュー should: 「近いが対象外」のパスは 404 のままであることを固定する。
+  // 任意アセット判定を広げすぎると本当の欠落まで 204 で隠れてしまうため、近接パス
+  // (別名・別拡張子・区切り違い) は従来どおり 404 を返す。
+  // NOTE: scripts/intermission.eng.md は当初この負例候補だったが、nit 対応で言語
+  // サブタグを長さ不問にした結果、frontend が生成しうる形 (lang=eng 等) として
+  // 対象内になったため、正例 (204) 側に置いている。
+  it.each([
+    "scripts/intermission2.md",
+    "scripts/intermission-en.md",
+    "scripts/intermission.md.bak",
+    "images/read-icon.png",
+    "images/unread-icon.jpg",
+    "images/read-icon2.webp",
+  ])("passes through 404 for near-miss non-optional asset %s (#1306)", async (path) => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({ message: "Not Found" }, 404)) as typeof fetch;
+
+    const req = new Request(
+      `https://name-name-api.workers.dev/api/projects/ogurasia/assets/raw/${path}`,
+    );
+    const res = await worker.fetch(req, ENV, ctx);
+    expect(res.status).toBe(404);
   });
 
   it("still returns 200 for a placed optional asset (intermission.md, #1306 regression)", async () => {

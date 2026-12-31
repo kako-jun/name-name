@@ -1622,7 +1622,7 @@ depth 指定の実例（#694）:
 - 永続化は GitHub の各ゲームリポをそのまま使う（D1/R2 を介さない、ADR `0001-hosting-architecture.md` 参照）
 - 本番: Worker が GitHub Contents API 経由で読み書き
 - dev: `npm run dev -- --local` でローカル作業ツリーを直読みできる（`worker/scripts/local-fs-proxy.mjs`）
-- 任意アセットの未配置 (#1306): エンジンが無条件に先読みする `assets/scripts/intermission[.lang].md` と `assets/images/read-icon.webp` / `unread-icon.webp` は、未配置が正常な任意ファイルのため、Worker の raw 配信 (`handleRawAsset`) が GitHub 側 404 を 204 No Content に変換して返す（`/play` のコンソールに 404 を出さない）。それ以外の欠落は従来どおり 404 のままにし、本当の不具合を見えるままにする。呼び出し側のフォールバック表示（intermission 無し・配色のみ）は従来どおり
+- 任意アセットの未配置 (#1306): エンジンが無条件に先読みする `assets/scripts/intermission[.lang].md` と `assets/images/read-icon.webp` / `unread-icon.webp` は、未配置が正常な任意ファイルのため、Worker の raw 配信 (`handleRawAsset`) が GitHub 側 404 を 204 No Content に変換して返す（`/play` のコンソールに 404 を出さない）。GitHub が 200 で返しても `type !== "file"`（ファイルでない）場合も、任意アセットについては未配置と同じく 204 に変換する。それ以外の欠落は従来どおり 404 のままにし、本当の不具合を見えるままにする。呼び出し側のフォールバック表示（intermission 無し・配色のみ）は従来どおり
 
 ## 下流プロジェクトのスモークテスト
 

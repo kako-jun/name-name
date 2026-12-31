@@ -78,7 +78,11 @@ export function isOptionalRawAssetPath(assetPath: string): boolean {
   if (assetPath === "images/read-icon.webp" || assetPath === "images/unread-icon.webp") {
     return true;
   }
-  return /^scripts\/intermission(?:\.[a-z]{2}(?:-[a-z]{2})?)?\.md$/.test(assetPath);
+  // 言語サブタグは frontend の primaryLangSubtag (langQuery.ts) に揃える: 主サブタグは
+  // 長さ不問で切り出されるため、`fil` のような3文字以上のコードも生成されうる。
+  // 2文字に限定すると frontend が実際に取りに行く intermission.fil.md 等を取りこぼす
+  // ので、主サブタグ・地域サブタグとも長さを限定しない (#1306 レビュー nit)。
+  return /^scripts\/intermission(?:\.[a-z]+(?:-[a-z]+)?)?\.md$/.test(assetPath);
 }
 
 /** 任意アセット未配置時の応答 (#1306)。本文は空で、呼び出し側は従来の失敗時フォールバックに入る。 */
