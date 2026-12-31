@@ -4291,6 +4291,33 @@ describe('PlayerScreen', () => {
       window.history.pushState({}, '', '/')
     })
 
+    it('#1306-1: intermission.en.md が 204 空本文（未配置の任意アセット）なら共通の intermission.md にフォールバックする', async () => {
+      window.history.pushState({}, '', '?lang=en')
+      setupLangProject('en')
+      mockIntermissionParse()
+      mockIntermissionFetch(async (url) => {
+        if (url.endsWith('/scripts/intermission.en.md')) {
+          // Worker は未配置の任意アセットを 404 でなく 204 で返す (#1306)。
+          return { ok: true, status: 204, text: async () => '' } as Response
+        }
+        if (url.endsWith('/scripts/intermission.md')) {
+          return { ok: true, status: 200, text: async () => INTERMISSION_MD } as Response
+        }
+        return { ok: false, status: 404 } as Response
+      })
+
+      render(
+        <PlayerScreen projectName="theo-hayami" apiBaseUrl="http://api.test" onBack={() => {}} />
+      )
+      await waitForNovelPlayer()
+      await waitFor(() => {
+        expect(lastNovelPlayerProps().intermissionEvents).toEqual([
+          { Narration: { text: ['つづく'] } },
+        ])
+      })
+      window.history.pushState({}, '', '/')
+    })
+
     it('#1258-6: intermission.en.md の parse 失敗時はその候補リスト内では次候補へ進まず warn が1回呼ばれる（N2、#1260 で改訂）', async () => {
       window.history.pushState({}, '', '?lang=en')
       setupLangProject('en')

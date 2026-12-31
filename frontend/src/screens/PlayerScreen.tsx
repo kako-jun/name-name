@@ -814,7 +814,9 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
   const assetBaseUrl = `${apiBaseUrl}/api/projects/${projectName}/assets/raw`
 
   // intermission.md 専用シーン (#404) の取得・parse。title.png（TitleOverlay）と同じ assets/raw
-  // 経路で試みる。配置していないプロジェクトは 404 を受けて黙ってスキップする（PixiJS
+  // 経路で試みる。配置していないプロジェクトは黙ってスキップする（未配置の任意アセットは
+  // Worker が 404 でなく 204 を返すため本文が空になり、parse 結果のイベント0件でスキップされる。
+  // 旧 Worker の 404 でも従来どおりスキップする。#1306。PixiJS
   // `endingOverlay` の "to be continued..." 表示 (#630) にフォールバック。完全後方互換・
   // オプトイン。新規追加の worker 側 mimeMap 'md' エントリで text として取得できる）。
   // 取得先は脚本言語に追随する (#1258): `intermissionCandidatePaths` の候補を順に試し、
@@ -880,7 +882,7 @@ function PlayerScreen({ projectName, apiBaseUrl, onBack }: PlayerScreenProps) {
             text = null
           }
           if (run.cancelled) return
-          if (text === null) continue // 404 等・例外 = その候補は未配置/取得不能。次の候補へ。
+          if (text === null || text === '') continue // 404 等・例外・204 空本文 (#1306: 未配置の任意アセット) = その候補は未配置/取得不能。次の候補へ。
           markdown = text
           break
         }

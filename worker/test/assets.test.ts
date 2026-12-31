@@ -737,14 +737,45 @@ describe("GET /api/projects/:name/assets/raw/*path (#404 md content-type)", () =
     expect(res.headers.get("content-type")).toBe("application/octet-stream");
   });
 
-  it("passes through 404 when GitHub Contents API responds 404 (e.g. intermission.md not placed)", async () => {
+  it("passes through 404 when GitHub Contents API responds 404 for a non-optional asset", async () => {
     globalThis.fetch = vi.fn(async () => jsonResponse({ message: "Not Found" }, 404)) as typeof fetch;
+
+    const req = new Request(
+      "https://name-name-api.workers.dev/api/projects/ogurasia/assets/raw/images/title.png",
+    );
+    const res = await worker.fetch(req, ENV, ctx);
+    expect(res.status).toBe(404);
+  });
+
+  // #1306: エンジンが無条件に先読みする任意アセットは、未配置でも 404 を返さない。
+  // /play のコンソールに 404 が並ぶと本当の不具合を見つけにくいため、未配置は
+  // 204 No Content で返し、呼び出し側は従来のフォールバック表示に入る。
+  it.each([
+    "scripts/intermission.md",
+    "scripts/intermission.en.md",
+    "images/read-icon.webp",
+    "images/unread-icon.webp",
+  ])("returns 204 (not 404) when optional asset %s is not placed (#1306)", async (path) => {
+    globalThis.fetch = vi.fn(async () => jsonResponse({ message: "Not Found" }, 404)) as typeof fetch;
+
+    const req = new Request(
+      `https://name-name-api.workers.dev/api/projects/ogurasia/assets/raw/${path}`,
+    );
+    const res = await worker.fetch(req, ENV, ctx);
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe("");
+  });
+
+  it("still returns 200 for a placed optional asset (intermission.md, #1306 regression)", async () => {
+    const body = "# intermission\n\n- narration: つづく\n";
+    globalThis.fetch = vi.fn(async () => contentsFileResponse({ content: body })) as typeof fetch;
 
     const req = new Request(
       "https://name-name-api.workers.dev/api/projects/ogurasia/assets/raw/scripts/intermission.md",
     );
     const res = await worker.fetch(req, ENV, ctx);
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(body);
   });
 
   it("returns 413 for a >1MiB md file (Contents API returns empty content for oversized files, regression)", async () => {
