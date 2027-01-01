@@ -5,6 +5,10 @@
   <a href="https://nostalgic.llll-ll.com/yokoso"><img src="https://api.nostalgic.llll-ll.com/yokoso?action=get&id=github-1b4fe2f7&format=image" alt="Welcome" align="middle"></a>
 </p>
 
+<p>
+  <a href="https://idle-agent-hub.llll-ll.com/"><img src="https://idle-agent-hub.llll-ll.com/badge/orange.webp" width="160" alt="Help me out! (idle-agent-hub)"></a>
+</p>
+
 ビジュアルノベル制作・実行ツール
 
 Markdownで原稿を書き、PixiJSで美しいノベルゲームとして実行できます。
@@ -247,14 +251,20 @@ my-game/                # ゲームプロジェクト（別リポジトリ）
 - [docs/guide/script-parity.md](./docs/guide/script-parity.md) - 言語別脚本の構造検査
 - [CLAUDE.md](./CLAUDE.md) - 開発ガイド（Claude Code用）
 - [worker/README.md](./worker/README.md) - **CF Worker バックエンド（新方針、#106）**
-- [backend/README.md](./backend/README.md) - 旧 FastAPI バックエンド仕様（移行期間中の暫定、#112 で削除予定）
-- [backend/ASSETS.md](./backend/ASSETS.md) - アセット管理詳細（旧）
-- [backend/BRANCHES.md](./backend/BRANCHES.md) - ブランチ戦略（2026-05-08 改訂）
 
-## ライセンス
+## コントリビューション
 
-MIT
+Issue とプルリクエストを歓迎します。コントリビューションは MIT License の下で提供されます。
 
 ## 作者
 
 kako-jun
+
+- https://llll-ll.com
+- https://github.com/kako-jun
+
+## ライセンス
+
+[MIT](LICENSE)
+
+第三者の素材（コード・フォント・画像・データ）には、それぞれのライセンスが適用されます。
