@@ -1,5 +1,10 @@
 # Name×Name
 
+<p>
+  <a href="https://nostalgic.llll-ll.com"><img src="https://api.nostalgic.llll-ll.com/visit?action=increment&id=github-1b4fe2f7&format=image&theme=github" alt="Visitors" align="middle"></a>
+  <a href="https://nostalgic.llll-ll.com/yokoso"><img src="https://api.nostalgic.llll-ll.com/yokoso?action=get&id=github-1b4fe2f7&format=image" alt="Welcome" align="middle"></a>
+</p>
+
 ビジュアルノベル制作・実行ツール
 
 Markdownで原稿を書き、PixiJSで美しいノベルゲームとして実行できます。
