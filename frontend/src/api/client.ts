@@ -1,6 +1,6 @@
 // Worker (CF Workers) 用 API クライアント。kako-jun/name-name#107 で
 // 旧 FastAPI (`localhost:7373`) ベースから Worker (`localhost:8787` / 本番
-// `name-name-api.kako-jun.workers.dev`) ベースに切り替えた。
+// `api.name-name.llll-ll.com`) ベースに切り替えた。
 //
 // 設計メモ:
 // - すべての API 呼び出しはこのモジュールに集約する。`fetch` を直接
@@ -15,7 +15,7 @@
 //   UI を整理するまでの間だけスタブとして残す。
 
 const LOCAL_API_URL = 'http://localhost:8787'
-const PRODUCTION_API_URL = 'https://name-name-api.kako-jun.workers.dev'
+const PRODUCTION_API_URL = 'https://api.name-name.llll-ll.com'
 
 /**
  * 環境変数による既定 base URL。`VITE_API_URL` を最優先、未設定なら

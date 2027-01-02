@@ -7,7 +7,7 @@ GitHub REST API を叩く Agasteer 方式の薄プロキシ。
 ```
 ブラウザ (CF Pages, name-name.llll-ll.com)
     ↓ fetch
-name-name-api.workers.dev (この Worker)
+api.name-name.llll-ll.com (この Worker)
     ↓ @octokit/core
 github.com/kako-jun/<game>
 ```
