@@ -60,7 +60,7 @@ describe('defaultApiBaseUrl', () => {
         value: { hostname: 'name-name.llll-ll.com' },
         configurable: true,
       })
-      expect(defaultApiBaseUrl()).toBe('https://name-name-api.kako-jun.workers.dev')
+      expect(defaultApiBaseUrl()).toBe('https://api.name-name.llll-ll.com')
     } finally {
       Object.defineProperty(window, 'location', { value: original, configurable: true })
       vi.unstubAllEnvs()
